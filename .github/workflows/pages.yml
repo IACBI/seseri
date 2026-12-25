@@ -37,7 +37,8 @@ jobs:
         run: npm run build
         env:
           # Set the repo variable VITE_API_BASE to your deployed Worker URL
-          # (e.g. https://seseri-api.<account>.workers.dev). Empty = public proxies only.
+          # (e.g. https://seseri-api.<account>.workers.dev). Empty = no Worker: RSS feeds load
+          # only through the public proxies, which each listener has to turn on.
           VITE_API_BASE: ${{ vars.VITE_API_BASE }}
           # "1" enables cross-device sync. Its own variable on purpose: clearing
           # VITE_API_BASE to switch sync off would take the feed and iTunes

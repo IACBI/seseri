@@ -38,8 +38,9 @@ Run it before claiming anything works. `npm run dev` serves on **5199**.
   not the settled value; disable transitions before measuring, or assert on the
   class and the computed target instead.
 - Episode lists render as `.ep-item`, not `.row`.
-- **The smokes leak a vite process each, on Windows.** They spawn it through
-  `shell: true`, so `SIGTERM` kills the shell and not the server. The orphans
+- **A smoke stopped from outside leaves its vite process running, on Windows.**
+  One that ends by itself stops its server, which `scripts/lib/harness.cjs`
+  spawns without a shell; one killed half-way never gets there. The orphans
   hold `esbuild.exe` and rollup's native binding, which makes a later `npm ci`
   fail with `EPERM: unlink` **after it has already emptied `node_modules`**. A
   leftover also squats the port and serves a *stale* bundle to the next run —
@@ -82,7 +83,7 @@ is also a Chromium but refuses to launch under CDP on this machine, reporting
 passes.
 
 ```bash
-npm run smoke                       # the nine below, in order — 108 assertions
+npm run smoke                       # the nine below, in order — 118 assertions
 node scripts/smoke-shell.cjs        # boot, navigation, theme, language
 node scripts/smoke-p3-offline.cjs   # download → offline reload → playback
 node scripts/smoke-p5-mini.cjs      # dock, queue, back-navigation

@@ -4,6 +4,138 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
+## 4.2.23 — 2026-12-25
+
+A review of the whole app: security, stored data, playback, the Worker and the
+interface.
+
+### Privacy
+
+- **A link to a private feed asks before it is shared.** Paid services put the
+  subscriber's own key in the feed address, and a share link carries it. The
+  app now says so first. Substack's form, where the key follows `/private/`, is
+  recognised too, so such a feed is never sent to a public proxy or kept in the
+  shared cache.
+- The crash report no longer contains the address of the feed that was open.
+- The privacy policy says that chapters and transcripts may come through
+  Seseri's server, and that some services write a key in a form the app cannot
+  recognise.
+
+### Fixed: your data
+
+- **"Clear all data" clears everything.** The page used to save its old state on
+  the way out and put it back. The question now names all that is deleted:
+  subscriptions, queue, downloads, progress and settings.
+- **"Clear all progress" stays cleared,** and reaches your paired devices instead
+  of coming back from them; the question says so. A history of more than 1,500
+  episodes can still partly return.
+- **Two open windows no longer overwrite each other.** Subscriptions, queue,
+  marks, settings and pairing follow a change made in the other one. A new
+  theme or language shows there after a reload.
+- **Sync keeps the change you made last.** Something undone within a minute used
+  to come back. Large histories are trimmed to fit the server's limit instead
+  of being refused, and a blank name or cover no longer replaces a filled one.
+- **Marks and the new-episode list follow** when a show moves from Apple's episode
+  list to its own feed. When a long show's feed is down, the archive already on
+  the device stays instead of shrinking to Apple's part of it.
+- Episodes whose addresses differ only after the `?` are no longer taken for one
+  another.
+- Backups include the last episode played in each show.
+
+### Fixed: playback
+
+- **Play brings back an episode that failed to load,** in the app and on the lock
+  screen, from where it stopped.
+- **The buttons do what they show while a stream reconnects.** Pause, stop, next
+  and speed were lost or reversed at that moment. A regained connection now
+  restarts only audio that was waiting for it.
+- **A queued episode that cannot be reached is passed over and stays queued,** and
+  the queue no longer replaces something you have just started.
+- An ending counts for the episode that ended, not for the one started just
+  after it. Replaying an episode that ended at its skipped outro starts from the
+  beginning.
+- An audio file that cannot be decoded gives an error message instead of
+  silence.
+- The sleep timer does not count time the page spent frozen while paused.
+
+### Fixed: offline and downloads
+
+- **The app opens offline after a single visit.** The first visit used to leave
+  nothing stored. An update downloads only the files that changed.
+- A download reuses the copy made while playing. If the connection drops, the
+  message says so and no new tab opens.
+- A download belongs to the show it came from, so another show that happens to use
+  the same episode id no longer plays it.
+- Downloads from hosts that do not state a size count towards the storage shown
+  in Settings.
+
+### Fixed: shows and episodes
+
+- **Chapters and transcripts load from hosts that used to block them,** through a
+  new Worker route, `/v1/sidecar`, that returns nothing else.
+- **A few closed tabs no longer leave everyone with "busy" errors.** They could use
+  up the Worker's shared budget until it restarted.
+- Episodes released on the same date follow the feed's own numbering, and one
+  dated in the future no longer hides newer ones on Home. One slow host no longer
+  holds up the check for new episodes.
+- Show notes load for shows opened through Apple. Feeds encoded in UTF-16 open.
+
+### Interface
+
+- **Library:** pressing a downloaded episode plays it, deleting one asks first,
+  and the play queue opens from a button beside the title, even when nothing is
+  playing.
+- **Phones and small screens:** filter and topic chips are 44px to the touch, and
+  Settings, the play button and the dock title fit at 320px.
+- **Right-to-left:** titles read in their own direction in every language, and in
+  Arabic the playhead and chapter marks sit where they belong.
+- **Wording:** counts use the right plural in every language, and accent colours
+  have translated names.
+- A custom sleep time left empty is marked as invalid; it used to stop playback
+  a minute later.
+
+### Performance
+
+- **Less work while something plays.** A title drifting across the dock no longer
+  repaints on every frame. The wordmark shines twice and then rests, instead of
+  for as long as the page is open. Nothing drifts on a closed Now Playing sheet
+  or in a hidden tab.
+- **Scrolling a long show does less work.** The list adds rows as you go; each batch
+  used to rebuild every row before it.
+
+### Accessibility
+
+- Marking, queueing, downloading, dismissing or searching keeps keyboard focus in
+  place instead of sending it to the top of the page.
+- A running download is announced as a button that cancels it, with its progress.
+  Search says how many shows it found, and a queued episode's button says it
+  will remove it.
+- Dialogs return focus to where it was, and a second dialog opened right after
+  another no longer answers itself.
+
+### Security
+
+- **The Windows app grants its page no Tauri permissions.** The page is the live
+  site and never needed any.
+- **Reset and updates touch only Seseri's own storage.** Other apps on
+  `iacbi.github.io` share the same browser storage and used to lose theirs.
+- The Worker refuses private addresses written in other forms (a trailing dot,
+  6to4, local-use NAT64, `198.18/15`). A hostile feed that kept the parser busy
+  for 35 seconds now takes under 0.2.
+- Both npm lockfiles and the desktop one are past the advisories that had a
+  usable fix. Four moderate ones remain, in build tools only.
+
+### Release tooling
+
+- The Windows installer is built without a token that can write releases; a
+  separate job drafts the release.
+- Dependabot also watches npm and cargo, once a month. The sync smoke runs beside
+  the others in CI.
+- The Worker deploy applies a new D1 migration, `0002_sync_size_index.sql`, which
+  only adds an index. The rate limiter no longer holds a busy client far below
+  its budget, and its pairing records are deleted when their hour ends.
+- `npm run format` is gone: it rewrote files nobody had touched.
+
 ## 4.2.22 — 2026-10-31
 
 ### Fixed

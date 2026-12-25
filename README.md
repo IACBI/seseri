@@ -41,24 +41,24 @@ desktop, plus a full-screen **Now Playing** sheet.
 | | |
 |---|---|
 | **Podcast search** | by name, Apple Podcasts link, or a direct RSS feed URL — or start from one of eight topics |
-| **The whole archive** | episode lists come from the show's own feed, so they are the complete back catalogue, not the slice Apple returns (41 episodes of The Daily's 2 676). The Worker parses the feed when one is configured (The Daily: 19.95 MB of XML in, 2.28 MB of JSON out) and pages through archives longer than 5 000 episodes; without a Worker the device parses it |
+| **The whole archive** | episode lists come from the show's own feed, so they are the complete back catalogue, not the slice Apple returns (41 episodes of The Daily's 2 676). The Worker parses the feed when one is configured (The Daily: 19.95 MB of XML in, 2.28 MB of JSON out) and pages through archives longer than 5 000 episodes; otherwise the device parses it, once it has a [way to fetch it](#configuration) |
 | **Played state** | finishing an episode marks it, or mark it yourself; filter a list to **All**, **Unplayed**, **In progress** or **Downloaded**. Marking an episode unplayed clears its saved position |
 | **New episodes** | what has appeared across every show you follow since you last looked, on the home screen, with an app badge where the platform has one. "Check for new episodes" tells you when a show could not be reached |
-| **Chapters & transcripts** | Podcasting 2.0 chapters as a list plus markers on the scrubber, and VTT/SRT transcripts cue by cue with the playing line highlighted and every line seekable. Both fetched only when opened |
+| **Chapters & transcripts** | Podcasting 2.0 chapters as a list plus markers on the scrubber, and VTT/SRT transcripts cue by cue with the playing line highlighted and every line seekable. Chapters load when an episode starts, a transcript only when you open it |
 | **Offline episodes** | downloads live in the Cache API and play (and seek) with no connection, showing a real percentage and cancellable while they run. Feeds are cached in IndexedDB, bounded (anything over 30 days old goes, then the oldest until the cache is under 80 MB, never below five feeds) and refreshed in the background |
 | **Automatic downloads** | optionally fetch new episodes of the shows you follow in the background, and optionally delete a download once the episode is finished — finished only, so nothing you are part-way through is removed |
-| **Play queue** | queue any episode as "up next"; the queue wins over list order |
+| **Play queue** | queue any episode as "up next"; the queue wins over list order. Open it from the player or from the button beside the Library title. An episode that cannot be reached is passed over and stays queued |
 | **Mini player** | leaving a feed keeps playing; the dock carries skip/play controls (plus prev/next and speed on wide screens) and a seekable progress line, and opens the full **Now Playing** sheet. A title too long for the dock drifts end to end instead of ending in an ellipsis |
 | **Now Playing sheet** | full-screen at every size: play/pause, prev/next, skip, speed 0.5×–2.5×, volume, sleep timer, episode notes, chapters, transcript — around a drag-to-seek waveform measured from the episode's own audio (flat when it cannot be measured, never made up) |
 | **Per-show order** | a serial opens at episode one, everything else at the newest; or pick one order for every show |
-| **Episode links** | share a link that opens on that episode, and from Now Playing at the moment you are at |
+| **Episode links** | share a link that opens on that episode, and from Now Playing at the moment you are at. If the show's address carries your own subscriber key, the app asks before sharing it |
 | **Per-show speed** | a show can play at its own speed instead of the default; Settings lists the ones that do and resets them |
 | **Skip intro and outro** | per show, from the scissors on its page: every episode starts past the opening jingle and finishes before the closing credits, then the queue or the next episode carries on. A seek into the credits plays them; very short episodes play whole |
 | **Sleep timer** | presets or any duration, or stop at the end of the episode; live countdown, **+5 min**, gentle fade-out, pauses with playback and survives a reload |
 | **Sharp artwork** | each surface requests the right rendition, so covers are never upscaled from a thumbnail; the Now Playing background can take the cover's dominant colour |
 | **Volume** | a slider in Now Playing on every device, and in the dock from 1024px up; mute keeps the level you chose. Hidden on iOS, where the page may not set it |
 | **Desktop layout** | from 900px a left rail replaces the tab bar, with Settings at its foot. Collapse it to an icon rail from the toggle beside the wordmark or with `[`; pointing at the collapsed rail peeks it open over the page |
-| **Subscriptions** | star a show to follow it; OPML import and export (shows followed through Apple are exported with their feed address, so other podcast apps can read the file, and an import skips shows you already follow) plus a JSON backup |
+| **Subscriptions** | follow a show with the Subscribe button on its page; OPML import and export (shows followed through Apple are exported with their feed address, so other podcast apps can read the file, and an import skips shows you already follow) plus a JSON backup |
 | **Themes** | Auto (system), Dark, Light, OLED Black; seven accent colours |
 | **Multilingual** | TR / EN / DE / FR / ES / AR / JA / RU, including right-to-left |
 | **Accessible** | keyboard-operable throughout, live status regions, focus moved sensibly on navigation, `prefers-reduced-motion` respected. A long episode list is one tab stop with arrow keys between rows and across each row's buttons |
@@ -84,6 +84,8 @@ AES-GCM key — so the backend holds bytes it cannot read.
   paused there moves to where the other device stopped, so play continues from
   the newer position. Marking an episode unplayed carries over too, position
   and all.
+- **Clear all progress** reaches your other devices as well. **Clear all data**
+  erases only the device you press it on.
 - The server drops a stored copy that was never updated after it was created
   once it is 7 days old, and any other after 180 days without a sync.
 - Unlinking stops syncing on that device and keeps everything it already has.
@@ -114,8 +116,9 @@ To work on it:
   [GitHub Releases](https://github.com/IACBI/seseri/releases/latest). It loads
   the live site, so it updates with every web release. It is not code-signed
   yet, so SmartScreen warns on first run.
-- **Android:** a Trusted Web Activity built from the live PWA with
-  [PWABuilder](https://www.pwabuilder.com/).
+- **Android:** install it from Chrome, as above. A Google Play package is
+  prepared with [PWABuilder](https://www.pwabuilder.com/) but is not publicly
+  available.
 
 The release steps for each channel are in [docs/STORE.md](docs/STORE.md).
 
@@ -136,7 +139,7 @@ npm run worker:dev    # the Worker on http://127.0.0.1:8787 (optional)
 ```
 
 `.env.development` points the dev server at the local Worker; without it
-running, the app falls back as described under [Configuration](#configuration).
+running, the app behaves as described under [Configuration](#configuration).
 
 | Script | What it does |
 |---|---|
@@ -151,7 +154,7 @@ running, the app falls back as described under [Configuration](#configuration).
 | `node scripts/store-shots.cjs` | regenerate the install screenshots in `public/screenshots/` |
 | `node scripts/shot.cjs [dir]` | regenerate the reference screenshots in `docs/screens-v4/` |
 | `node scripts/audit-layout.cjs [--quick]` | measure overlaps, clipping, small targets and sideways scroll across viewports, themes, font sizes and languages |
-| `node scripts/icons.cjs` | regenerate every PNG icon from `public/icons/seseri.svg` |
+| `node scripts/icons.cjs` | regenerate every PNG icon; the script holds its own copy of the mark in `public/icons/seseri.svg` |
 
 #### Keyboard shortcuts
 
@@ -175,7 +178,7 @@ Build-time variables:
 
 | Variable | Meaning |
 |---|---|
-| `VITE_API_BASE` | the Worker's URL. Empty means no Worker: feeds are fetched and parsed on the device |
+| `VITE_API_BASE` | the Worker's URL. Empty means no Worker: RSS feeds then load only through the public proxies, which each listener has to turn on |
 | `VITE_SYNC` | `1` turns on cross-device sync, which also needs `VITE_API_BASE`. Separate on purpose, so sync can be switched off without losing the feed and iTunes proxies |
 
 The GitHub Pages workflow reads both from repository variables of the same
@@ -196,14 +199,18 @@ once its `worker-production` environment has `CLOUDFLARE_API_TOKEN` and
 for the migrations step). It runs the Worker's tests first and probes the
 deployed URL afterwards; a fork has to change that URL to its own.
 
-**Without a Worker, or when it cannot answer,** the app asks iTunes directly
-from the browser. Apple sometimes refuses requests from Cloudflare's servers;
+**Without a Worker, or when it cannot answer,** search still works, because the
+app asks iTunes directly from the browser. Apple sometimes refuses requests from Cloudflare's servers;
 when the Worker reports that, the app goes to iTunes directly for the next 30
-minutes and then tries the Worker again. Public CORS proxies for feeds are a
-last resort and **off by default** (Settings → Privacy): their operators would
-see every feed you open. A feed URL that carries a private subscriber token
-(Patreon, Memberful, Substack and the like) is never sent to them, whatever the
-setting — it goes through your own Worker or fails with a clear message.
+minutes and then tries the Worker again. Feeds are different: most hosts do not let
+a browser read them, so without the Worker the only route is a public CORS
+proxy. Those are **off by default** (Settings → Privacy), because their
+operators would see every feed you open. While they are off, a show
+this device has not opened before fails with a message that says why, or, if it
+came from Apple's catalogue, lists only the episodes Apple returns. A feed URL recognised as carrying a private
+subscriber token (Patreon, Memberful, Substack and the like) is never sent to
+them, whatever the setting — it goes through your own Worker or fails with a
+clear message.
 
 ### Contributing
 
@@ -232,7 +239,7 @@ checklist is [docs/TESTPLAN.md](docs/TESTPLAN.md).
 │   │                      # the Trusted Types policy
 │   ├── styles/            # design tokens, layers, one stylesheet per view, fonts
 │   └── sw.ts              # service worker
-├── worker/                # Cloudflare Worker (Hono): /v1/feed /v1/parse /v1/itunes /v1/sync
+├── worker/                # Cloudflare Worker (Hono): /v1/feed /v1/parse /v1/sidecar /v1/itunes /v1/sync
 ├── desktop/               # Tauri v2 shell for Windows
 ├── public/                # manifest, icons, install screenshots, privacy policy
 ├── scripts/               # smoke tests, screenshot and icon generators
@@ -268,10 +275,10 @@ kabuğu) yayınlanıyor.
 **Windows uygulaması:** [kurulumu indir](https://github.com/IACBI/seseri/releases/latest)
 
 Tasarımın adı "Sinyal": sıcak antrasit yüzeyler, kehribar vurgu rengi ve
-frekans çizgisi biçiminde bir dalga-form. Dört bölüm var — **Ana Sayfa** (yeni
+frekans çizgisi biçiminde bir dalga-form. Dört bölüm var — **Ana sayfa** (yeni
 bölümler, kaldığın yerden devam et, abonelikler), **Ara**, **Kütüphane**
 (abonelikler ve indirilenler) ve **Ayarlar**. Telefonda alttaki sekme
-çubuğunda, masaüstünde soldaki şeritte durur; bir de tam ekran **Şimdi Çalıyor**
+çubuğunda, masaüstünde soldaki şeritte durur; bir de tam ekran **Şu an çalıyor**
 paneli var.
 
 ### Özellikler
@@ -279,24 +286,24 @@ paneli var.
 | | |
 |---|---|
 | **Podcast arama** | isim, Apple Podcasts linki veya doğrudan RSS adresi — ya da sekiz konu başlığından biriyle başla |
-| **Arşivin tamamı** | bölüm listeleri yayının kendi feed'inden gelir; Apple'ın döndürdüğü dilim değil (The Daily'nin 2 676 bölümünden 41'i), arşivin tümü. Worker yapılandırılmışsa feed'i o ayrıştırır (The Daily: 19,95 MB XML girer, 2,28 MB JSON çıkar) ve 5 000 bölümden uzun arşivleri sayfa sayfa getirir; Worker yoksa cihaz ayrıştırır |
+| **Arşivin tamamı** | bölüm listeleri yayının kendi feed'inden gelir; Apple'ın döndürdüğü dilim değil (The Daily'nin 2 676 bölümünden 41'i), arşivin tümü. Worker yapılandırılmışsa feed'i o ayrıştırır (The Daily: 19,95 MB XML girer, 2,28 MB JSON çıkar) ve 5 000 bölümden uzun arşivleri sayfa sayfa getirir; yoksa, feed'i [çekecek bir yol](#yapilandirma) bulduğunda cihaz ayrıştırır |
 | **Dinlendi durumu** | bölümü bitirmek işaretler, istersen kendin de işaretlersin; liste **Tümü**, **Dinlenmemiş**, **Devam eden** veya **İndirilenler** olarak süzülür. Bir bölümü dinlenmedi işaretlemek kayıtlı konumunu da siler |
-| **Yeni bölümler** | takip ettiğin yayınlarda en son baktığından beri ne çıktıysa ana sayfada toplanır, platform destekliyorsa uygulama simgesinde sayıyla. "Yenilikleri denetle", ulaşılamayan yayın olursa bunu söyler |
-| **Bölüm işaretleri ve konuşma metni** | Podcasting 2.0 bölüm işaretleri liste olarak ve sarma çizgisinde işaretlerle; VTT/SRT konuşma metni satır satır, çalan satır vurgulu, her satıra atlanabilir. İkisi de ancak açınca indirilir |
+| **Yeni bölümler** | takip ettiğin yayınlarda en son baktığından beri ne çıktıysa ana sayfada toplanır, platform destekliyorsa uygulama simgesinde sayıyla. "Yeni bölümleri kontrol et", ulaşılamayan yayın olursa bunu söyler |
+| **Başlıklar ve konuşma metni** | Podcasting 2.0 başlıkları hem liste olarak hem sarma çizgisinin üstünde işaretlerle; VTT/SRT konuşma metni satır satır, çalan satır vurgulu, her satıra atlanabilir. Başlıklar bölüm başlayınca, konuşma metni ancak sen açınca iner |
 | **Çevrimdışı bölümler** | indirilenler Cache API'de durur, bağlantısız çalar ve sarılır; inerken gerçek yüzde gösterir, iptal edilebilir. Feed'ler IndexedDB'de önbelleğe alınır ve sınırlıdır (30 günden eskiler silinir, sonra önbellek 80 MB'ın altına inene kadar en eskiler — ama hiçbir zaman beş feed'in altına inmez) ve arka planda tazelenir |
 | **Otomatik indirme** | takip ettiğin yayınların yeni bölümleri istersen arka planda iner; istersen bölüm bitince kopyası silinir — yalnızca bitenler, yarısında bıraktığın hiçbir şey silinmez |
-| **Kuyruk** | herhangi bir bölümü "sıradaki" yap; kuyruk, liste sırasından önce gelir |
-| **Mini oynatıcı** | feed'den çıkınca çalma sürer; alttaki çubukta atlama/oynatma düğmeleri (geniş ekranda önceki/sonraki ve hız) ve sarılabilir bir ilerleme çizgisi var, tam **Şimdi Çalıyor** panelini açar. Sığmayan başlık üç noktayla kesilmek yerine baştan sona kayar |
-| **Şimdi Çalıyor paneli** | her ekran boyutunda tam ekran: oynat/duraklat, önceki/sonraki, atlama, 0.5×–2.5× hız, ses düzeyi, uyku zamanlayıcısı, bölüm notları, bölüm işaretleri, konuşma metni — bölümün kendi sesinden ölçülen, sürüklenerek sarılan bir dalga-formun çevresinde (ölçülemezse düz kalır, uydurulmaz) |
+| **Kuyruk** | herhangi bir bölümü "sıradaki" yap; kuyruk, liste sırasından önce gelir. Oynatıcıdan ya da Kütüphane başlığının yanındaki düğmeden açılır. Ulaşılamayan bölüm atlanır ama kuyrukta kalır |
+| **Mini oynatıcı** | feed'den çıkınca çalma sürer; alttaki çubukta atlama/oynatma düğmeleri (geniş ekranda önceki/sonraki ve hız) ve sarılabilir bir ilerleme çizgisi var, tam **Şu an çalıyor** panelini açar. Sığmayan başlık üç noktayla kesilmek yerine baştan sona kayar |
+| **Şu an çalıyor paneli** | her ekran boyutunda tam ekran: oynat/duraklat, önceki/sonraki, atlama, 0.5×–2.5× hız, ses düzeyi, uyku zamanlayıcısı, bölüm notları, başlıklar, konuşma metni — bölümün kendi sesinden ölçülen, sürüklenerek sarılan bir dalga-formun çevresinde (ölçülemezse düz kalır, uydurulmaz) |
 | **Podcast'e göre sıra** | dizi biçimindeki podcast birinci bölümden, diğerleri en yeniden açılır; istersen hepsi için tek bir sıra seç |
-| **Bölüm linkleri** | o bölümü açan bir link paylaş; Şimdi Çalıyor'dan paylaşırsan bulunduğun andan açılır |
+| **Bölüm linkleri** | o bölümü açan bir link paylaş; oynatıcıdan paylaşırsan bulunduğun andan açılır. Podcast'in adresinde sana ait bir abone anahtarı varsa uygulama paylaşmadan önce sorar |
 | **Yayın başına hız** | bir yayın varsayılan hız yerine kendi hızıyla çalabilir; Ayarlar bunları listeler ve sıfırlar |
 | **Giriş ve kapanışı atla** | yayının sayfasındaki makas simgesinden, yayın başına: her bölüm açılış müziğinin ardından başlar, kapanış jeneriğinden önce biter, sonra sıra ya da sonraki bölüm devam eder. Jeneriğe elle sararsan çalar; çok kısa bölümler baştan sona çalar |
 | **Uyku zamanlayıcısı** | hazır süreler ya da istediğin süre, veya bölüm sonunda dur; canlı geri sayım, **+5 dk**, sesi yavaşça kısarak kapanma; duraklatınca durur, sayfa yenilenince kaybolmaz |
-| **Net kapak görselleri** | her yüzey doğru çözünürlüğü ister, kapak küçük bir görselden büyütülmez; Şimdi Çalıyor arka planı kapağın baskın rengini alabilir |
-| **Ses düzeyi** | her cihazda Şimdi Çalıyor'da, 1024px'ten itibaren alttaki çubukta da bir sürgü; sessize almak seçtiğin seviyeyi korur. iOS'ta gizlidir, orada sayfanın sesi ayarlamasına izin verilmez |
+| **Net kapak görselleri** | her yüzey doğru çözünürlüğü ister, kapak küçük bir görselden büyütülmez; oynatıcının arka planı kapağın baskın rengini alabilir |
+| **Ses düzeyi** | her cihazda oynatıcı panelinde, 1024px'ten itibaren alttaki çubukta da bir sürgü; sessize almak seçtiğin seviyeyi korur. iOS'ta gizlidir, orada sayfanın sesi ayarlamasına izin verilmez |
 | **Masaüstü düzeni** | 900px'ten itibaren sekme çubuğunun yerini soldaki şerit alır, Ayarlar en altta durur. Kelime markasının yanındaki düğmeyle ya da `[` tuşuyla simge şeridine daraltılır; daraltılmış şeridin üzerine gelince sayfanın üstünde açılır |
-| **Abonelikler** | bir yayını takip etmek için yıldızla; OPML içe ve dışa aktarma (Apple üzerinden takip edilen yayınlar feed adresleriyle dışa aktarılır, böylece diğer podcast uygulamaları dosyayı okuyabilir; içe aktarma zaten takip ettiklerini atlar) ve JSON yedek |
+| **Abonelikler** | bir yayını sayfasındaki Abone ol düğmesiyle takip et; OPML içe ve dışa aktarma (Apple üzerinden takip edilen yayınlar feed adresleriyle dışa aktarılır, böylece diğer podcast uygulamaları dosyayı okuyabilir; içe aktarma zaten takip ettiklerini atlar) ve JSON yedek |
 | **Temalar** | Otomatik (sistem), Koyu, Açık, OLED Siyah; yedi vurgu rengi |
 | **Çok dilli** | TR / EN / DE / FR / ES / AR / JA / RU, sağdan sola yazılan diller dahil |
 | **Erişilebilir** | baştan sona klavyeyle kullanılır, durum mesajları ekran okuyucuya duyurulur, gezinmede odak yerinde kalır, `prefers-reduced-motion`'a uyulur. Uzun bir bölüm listesi tek sekme durağıdır; satırlar arasında ve satırın düğmeleri arasında ok tuşlarıyla gezilir |
@@ -306,7 +313,7 @@ paneli var.
 #### Cihazlar arası eşitleme
 
 Sen açana kadar kapalı ve hesap gerektirmiyor. Bir cihaz **Ayarlar → Cihazlar
-Arası Eşitleme**'de bir eşleştirme kodu üretir; kodu öbürüne yazınca kaldığın
+arası eşitleme**'de bir eşleştirme kodu üretir; kodu öbürüne yazınca kaldığın
 konumlar, dinlendi işaretleri, her yayında en son dinlenen bölüm, abonelikler
 ve kuyruk ortak olur.
 
@@ -321,10 +328,12 @@ uç okuyamadığı baytları tutar.
   duraklatılmış bölüm de yeni konuma geçer, yani oynatınca kaldığın yerden
   devam eder. Bir bölümü dinlenmedi olarak işaretlemek de konumuyla birlikte
   öbür cihaza geçer.
+- **Tüm ilerlemeyi sıfırla** öbür cihazlarına da yansır. **Tüm verileri temizle**
+  yalnızca bastığın cihazı siler.
 - Sunucu, oluşturulduktan sonra hiç güncellenmeyen kopyayı 7 gün sonra,
   diğerlerini 180 gün eşitleme olmazsa siler.
 - Bağlantıyı kesmek yalnızca o cihazda eşitlemeyi durdurur, cihazdaki veriye
-  dokunmaz. **Sunucudaki Veriyi Sil** saklanan kopyayı tüm cihazlar için
+  dokunmaz. **Sunucu verisini sil** saklanan kopyayı tüm cihazlar için
   kaldırır.
 - **Kodu sakla.** Tek kimlik bilgisi odur; kaybedersen eşitlenen kopya da gider,
   ama her cihaz kendi verisini korur.
@@ -352,8 +361,9 @@ Safari uygulama olarak kurabilir.
   ~1,8 MB'lık NSIS kurulumu. Canlı siteyi açtığı için her web sürümüyle
   kendiliğinden güncellenir. Henüz kod imzası yok, bu yüzden SmartScreen ilk
   açılışta uyarır.
-- **Android:** canlı PWA'dan [PWABuilder](https://www.pwabuilder.com/) ile
-  üretilen bir Trusted Web Activity.
+- **Android:** yukarıdaki gibi Chrome'dan yükle. Google Play paketi
+  [PWABuilder](https://www.pwabuilder.com/) ile hazırlanıyor ama herkese açık
+  değil.
 
 Her kanalın yayın adımları [docs/STORE.md](docs/STORE.md)'de.
 
@@ -374,8 +384,7 @@ npm run worker:dev    # the Worker on http://127.0.0.1:8787 (optional)
 ```
 
 `.env.development` geliştirme sunucusunu yerel Worker'a yönlendirir; Worker
-çalışmıyorsa uygulama [Yapılandırma](#yapilandirma)'da anlatıldığı gibi başka
-yola düşer.
+çalışmıyorsa ne olduğu [Yapılandırma](#yapilandirma)'da anlatılıyor.
 
 | Betik | Ne yapar |
 |---|---|
@@ -390,7 +399,7 @@ yola düşer.
 | `node scripts/store-shots.cjs` | `public/screenshots/` içindeki yükleme ekran görüntülerini yeniden üretir |
 | `node scripts/shot.cjs [dir]` | `docs/screens-v4/` içindeki başvuru ekran görüntülerini yeniden üretir |
 | `node scripts/audit-layout.cjs [--quick]` | ekran boyutu, tema, yazı boyutu ve dil kombinasyonlarında çakışma, kırpılma, küçük dokunma alanı ve yatay kaydırmayı ölçer |
-| `node scripts/icons.cjs` | tüm PNG simgeleri `public/icons/seseri.svg`'den yeniden üretir |
+| `node scripts/icons.cjs` | tüm PNG simgeleri yeniden üretir; `public/icons/seseri.svg`'deki işaretin kopyası betiğin içindedir |
 
 #### Klavye kısayolları
 
@@ -404,7 +413,7 @@ her görünümde işe yarar.
 | `↑` / `↓` | Önceki / sonraki bölüm |
 | `Home` / `End` | Bölümün başına / sonuna git |
 | `[` | Şeridi daralt veya genişlet (masaüstü) |
-| `Esc` | Şimdi Çalıyor panelini kapat (sistemin Geri hareketi de kapatır) |
+| `Esc` | Şu an çalıyor panelini kapat (sistemin Geri hareketi de kapatır) |
 | `?` | Kısayol listesini göster |
 | Listede `↑` / `↓` | Bölüm satırları arasında gezin (`←` / `→` satırın kendi düğmeleri) |
 
@@ -415,7 +424,7 @@ Derleme sırasındaki değişkenler:
 
 | Değişken | Anlamı |
 |---|---|
-| `VITE_API_BASE` | Worker'ın adresi. Boşsa Worker yok demektir: feed'ler cihazda çekilip ayrıştırılır |
+| `VITE_API_BASE` | Worker'ın adresi. Boşsa Worker yok demektir: RSS feed'leri yalnızca herkese açık vekillerle yüklenir, onları da her dinleyicinin kendisi açması gerekir |
 | `VITE_SYNC` | `1`, cihazlar arası eşitlemeyi açar; ayrıca `VITE_API_BASE` gerekir. Bilerek ayrı: eşitleme kapatılırken feed ve iTunes vekilleri ayakta kalır |
 
 GitHub Pages iş akışı ikisini de aynı adlı repo değişkenlerinden okur.
@@ -435,14 +444,18 @@ yayınlar (token için "Edit Cloudflare Workers" şablonu ve migration adımı i
 D1 düzenleme izni gerekir). Önce Worker testlerini çalıştırır, yayından sonra
 canlı adresi yoklar; fork'ta o adresi kendininkiyle değiştirmen gerekir.
 
-**Worker yoksa ya da yanıt veremiyorsa** uygulama iTunes'a tarayıcıdan
-doğrudan gider. Apple zaman zaman Cloudflare sunucularından gelen istekleri
+**Worker yoksa ya da yanıt veremiyorsa** arama yine çalışır, çünkü uygulama
+iTunes'a tarayıcıdan doğrudan gider. Apple zaman zaman Cloudflare sunucularından gelen istekleri
 reddediyor; Worker bunu bildirince uygulama sonraki 30 dakika doğrudan gider,
-sonra Worker'ı yeniden dener. Feed'ler için herkese açık CORS vekilleri son
-çaredir ve **varsayılan olarak kapalıdır** (Ayarlar → Gizlilik): işletmecileri
-açtığın her feed'i görür. Özel abone anahtarı taşıyan bir feed adresi (Patreon,
-Memberful, Substack ve benzerleri) ayar ne olursa olsun onlara gönderilmez —
-kendi Worker'ından geçer ya da açık bir hata mesajıyla başarısız olur.
+sonra Worker'ı yeniden dener. Feed'lerde durum farklı: çoğu sunucu
+feed'ini tarayıcıya okutmaz, bu yüzden Worker olmayınca tek yol herkese açık bir
+CORS vekilidir. Bunlar **varsayılan olarak kapalıdır** (Ayarlar → Gizlilik),
+çünkü işletmecileri açtığın her feed'i görür. Kapalıyken bu
+cihazda daha önce açılmamış bir yayın, nedenini söyleyen bir mesajla açılmaz;
+Apple kataloğundan geldiyse yalnızca Apple'ın verdiği bölümleri gösterir. Özel abone anahtarı taşıdığı anlaşılan bir
+feed adresi (Patreon, Memberful, Substack ve benzerleri) ayar ne olursa olsun
+onlara gönderilmez — kendi Worker'ından geçer ya da açık bir hata mesajıyla
+başarısız olur.
 
 ### Katkı
 
@@ -471,7 +484,7 @@ listesi [docs/TESTPLAN.md](docs/TESTPLAN.md)'de.
 │   │                      # the Trusted Types policy
 │   ├── styles/            # design tokens, layers, one stylesheet per view, fonts
 │   └── sw.ts              # service worker
-├── worker/                # Cloudflare Worker (Hono): /v1/feed /v1/parse /v1/itunes /v1/sync
+├── worker/                # Cloudflare Worker (Hono): /v1/feed /v1/parse /v1/sidecar /v1/itunes /v1/sync
 ├── desktop/               # Tauri v2 shell for Windows
 ├── public/                # manifest, icons, install screenshots, privacy policy
 ├── scripts/               # smoke tests, screenshot and icon generators

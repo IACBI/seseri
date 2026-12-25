@@ -45,7 +45,8 @@ same control.
 - [ ] Press **Subscribe** on a podcast → the button reads "Subscribed" and the show
       appears under **Library → Subscriptions**; the Downloads panel is not shown
       under it.
-- [ ] Press it again (or the star in Library, after confirming) → the show goes.
+- [ ] Press it again, or the star on the show in Library: after confirming, the
+      show goes.
 - [ ] Click a subscription card → the podcast opens and remembers the last-played episode (`pp_last_*`).
 - [ ] Subscribed podcasts also appear in the subscriptions grid on **Home**.
 
@@ -60,7 +61,7 @@ same control.
 
 - [ ] `?podcast=<appleId>` → the podcast opens directly.
 - [ ] `?rss=<url>` → the RSS feed opens directly.
-- [ ] `?yt=<token>` → YouTube support was removed; the link falls back to Home without an error.
+- [ ] `?yt=<token>`, from before 4.2.0 → Home, without an error (YouTube support was removed).
 
 ## 7. Settings
 
@@ -74,8 +75,17 @@ same control.
       apply to every show.
 - [ ] Upgrading from 4.2.20 with the sort left at Oldest first → it reads "By
       podcast". Choose Oldest first again, reload → it stays.
-- [ ] "Clear all progress" and "Clear all data" work, each behind the styled confirm dialog.
+- [ ] "Clear all progress" asks first, then says it was done; positions and
+      played marks are gone on Home and in every list, and stay gone after a
+      reload.
+- [ ] "Clear all data" names everything it deletes (subscriptions, queue,
+      downloads, progress, settings). Confirm → the app reloads as on a first
+      visit, and is still empty after **another** reload. *(Up to 4.2.22 the page
+      wrote its old state back on the way out.)*
 - [ ] The storage row shows usage; "Delete downloads" works after confirming.
+- [ ] With the app open in two tabs, subscribe, queue an episode and change the
+      default speed in one → the other has all three without a reload. Theme and
+      language show there only after one.
 
 ## 8. Theme and language
 
@@ -97,6 +107,9 @@ same control.
 ## 10. PWA
 
 - [ ] After `npm run build && npm run preview` the service worker registers; offline, the app shell opens.
+- [ ] In a clean profile, open the app **once**, wait a few seconds, close it, go
+      offline and open it again → it opens. *(Up to 4.2.22 the first visit stored
+      nothing.)*
 - [ ] The manifest loads and the browser offers to install the app.
 
 ## 11. Resilience
@@ -122,7 +135,11 @@ same control.
 
 - [ ] An episode's ⤓ button → the "saved" toast; the button turns into ✓.
 - [ ] DevTools → Network → Offline → reload: the app opens, the feed lists from the cache, and the downloaded episode plays **and** seeks.
-- [ ] A second tap on a downloaded episode → the download is deleted.
+- [ ] A second tap on a downloaded episode asks first, then deletes the download.
+- [ ] Library → Downloads: pressing a row plays that episode; the bin asks before
+      deleting it.
+- [ ] Cut the connection during a download → "Download failed. Check your
+      connection and try again."; no new tab opens.
 - [ ] Settings → the storage row shows usage; "Delete downloads" works.
 - [ ] Downloading from a feed whose CDN blocks CORS → the file-download fallback toast.
 - [ ] OPML export → import → the same subscriptions (round trip).
@@ -150,11 +167,16 @@ same control.
 - [ ] **Android / system Back with the sheet open closes the sheet** and stays on the same view; a second Back navigates as usual. Reloading with the sheet open does not leave a stray history entry.
 - [ ] With the shortcuts dialog or a confirm dialog over the sheet, Esc closes only the dialog.
 - [ ] A toast shown while the sheet is open does not cover the sheet's controls.
-- [ ] The **Queue** view (not in the tab bar or rail — opened from the Now Playing sheet or with `?view=queue`): ordered list; move up/down, remove and clear all work.
+- [ ] The **Queue** view (not in the tab bar or rail — opened from the button beside the Library title, the Now Playing sheet or `?view=queue`): ordered list; pressing a row plays it; move up/down, remove and clear all work. The Library button shows how many are queued.
 - [ ] A row's queue button → a position badge; when an episode ends **the queue always beats auto-next** (if the queue has episodes, the next queued one plays whatever the auto-next setting is).
 - [ ] **Opening another feed keeps the queue**, and it survives a reload (`pp_queue`).
 - [ ] Queue rows show which podcast they come from; if an episode from another
       feed is next, that feed is loaded and played when the current one ends.
+- [ ] If that feed cannot be reached, the next queued episode that can be plays
+      instead, and the one passed over **stays queued**.
+- [ ] Cut the network until an episode gives up with an error, restore it, press
+      Play (in the app, then again from the lock screen) → it loads again from
+      the same second.
 
 ### Volume
 
@@ -209,7 +231,7 @@ block at the end: every exemption is counted there.
 
 - [ ] `node scripts/audit-layout.cjs` ends with **0 distinct errors**. Its
       warnings are known and listed there: pointer-only controls of 24–43 px,
-      the episode and topic chips (32 px), the dock's seek strip (32 px under a
+      the dock's seek strip (32 px under a
       finger), placeholders that do not fit a phone, the digits inside the skip
       icons, and the language list running past a short screen (the page
       scrolls). A new warning is a regression.
@@ -223,7 +245,7 @@ block at the end: every exemption is counted there.
 - [ ] Landscape on a notched phone: the tab bar, dock and sheet stay clear of the notch.
 - [ ] `ar` (RTL): header, controls, list alignment **and the tab bar / rail** are mirrored; nothing overflows.
 - [ ] Keyboard: Tab moves through search results and Enter/Space opens them; selects and sliders show a focus ring; tab bar / rail items are reachable with Tab and the active one carries `aria-current="page"`; the Now Playing close button has a meaningful `aria-label`.
-- [ ] Long titles: an episode title too long for the dock drifts end to end and back; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. In `ar` (RTL) it drifts the other way.
+- [ ] Long titles: an episode title too long for the dock drifts end to end and back; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. The drift follows the title's own direction: in `ar` a Latin title still drifts the way it reads, an Arabic one the other way.
 - [ ] Episode list: on a narrow screen the title wraps to two lines (not cut to one); a second line that still overflows ends in an ellipsis.
 - [ ] The sleep timer select is as wide as the text it shows: narrow when off (matching the speed select), wider with "End of episode" selected; the options in the open list read in full.
 - [ ] The Now Playing sheet shows all its controls (transport + volume + sleep/speed/queue) at **320×568, 375×667 and 390×844**; at ≤740px height the artwork and spacing shrink.
@@ -236,6 +258,9 @@ block at the end: every exemption is counted there.
 - [ ] **Against the deployed Worker**, `/v1/feed` for a URL that is not a feed
       (a `text/plain` file, say) answers `415 not a feed`, while a real RSS
       feed answers `200`. Use a fresh URL: the edge cache holds old answers.
+- [ ] **Against the deployed Worker**, `/v1/sidecar` for a VTT or SRT transcript
+      answers `200` as `text/plain`, for a JSON chapter list `200` as
+      `application/json`, and for anything else (a feed, a web page) `415`.
 - [ ] With the Worker stopped and the third-party proxies turned on, the same
       feed still loads through them; with the proxies off, it fails with a
       message that says so.
@@ -274,7 +299,7 @@ Try every source × action at least once; mark ✓/✗.
 | iTunes (resolved to RSS) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 Notes:
-- **Queue beats auto-next**: with an episode queued, when the playing one ends the queued one plays whether auto-next is on or off (`playback-controller.ts` — `dequeueNext` is always tried before the `autoNext` check).
+- **Queue beats auto-next**: with an episode queued, when the playing one ends the queued one plays whether auto-next is on or off (`playback-controller.ts` — `playFromQueue` is always tried before the `autoNext` check).
 - **Offline download + play**: tried with DevTools → Network → Offline; the downloaded episode both plays and seeks.
 - **Media keys**: lock screen / notification play/pause/next/prev; title and artwork shown.
 - **Mini transport**: skip back/forward and play/pause on the mini dock (from 640px, prev/next in the middle; sleep timer and speed on the right, in sync with the sheet's selects); the bottom progress line seeks on tap/drag. The title area or the expand chevron (Enter/Space included) opens the Now Playing sheet without starting a new episode.
@@ -324,6 +349,10 @@ backend. What follows can only be checked by hand.
       the PC tab without reloading — the paused episode is at the phone's
       position, and pressing play continues from there (it does not push the
       PC's older position back).
+- [ ] **Clear all progress on one device:** after the next sync the other has no
+      saved positions or played marks for those episodes either, and they do not
+      come back on the first. *(Beyond 1,500 cleared episodes some can.)*
+- [ ] **Clear all data on one device:** the other keeps everything.
 - [ ] **Mark unplayed on one device:** the other drops its saved position for
       that episode after the next sync, instead of resuming mid-way.
 - [ ] Switch episodes mid-play: the new episode does not inherit the old one's
@@ -346,10 +375,13 @@ opened from Apple move from Apple's ids to the feed's.
       automatically now, but check it once by hand.)*
 - [ ] In the same migration the **queue** and the "last played" pointer point at
       the right episode.
-- [ ] When the feed cannot be reached, the list opens with what Apple returned
-      (the archive is an improvement, not a requirement).
-- [ ] In a build without a Worker (`VITE_API_BASE` empty) the archive still
-      arrives — parsed on the device, only slower.
+- [ ] When the feed cannot be reached, a show opened before keeps the archive this
+      device stored, with its positions and marks; one never opened lists what
+      Apple returned.
+- [ ] In a build without a Worker (`VITE_API_BASE` empty) and with the
+      third-party proxies on, the archive still arrives — parsed on the device,
+      only slower. With them off (the default), a show from search lists only
+      what Apple returned and an RSS address fails with a message that says why.
 - [ ] **A private feed carrying a credential** (Patreon/Memberful): the URL does
       not go to a third-party proxy; it goes through the Worker or fails with a
       clear message.
@@ -385,6 +417,8 @@ opened from Apple move from Apple's ids to the feed's.
 - [ ] Tapping a chapter moves the audio to that second and highlights it.
 - [ ] As the audio plays, the highlight moves to the next chapter by itself.
 - [ ] Chapters that only carry artwork (no title) are not listed.
+- [ ] The chapter list loads when the episode starts, and also from a host that
+      sends no CORS headers: the file then comes through `/v1/sidecar`.
 - [ ] A feed with `podcast:transcript`: the **Transcript** panel fetches **when
       opened** (no request before), and the lines appear.
 - [ ] VTT and SRT are both read; the timestamps are right.
@@ -485,9 +519,13 @@ second transfer** and a deliberate cost (see the header of
 
 ## 25. Start-up failure, diagnostics and fonts
 
-- [ ] The start-up error screen: in the browser console set a broken value such
-      as `localStorage.setItem('pp_settings','{')` and open the app → an error
-      screen, not a blank page; **Reload** works.
+- [ ] The start-up error screen. `smoke-shell.cjs` makes start-up fail and checks
+      the screen and **Clear data**. To see it by hand, pause on the script's
+      first statement in DevTools, run
+      `document.getElementById('app').remove()` in the console and resume → an
+      error screen, not a blank page; **Reload** opens the app.
+- [ ] Run `localStorage.setItem('pp_settings','{')` and reload → no error screen:
+      the app opens with the default settings.
 - [ ] **Clear data** asks for two taps; after the second the app opens from
       scratch (no subscriptions, downloads or positions).
 - [ ] "Technical detail" opens and shows the version and the error text.
@@ -504,6 +542,9 @@ second transfer** and a deliberate cost (see the header of
 - [ ] Share from an episode row → the link opens that episode.
 - [ ] Share from Now Playing → the link opens **at that moment**; the "copied"
       toast states the second.
+- [ ] Share a show, and an episode, from a private feed (its address carries a
+      `token=` or a key after `/private/`) → the app asks first. **Cancel** copies
+      nothing. A public feed is shared without a question.
 - [ ] Open the link in a clean browser (or a private window) → the show loads,
       the right episode is selected, the position is right.
 - [ ] With the Search screen empty, eight **topics** appear; tapping one brings
@@ -522,7 +563,7 @@ second transfer** and a deliberate cost (see the header of
       bars stop pulsing.
 - [ ] Reopen the same episode later → the shape appears at once, no requests.
 - [ ] A downloaded episode, in airplane mode → the shape is drawn from the copy.
-- [ ] Settings → "Prefetch audio" = never, a new streamed episode → the line
+- [ ] Settings → "Cache while playing" = Never, a new streamed episode → the line
       stays flat and no ranged audio requests appear in the Network tab.
 - [ ] An AAC (`.m4a`) episode → the line stays flat; nothing is invented.
 - [ ] Open a show from a search result → its name, artwork and episode count
@@ -533,8 +574,8 @@ second transfer** and a deliberate cost (see the header of
       the date line; a "resume" badge wraps without touching the divider.
 - [ ] Home with no subscriptions (with or without something to resume) → a
       "Find a podcast" button and the topic chips; a chip opens Search on it.
-- [ ] Settings on a device that is not paired → only "Start" and "Link" in the
-      sync section; no "Sync now" or "Delete server data".
+- [ ] Settings on a device that is not paired → only "Start sync" and "Enter code"
+      in the sync section; no "Sync now" or "Delete server data".
 - [ ] Search "Serial", open it (Apple lists all its episodes) → it opens at
       "Ep. 1" with the sort label on oldest first, and its description shows.
 - [ ] Start a search on a slow connection, go Home before it answers, tap a

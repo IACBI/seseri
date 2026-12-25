@@ -62,8 +62,7 @@ function portTaken(port) {
    * the SPA fallback HTML where it expected a feed and reports "invalid rss",
    * which looks like a parser bug and is not one. `--strictPort` does not help:
    * vite exits, and this script would happily drive whatever is still there.
-   * (SIGTERM through `shell: true` on Windows leaves the real process alive,
-   * which is how those zombies accumulate.)
+   * (A run stopped from outside never gets to stop its own server.)
    */
   if (await portTaken(PORT)) {
     console.log(`FAIL  port ${PORT} is already in use — kill the leftover server first`);
