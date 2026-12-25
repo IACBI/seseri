@@ -29,10 +29,11 @@ import { createPlaybackController } from './playback-controller';
 import { toast } from './toast';
 import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
+import { userWantsPlayback } from '../player/recovery';
 import { playing } from '../player/session';
 import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
-import { clearPlayed } from '../storage/played';
+import { clearPlayed, isPlayed } from '../storage/played';
 
 const FEED = 'https://feeds.example.com/races';
 const ITUNES = 'itunes.apple.com';
@@ -321,5 +322,23 @@ describe('with nothing loaded', () => {
     lockScreen.play?.();
     await settle();
     expect(play).not.toHaveBeenCalled();
+  });
+});
+
+describe('an episode that ends while the next one is being looked up', () => {
+  it('is the one marked heard, and the new one still plays', async () => {
+    await listenTo(0);
+    let found!: (url: null) => void;
+    lookup.impl = () => new Promise((resolve) => (found = resolve));
+    ctl.playEpisode(1, true);
+    audio.dispatchEvent(new Event('ended'));
+
+    expect(isPlayed('s1')).toBe(true);
+    expect(isPlayed('s2')).toBe(false);
+
+    found(null);
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the new episode to load');
+    expect(playing()?.trackId).toBe('s2');
+    expect(userWantsPlayback()).toBe(true);
   });
 });

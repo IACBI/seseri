@@ -614,6 +614,9 @@ export function createPlaybackController(): PlaybackController {
     }
     if (isBlob) currentBlobUrl = safe;
     resetRecovery(); // a new source starts with a clean failure budget
+    // Said again here: the previous source may have ended during the lookup,
+    // which the watchdog reads as the end of playback.
+    noteUserIntent(autoplay);
     reload = null;
     audio.src = safe;
     audio.load();
@@ -1122,9 +1125,17 @@ export function createPlaybackController(): PlaybackController {
         }
         break;
       }
-      case 'ended':
+      case 'ended': {
+        // The old episode can run out during the lookup for the one just
+        // started. It was heard; the new one was not, and still has to play.
+        const p = playing();
+        if (loadedTrackId && p && p.trackId !== loadedTrackId) {
+          notePlaybackEnded(loadedTrackId);
+          break;
+        }
         finishEpisode();
         break;
+      }
       case 'timeupdate': {
         const p = playing();
         const prevTick = lastTick;
