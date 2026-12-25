@@ -68,7 +68,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     <div class="np-inner">
       <header class="np-top">
         <button class="icon-btn np-close" id="npClose" data-i18n-aria="np_close" aria-label="Oynatıcıyı kapat"><svg class="icon" aria-hidden="true"><use href="#ic-chevron-down"/></svg></button>
-        <span class="np-feed" id="npFeed"></span>
+        <span class="np-feed" id="npFeed" dir="auto"></span>
         <button class="icon-btn np-share" id="npShare" data-i18n-aria="share_episode" aria-label="Bölümü paylaş"><svg class="icon" aria-hidden="true"><use href="#ic-share"/></svg></button>
       </header>
 
@@ -81,7 +81,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
         </div>
 
         <div class="np-controls">
-        <h1 class="np-title" id="nowTitle">Bir bölüm seçin</h1>
+        <h1 class="np-title" id="nowTitle" dir="auto">Bir bölüm seçin</h1>
 
         <div class="signal-scrub" id="progressWrap" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="seek_label" aria-label="Konum">
           <div class="signal-layers">
@@ -381,7 +381,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
           },
         },
         h('span', { className: 'np-chapter-time mono' }, time),
-        h('span', { className: 'np-chapter-title' }, title),
+        h('span', { className: 'np-chapter-title', attrs: { dir: 'auto' } }, title),
       );
       chapterRows.push(row);
       return row;
@@ -446,7 +446,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
           },
         },
         h('span', { className: 'np-cue-time mono' }, fmtTime(cue.start)),
-        h('span', { className: 'np-cue-text' }, cue.text),
+        h('span', { className: 'np-cue-text', attrs: { dir: 'auto' } }, cue.text),
       ),
     );
     for (const row of rows) cueRows.push(row);
@@ -610,7 +610,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
       return;
     }
     const nodes: HTMLElement[] = notes.paragraphs.map((p) =>
-      h('p', { className: 'np-note-p' }, p),
+      h('p', { className: 'np-note-p', attrs: { dir: 'auto' } }, p),
     );
     if (notes.links.length) {
       nodes.push(
@@ -620,7 +620,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
           ...notes.links.map((l) =>
             h(
               'li',
-              {},
+              { attrs: { dir: 'auto' } },
               h(
                 'a',
                 {

@@ -74,6 +74,13 @@ time, .mono {
   letter-spacing: 0;
 }
 
+/* Names and titles come in any language: each reads in its own direction, on
+   the side of the page the interface puts it. */
+:where([dir="auto"]) {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
+
 a { color: var(--accent-ink); }
 
 img { max-width: 100%; }

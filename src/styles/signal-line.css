@@ -84,7 +84,9 @@
   content: '';
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-start: 50%;
+  /* Physical, like the tick it sits on: the layer is mirrored in RTL, and a
+     logical offset put the node beside the line there. */
+  left: 50%;
   inline-size: 10px;
   block-size: 10px;
   transform: translate(-50%, -50%);
@@ -380,7 +382,8 @@ body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
 }
-[dir="rtl"] .marquee.marquee-on {
+/* The text's own direction, not the page's: a Latin title drifts left in Arabic too. */
+.marquee.marquee-on:dir(rtl) {
   -webkit-mask-image: linear-gradient(to left, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
   mask-image: linear-gradient(to left, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
 }

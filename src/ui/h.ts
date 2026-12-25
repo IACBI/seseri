@@ -56,6 +56,19 @@ function append(el: Element, children: Child[]): void {
   }
 }
 
+/**
+ * "A · B · C", each part kept in its own direction: a Latin size or show name
+ * in the middle of an Arabic line otherwise swaps places with its neighbours.
+ */
+export function metaLine(parts: string[]): HTMLElement {
+  const line = h('span');
+  for (const part of parts.filter(Boolean)) {
+    if (line.hasChildNodes()) line.append(' · ');
+    line.append(h('bdi', {}, part));
+  }
+  return line;
+}
+
 /** SVG <use> icon referencing the sprite. */
 export function icon(name: string, extraClass = ''): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

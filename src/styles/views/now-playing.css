@@ -33,8 +33,9 @@
   min-inline-size: 0;
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  /* As the show writes it: `uppercase` follows the interface language, so
+     Turkish turned "Radiolab" into "RADİOLAB". */
+  letter-spacing: 0.04em;
   color: var(--text3);
   white-space: nowrap;
   overflow: hidden;
@@ -382,7 +383,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
     margin: 0;
   }
   .np-controls { flex: 1; min-inline-size: 0; }
-  .np-title { text-align: start; }
+  .np-title { text-align: -webkit-match-parent; text-align: match-parent; }
   .np-transport { justify-content: flex-start; }
   .np-secondary { justify-content: flex-start; }
   .np-volume { align-self: flex-start; }
@@ -460,6 +461,9 @@ body.has-ambient .np-inner::before { opacity: 1; }
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* The layer is mirrored in RTL as a whole, so inside it start is left:
+     mirrored twice, a mark at 25% sat at 75% of the way through. */
+  direction: ltr;
 }
 .signal-chapters i {
   position: absolute;

@@ -64,8 +64,8 @@ const MINI_PLAYER = `
   <div class="mini-main" id="miniMain">
     <img class="mini-art" id="miniArt" alt="" loading="lazy" decoding="async">
     <div class="mini-info">
-      <div class="mini-title" id="miniTitle">—</div>
-      <div class="mini-feed" id="miniFeed"></div>
+      <div class="mini-title" id="miniTitle" dir="auto">—</div>
+      <div class="mini-feed" id="miniFeed" dir="auto"></div>
     </div>
   </div>
   <div class="mini-controls">
