@@ -1,7 +1,13 @@
 import type { Episode } from '../feeds/types';
 import { cancelAllDownloads } from './download-jobs';
 import { httpsOnly } from '../lib/safe';
-import { deleteDownload, getDownload, listDownloads, putDownload } from '../storage/db';
+import {
+  deleteDownload,
+  getDownload,
+  listDownloads,
+  putDownload,
+  type DownloadRecord,
+} from '../storage/db';
 
 /**
  * Offline episode audio: bytes live in the Cache API bucket `seseri-audio`
@@ -14,9 +20,21 @@ function cacheKey(episodeId: string): string {
   return '/__offline/' + encodeURIComponent(episodeId);
 }
 
-/** Exported for its own unit test; production callers go through `offlineAudioUrl`. */
-export async function isDownloaded(episodeId: string): Promise<boolean> {
-  return (await getDownload(episodeId)) !== undefined;
+/**
+ * True when a stored copy belongs to `feedId`.
+ *
+ * Copies are filed under the episode id alone, and an RSS id is whatever the
+ * publisher wrote in `<guid>`, so another feed can use the same one. An empty
+ * `feedId` is a record saved before the feed was known, and still counts.
+ */
+export function ownedBy(rec: DownloadRecord, feedId: string): boolean {
+  return !rec.feedId || String(rec.feedId) === feedId;
+}
+
+/** Whether a copy is stored for this feed, or under this id at all when none is named. */
+export async function isDownloaded(episodeId: string, feedId?: string): Promise<boolean> {
+  const rec = await getDownload(episodeId);
+  return rec !== undefined && (feedId === undefined || ownedBy(rec, feedId));
 }
 
 export type OfflineOutcome = 'ok' | 'no-url' | 'cors-blocked' | 'failed' | 'no-space' | 'aborted';
@@ -195,9 +213,9 @@ async function hasRoomFor(bytes: number): Promise<boolean> {
 }
 
 /** Blob URL for a downloaded episode, or null. Caller revokes when done. */
-export async function offlineAudioUrl(episodeId: string): Promise<string | null> {
+export async function offlineAudioUrl(episodeId: string, feedId: string): Promise<string | null> {
   try {
-    if (!(await isDownloaded(episodeId))) return null;
+    if (!(await isDownloaded(episodeId, feedId))) return null;
     const cache = await caches.open(AUDIO_CACHE);
     const res = await cache.match(cacheKey(episodeId));
     if (!res) return null;

@@ -138,6 +138,7 @@ const es: Lang = {
   confirm_clear_downloads: "Se eliminarán todos los episodios descargados. ¿Estás seguro?",
   confirm_unsubscribe: "¿Quitar este pódcast de tus suscripciones?",
   confirm_delete_download: "¿Eliminar este episodio descargado del dispositivo?",
+  confirm_share_private: "Este enlace es personal. Quien lo reciba podrá escuchar este pódcast con tu suscripción. ¿Compartirlo de todos modos?",
   queue_title: "Cola de reproducción",
   queue_empty: "La cola está vacía.",
   queue_clear: "Vaciar cola",

@@ -16,19 +16,20 @@
 
 <div class="lang">
   <h1>Gizlilik Politikası</h1>
-  <small>Son güncelleme: Ekim 2026</small>
+  <small>Son güncelleme: Aralık 2026</small>
 
   <h2>Veri Toplama</h2>
   <p><strong>Seseri hesap istemez; kişisel veri toplamaz, satmaz veya paylaşmaz.</strong> Çerez, reklam ya da analitik aracı yoktur.</p>
 
   <h2>Cihazınızda Saklananlar</h2>
-  <p>Abonelikler, dinleme ilerlemesi, sıra ve ayarlar tarayıcının <code>localStorage</code>'ında; besleme önbelleği IndexedDB'de; indirilen bölümler tarayıcının önbelleğinde, yalnızca <strong>cihazınızda</strong> durur. Ayarlar'daki sıfırlama hepsini siler.</p>
+  <p>Abonelikler, dinleme ilerlemesi, sıra ve ayarlar tarayıcının <code>localStorage</code>'ında; besleme önbelleği IndexedDB'de; indirilen bölümler tarayıcının önbelleğinde, yalnızca <strong>cihazınızda</strong> durur. Ayarlar'daki sıfırlama Seseri'ye ait bu verilerin hepsini siler.</p>
 
   <h2>İnternet Bağlantısı</h2>
   <ul>
     <li><strong>Arama:</strong> Apple'ın herkese açık iTunes Arama API'si, doğrudan ya da Seseri'nin sunucusu üzerinden.</li>
     <li><strong>Beslemeler:</strong> Podcast beslemeleri Seseri'nin kendi sunucusu (Cloudflare Worker) üzerinden çekilir. Sunucu, istenen besleme adresini görür, ama bu adres kayıtlara yazılmaz: kayıtlar yalnızca isteğin yolunu ve sonucunu tutar.</li>
-    <li><strong>Ses, kapak, bölüm işaretleri, konuşma metni:</strong> Doğrudan podcast'in kendi sunucusundan gelir; o sunucu, her web sitesinde olduğu gibi IP adresinizi görür.</li>
+    <li><strong>Ses ve kapak görselleri:</strong> Doğrudan podcast'in kendi sunucusundan gelir; o sunucu, her web sitesinde olduğu gibi IP adresinizi görür.</li>
+    <li><strong>Bölüm işaretleri ve konuşma metni:</strong> Önce podcast'in kendi sunucusundan istenir. O sunucu tarayıcıdan okunmasına izin vermiyorsa dosya Seseri'nin sunucusu üzerinden alınır; bu durumda sunucu dosyanın adresini görür, ama kaydetmez.</li>
     <li><strong>Yazı tipleri</strong> uygulamanın kendi adresinden yüklenir; üçüncü taraf bir yazı tipi hizmeti kullanılmaz.</li>
   </ul>
   <p>Sunucu, kötüye kullanımı sınırlamak için ağ adresinizden tek yönlü türetilmiş bir kimlik altında kısa süreli bir istek sayacı tutar; adresinizin kendisi saklanmaz.</p>
@@ -37,7 +38,7 @@
   <p>Eşitlemeyi açarsanız abonelikleriniz, ilerlemeniz ve sıranız gönderilmeden önce <strong>cihazınızda şifrelenir</strong> (AES-GCM). Anahtar yalnızca eşleştirme kodundan türetilir ve sunucuya hiç gitmez; sunucu okuyamadığı şifreli bir kopya saklar. Eşitlemeyi kapatıp kopyayı istediğiniz an silebilirsiniz; 180 gün kullanılmayan kopyalar kendiliğinden silinir.</p>
 
   <h2>Herkese Açık Proxy'ler (varsayılan olarak kapalı)</h2>
-  <p>Ayarlar'dan açarsanız ve Seseri'nin sunucusuna ulaşılamazsa, beslemeler herkese açık proxy hizmetleri (<a href="https://allorigins.win/" target="_blank" rel="noopener noreferrer">AllOrigins</a>, <a href="https://codetabs.com/" target="_blank" rel="noopener noreferrer">CodeTabs</a>, <a href="https://corsproxy.io/" target="_blank" rel="noopener noreferrer">corsproxy.io</a>) üzerinden çekilebilir; bu hizmetler besleme adresini görür. Adresinde abonelik anahtarı taşıyan özel (ücretli) beslemeler bu proxy'lere <strong>hiçbir zaman</strong> gönderilmez.</p>
+  <p>Ayarlar'dan açarsanız ve Seseri'nin sunucusuna ulaşılamazsa, beslemeler herkese açık proxy hizmetleri (<a href="https://allorigins.win/" target="_blank" rel="noopener noreferrer">AllOrigins</a>, <a href="https://codetabs.com/" target="_blank" rel="noopener noreferrer">CodeTabs</a>, <a href="https://corsproxy.io/" target="_blank" rel="noopener noreferrer">corsproxy.io</a>) üzerinden çekilebilir; bu hizmetler besleme adresini görür. Adresinde abonelik anahtarı taşıdığı anlaşılan özel (ücretli) beslemeler bu proxy'lere <strong>gönderilmez</strong>. Bazı hizmetler anahtarı ayırt edilemeyecek bir biçimde yazar; ücretli bir besleme dinliyorsanız bu seçeneği kapalı tutun.</p>
 
   <h2>İletişim</h2>
   <p>Sorularınız için: <a href="mailto:bozdogancanahmet@gmail.com">bozdogancanahmet@gmail.com</a></p>
@@ -45,19 +46,20 @@
 
 <div class="lang lang-en">
   <h1>Privacy Policy</h1>
-  <small>Last updated: October 2026</small>
+  <small>Last updated: December 2026</small>
 
   <h2>Data Collection</h2>
   <p><strong>Seseri needs no account and does not collect, sell or share personal data.</strong> There are no cookies, ads or analytics.</p>
 
   <h2>What Stays on Your Device</h2>
-  <p>Subscriptions, listening progress, the queue and settings live in the browser's <code>localStorage</code>; the feed cache in IndexedDB; downloaded episodes in the browser's cache — <strong>only on your device</strong>. Reset in Settings removes all of it.</p>
+  <p>Subscriptions, listening progress, the queue and settings live in the browser's <code>localStorage</code>; the feed cache in IndexedDB; downloaded episodes in the browser's cache — <strong>only on your device</strong>. Reset in Settings removes everything Seseri has stored.</p>
 
   <h2>Internet Access</h2>
   <ul>
     <li><strong>Search:</strong> Apple's public iTunes Search API, directly or through Seseri's server.</li>
     <li><strong>Feeds:</strong> podcast feeds are fetched through Seseri's own server (a Cloudflare Worker). It sees the feed address it is asked for, but does not log it: logs keep only the path and outcome of each request.</li>
-    <li><strong>Audio, artwork, chapters and transcripts</strong> come straight from each podcast's own host, which sees your IP address as any website does.</li>
+    <li><strong>Audio and artwork</strong> come straight from each podcast's own host, which sees your IP address as any website does.</li>
+    <li><strong>Chapters and transcripts</strong> are requested from the podcast's own host first. If that host does not let a browser read them, they are fetched through Seseri's server, which then sees the file's address but does not log it.</li>
     <li><strong>Typefaces</strong> are served from the app's own address; no third-party font service is used.</li>
   </ul>
   <p>To limit abuse, the server keeps a short-lived request counter under an id derived one way from your network address; the address itself is not stored.</p>
@@ -66,7 +68,7 @@
   <p>If you turn sync on, your subscriptions, progress and queue are <strong>encrypted on your device</strong> (AES-GCM) before they leave it. The key is derived from your pairing code alone and never reaches the server, which stores a copy it cannot read. You can turn sync off and delete that copy at any time; copies unused for 180 days are deleted automatically.</p>
 
   <h2>Public Proxies (off by default)</h2>
-  <p>If you switch them on in Settings and Seseri's server cannot be reached, feeds may be fetched through public proxy services (<a href="https://allorigins.win/" target="_blank" rel="noopener noreferrer">AllOrigins</a>, <a href="https://codetabs.com/" target="_blank" rel="noopener noreferrer">CodeTabs</a>, <a href="https://corsproxy.io/" target="_blank" rel="noopener noreferrer">corsproxy.io</a>), which can see the feed address. Private (paid) feeds that carry a subscriber token in their address are <strong>never</strong> sent to them.</p>
+  <p>If you switch them on in Settings and Seseri's server cannot be reached, feeds may be fetched through public proxy services (<a href="https://allorigins.win/" target="_blank" rel="noopener noreferrer">AllOrigins</a>, <a href="https://codetabs.com/" target="_blank" rel="noopener noreferrer">CodeTabs</a>, <a href="https://corsproxy.io/" target="_blank" rel="noopener noreferrer">corsproxy.io</a>), which can see the feed address. Private (paid) feeds whose address is recognised as carrying a subscriber key are <strong>not</strong> sent to them. Some services write that key in a way that cannot be told apart from an ordinary address, so leave this off if you listen to a paid feed.</p>
 
   <h2>Contact</h2>
   <p>For questions: <a href="mailto:bozdogancanahmet@gmail.com">bozdogancanahmet@gmail.com</a></p>

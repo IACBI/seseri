@@ -138,6 +138,7 @@ const fr: Lang = {
   confirm_clear_downloads: "Tous les épisodes téléchargés seront supprimés. Êtes-vous sûr ?",
   confirm_unsubscribe: "Retirer ce podcast de vos abonnements ?",
   confirm_delete_download: "Supprimer cet épisode téléchargé de l'appareil ?",
+  confirm_share_private: "Ce lien vous est personnel. Toute personne qui le reçoit peut écouter ce podcast avec votre abonnement. Le partager quand même ?",
   queue_title: "File d’attente",
   queue_empty: "La file d’attente est vide.",
   queue_clear: "Vider la file",
