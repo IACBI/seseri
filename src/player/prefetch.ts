@@ -36,6 +36,8 @@ export interface PrefetchHooks {
   handoff: (url: string, positionSec: number) => void;
   /** Position to resume at, and the track it belongs to, read at swap time. */
   currentTrackId: () => string | null;
+  /** The feed that track is playing from; ids are only unique within one. */
+  currentFeedId: () => string | null;
   currentPosition: () => number;
 }
 
@@ -78,17 +80,23 @@ function remainingSeconds(ep: Episode, position: number): number {
   return total - position;
 }
 
+function stillPlaying(id: string, feedId: string): boolean {
+  return hooks?.currentTrackId() === id && hooks.currentFeedId() === feedId;
+}
+
 async function run(ep: Episode, feedId: string, id: string): Promise<void> {
   try {
-    if (await isDownloaded(id)) return; // already local, nothing to do
+    // Already local, or another feed's copy sits under the same id: this one
+    // would replace it, and that may be a download the listener asked for.
+    if (await isDownloaded(id)) return;
     const outcome = await startDownload(ep, feedId, { ephemeral: true });
     if (outcome !== 'ok') return;
     // Everything below re-reads live state: the download may have taken
     // minutes, and the user may be three episodes further on by now.
-    if (hooks?.currentTrackId() !== id) return;
-    const url = await offlineAudioUrl(id);
+    if (!stillPlaying(id, feedId)) return;
+    const url = await offlineAudioUrl(id, feedId);
     if (!url) return;
-    if (hooks?.currentTrackId() !== id) {
+    if (!hooks || !stillPlaying(id, feedId)) {
       URL.revokeObjectURL(url);
       return;
     }
