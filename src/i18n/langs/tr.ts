@@ -138,6 +138,7 @@ const tr: Lang = {
   confirm_clear_downloads: "İndirilen tüm bölümler silinecek. Emin misin?",
   confirm_unsubscribe: "Bu podcast aboneliklerden kaldırılsın mı?",
   confirm_delete_download: "İndirilen bu bölüm cihazdan silinsin mi?",
+  confirm_share_private: "Bu link sana özel. Linki alan herkes bu podcast'i senin aboneliğinle dinleyebilir. Yine de paylaşılsın mı?",
   queue_title: "Çalma kuyruğu",
   queue_empty: "Kuyruk boş.",
   queue_clear: "Kuyruğu temizle",
