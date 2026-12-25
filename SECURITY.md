@@ -123,7 +123,7 @@ The threat model, stated plainly:
   Creation is refused, not allowed, while that object is unreachable. A row that
   was created and never written again (rev 1) is swept after 7 days instead of
   180; a device in real use pushes on every change and is never affected. A
-  table-wide ceiling (50,000 rows or 1 GiB, overridable with the
+  table-wide ceiling (50,000 rows or 250 MiB, overridable with the
   `SYNC_MAX_ROWS` / `SYNC_MAX_BYTES` variables) refuses further creations with
   503 while leaving updates alone; the count is cached per isolate for 30
   seconds, so it is a soft cap that a burst can overshoot slightly.

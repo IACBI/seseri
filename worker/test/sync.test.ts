@@ -7,7 +7,7 @@ import {
 import { fetchMock } from './upstream';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import worker from '../src/index';
-import { resetCapacityCache, sweepSync } from '../src/sync';
+import { MAX_ROWS, MAX_TOTAL_BYTES, resetCapacityCache, sweepSync } from '../src/sync';
 import type { Env, RateLimiter } from '../src/env';
 
 /**
@@ -712,6 +712,24 @@ describe('creation limits', () => {
     });
 
     expect(res.status).toBe(503);
+  });
+
+  it('is full well before a free D1 database is', async () => {
+    // The worst case for a page: a row too big to share one, so half is wasted.
+    const rows = 2000;
+    const size = 2000;
+    const before = await env.DB.prepare('SELECT 1').run();
+    const after = await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${rows})
+       INSERT INTO sync SELECT printf('%043d', i), 1, zeroblob(${size}), ${size}, i FROM n`,
+    ).run();
+    const overhead = (after.meta.size_after - before.meta.size_after) / rows - size;
+    expect(overhead).toBeGreaterThan(1000);
+
+    const FREE_DATABASE = 500_000_000;
+    const full = MAX_TOTAL_BYTES + MAX_ROWS * overhead;
+    // A fifth is left for the updates of existing rows, which are never refused.
+    expect(full).toBeLessThan(FREE_DATABASE * 0.8);
   });
 
   it('measures the table from an index, not from the rows that hold the blobs', async () => {
