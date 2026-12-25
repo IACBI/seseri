@@ -9,6 +9,21 @@ function unavailable(): boolean {
   return typeof localStorage === 'undefined';
 }
 
+let stopped = false;
+
+/**
+ * Ignore every write from here to the reload. A wipe is always followed by one,
+ * and the exit handlers and throttled saves that run in between would put this
+ * tab's in-memory copy straight back into the storage just emptied.
+ */
+export function stopWrites(): void {
+  stopped = true;
+}
+
+export function writesStopped(): boolean {
+  return stopped;
+}
+
 export const local = {
   get<T>(key: string, fallback: T): T {
     try {
@@ -19,7 +34,7 @@ export const local = {
     }
   },
   set(key: string, val: unknown, onQuota?: () => void): void {
-    if (unavailable()) return; // not a failure worth warning about
+    if (stopped || unavailable()) return; // not a failure worth warning about
     try {
       localStorage.setItem(key, JSON.stringify(val));
     } catch (e) {
@@ -44,6 +59,7 @@ export const local = {
     }
   },
   rawSet(key: string, val: string): void {
+    if (stopped) return;
     try {
       localStorage.setItem(key, val);
     } catch {

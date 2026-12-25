@@ -16,7 +16,7 @@ import {
 } from './feeds/inbox';
 import { loadPlayed, playedRevision } from './storage/played';
 import { loadProgress, saveProgressNow, setQuotaListener } from './storage/progress';
-import { local } from './storage/local';
+import { local, writesStopped } from './storage/local';
 import { loadSubscriptions, subscriptions } from './storage/subscriptions';
 import { loadQueue } from './state/queue';
 import { loadFeedSpeeds } from './state/feed-speed';
@@ -226,6 +226,9 @@ export function boot(): void {
   // `saveSettings` is here because the settings write is throttled now — a
   // slider let go a fraction of a second before the tab closes must still land.
   const persistAndPush = (): void => {
+    // "Clear all data" reloads, which lands here with everything it just
+    // erased still in memory.
+    if (writesStopped()) return;
     saveSettings();
     saveProgressNow();
     syncFlush();

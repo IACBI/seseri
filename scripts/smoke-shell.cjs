@@ -261,6 +261,36 @@ function breakBootScript() {
       return found;
     });
     ok('no element marked hidden is shown, in any view', shownHidden.length === 0, shownHidden.join(' '));
+
+    // ── 5. "Clear all data" from Settings ──────────────────────────
+    // Unlike the recovery screen, the whole app is running here, and it saves
+    // its state on the way out: the reload used to put back what it cleared.
+    await page.goto(ORIGIN + '/manifest.webmanifest');
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('pp_prog', JSON.stringify({ e1: 1234 }));
+      localStorage.setItem('pp_prog_at', JSON.stringify({ e1: now }));
+      localStorage.setItem('pp_played', JSON.stringify({ e2: now }));
+      localStorage.setItem('pp_favs', JSON.stringify([{ id: '1', name: 'A', artist: '', art: '' }]));
+      localStorage.setItem('pp_settings', JSON.stringify({ lang: 'en', theme: 'light' }));
+    });
+    await page.goto(ORIGIN + '/', { waitUntil: 'networkidle2' });
+    await page.waitForSelector('.app-nav', { timeout: 20000 });
+    const themeBefore = await page.evaluate(() => {
+      document.getElementById('navSettings').click();
+      document.getElementById('btnClearAll').click();
+      return document.documentElement.className;
+    });
+    await page.waitForSelector('.confirm-ok', { timeout: 5000 });
+    const cleared = page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 20000 });
+    await page.evaluate(() => document.querySelector('.confirm-ok').click());
+    await cleared;
+    await page.waitForSelector('.app-nav', { timeout: 20000 });
+    const left = await page.evaluate(() =>
+      Object.keys(localStorage).map((k) => `${k}=${localStorage.getItem(k).slice(0, 60)}`),
+    );
+    ok('the seeded settings were in use before clearing', themeBefore.includes('theme-light'), themeBefore);
+    ok('"Clear all data" leaves nothing for the reload to find', left.length === 0, left.join(' | '));
   } catch (e) {
     ok('smoke run', false, e.message);
   } finally {
