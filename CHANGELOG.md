@@ -4,6 +4,46 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
+## 4.2.25 — 2026-12-26
+
+Privacy, automatic downloads and languages. The website, and with it the Windows
+app, already runs these changes.
+
+### Privacy
+
+- **A paid feed's address no longer shows in the address bar.** It holds the
+  subscriber's key, and it stayed in the browser's history and went to the web
+  host on every reload. A random key stands in for it now, which opens the show
+  only in this browser. Entries already in the history stay until you clear them.
+- **The Worker keeps no log of requests.** Cloudflare recorded the listener's IP
+  address and the sync id with each one. What the Worker itself reports is still
+  kept.
+
+### Fixed: new episodes
+
+- **Automatic downloads take the newest episodes.** With more than five new ones,
+  the oldest were downloaded. A serial still gets its earliest new episodes, the
+  ones heard first.
+- The new-episode list on Home follows the same order, and drops the oldest when
+  it is full, not the newest.
+
+### Fixed: languages
+
+- **A browser in a language Seseri lacks gets English, not Turkish,** unless its
+  list holds another language Seseri has. If you got Turkish this way before, it
+  is saved as your language; change it in Settings.
+- A first visit no longer shows Turkish until its own language has loaded.
+- Texts corrected in Arabic, French, German, Japanese, Russian and Spanish. Error
+  messages there now also say what to do. In Japanese, the question before
+  clearing progress could be read as sparing this device.
+
+### Running your own Worker
+
+- **New pairings stop at 250 MiB of sync data, not 1 GiB.** A free D1 database is
+  full at 500 MB, before the old limit was reached. `SYNC_MAX_BYTES` raises it on
+  a paid plan.
+- No D1 migration is needed.
+
 ## 4.2.24 — 2026-12-25
 
 An independent review of the code, and the fixes it led to. The website, and with
