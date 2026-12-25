@@ -280,8 +280,15 @@ const PARSE_MAX_EPISODES = 5000;
  */
 const PARSE_DOC_MAX_EPISODES = 20_000;
 
-/** Charset for a feed's bytes: the header first, then the XML declaration. */
+/**
+ * Charset for a feed's bytes: a byte order mark, then the header, then the XML
+ * declaration. The mark comes first because it cannot be wrong about the bytes
+ * it opens, and a UTF-16 declaration cannot be sniffed as ASCII below.
+ */
 function feedCharset(contentType: string, head: Uint8Array): string {
+  if (head[0] === 0xff && head[1] === 0xfe) return 'utf-16le';
+  if (head[0] === 0xfe && head[1] === 0xff) return 'utf-16be';
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return 'utf-8';
   const fromHeader = /charset=["']?([\w-]+)/i.exec(contentType)?.[1];
   if (fromHeader) return fromHeader.toLowerCase();
   // The declaration is ASCII-compatible in every encoding we might meet here,
