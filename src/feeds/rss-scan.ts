@@ -83,16 +83,16 @@ export function parseDuration(s: string): number {
 }
 
 // ── text decoding ────────────────────────────────────────────────────
-const NAMED: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
+const NAMED = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
   // Not XML-predefined, but feeds use it constantly and every browser accepts
   // it. Left alone it renders as a literal "&nbsp;" in an episode title.
-  nbsp: ' ',
-};
+  ['nbsp', ' '],
+]);
 
 const ENTITY_RE = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g;
 
@@ -111,7 +111,7 @@ function decodeEntities(s: string): string {
       if (code >= 0xd800 && code <= 0xdfff) return whole; // lone surrogate
       return String.fromCodePoint(code);
     }
-    return NAMED[body.toLowerCase()] ?? whole;
+    return NAMED.get(body.toLowerCase()) ?? whole;
   });
 }
 

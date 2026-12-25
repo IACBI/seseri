@@ -377,6 +377,15 @@ describe('scanRss', () => {
     expect(r.episodes[2999]?.trackId).toBe('g2999');
   });
 
+  it('leaves an entity it does not know as written, whatever it is called', () => {
+    // `constructor` exists on every object literal, so looking it up in one
+    // put the source of `Object` in the title.
+    const r = scanRss(
+      `${RSS}<channel><title>a &constructor; b &hellip; &amp;</title></channel></rss>`,
+    );
+    expect(r.title).toBe('a &constructor; b &hellip; &');
+  });
+
   // Each took minutes at this size when it cost the square of the input. The
   // same code runs on the page's main thread when no Worker is configured.
   it.each([
