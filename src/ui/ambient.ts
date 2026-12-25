@@ -79,14 +79,12 @@ function dominant(data: Uint8ClampedArray): Rgb | null {
 
 function clearAmbient(): void {
   const root = document.documentElement;
-  root.style.removeProperty('--np-ambient');
   root.style.removeProperty('--np-ambient-soft');
   document.body.classList.remove('has-ambient');
 }
 
 function applyAmbient(c: Rgb): void {
   const root = document.documentElement;
-  root.style.setProperty('--np-ambient', `rgb(${c.r} ${c.g} ${c.b})`);
   root.style.setProperty('--np-ambient-soft', `rgba(${c.r},${c.g},${c.b},0.30)`);
   document.body.classList.add('has-ambient');
 }

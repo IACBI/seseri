@@ -153,7 +153,11 @@ export function boot(): void {
   });
   // (Phase 3 wires search.restoreFocus into back-navigation focus hand-off.)
   const search = initSearchView({ openFeed: (req) => openFeed(req) });
-  initLibraryView({ openFeed: (req) => openFeed(req) });
+  initLibraryView({
+    openFeed: (req) => openFeed(req),
+    playEpisode: (req, trackId) => openEpisode(req, trackId),
+    openQueue: () => goView('queue'),
+  });
   const nowPlayingSheet = initNowPlaying({
     playback,
     openQueue: () => goView('queue'),
@@ -166,7 +170,7 @@ export function boot(): void {
     },
     openNowPlaying: () => nowPlayingSheet.open(),
   });
-  initQueueView();
+  initQueueView({ playEpisode: (req, trackId) => openEpisode(req, trackId) });
   initSettingsView({ onDataCleared: () => home.refresh() });
 
   // Static markup is in place — localize it (re-runs on language change).

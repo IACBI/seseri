@@ -23,14 +23,14 @@ export interface Lang {
   status_err: string;
   searching: string;
   no_results: string;
-  ep_count_unit: string;
+  ep_count_unit: LangFn;
   ep_not_found: string;
-  retry: string;
   btn_retry: string;
   btn_queue: string;
   sec_podcasts: string;
   queued: string;
   confirm_clear_progress: string;
+  confirm_clear_progress_synced: string;
   confirm_clear_all: string;
   dl_not_found: string;
   dl_no_space: string;
@@ -293,7 +293,6 @@ export interface Lang {
   sub_on: string;
   home_empty_cta: string;
   sort_auto: string;
-  sort_auto_sub: string;
   unit_sec: LangFn;
   skip_back_n: LangFn;
   skip_fwd_n: LangFn;
@@ -303,7 +302,15 @@ export interface Lang {
   search_label: string;
   filter_label: string;
   sync_code_label: string;
-  wave_label: string;
+  toast_progress_cleared: string;
+  search_count: LangFn;
+  color_amber: string;
+  color_copper: string;
+  color_red: string;
+  color_moss: string;
+  color_teal: string;
+  color_sky: string;
+  color_lilac: string;
 }
 
 export type LangKey = keyof Lang;

@@ -8,7 +8,7 @@
  * --player-font-size / --list-row-height side-effect tokens on documentElement.
  */
 
-import { currentLang, t } from '../../i18n';
+import { currentLang, loadLang, t } from '../../i18n';
 import type { LangKey } from '../../i18n/types';
 import { createLangMenu } from '../lang-menu';
 import {
@@ -325,6 +325,27 @@ const MARKUP = `
   </section>
 </div>`;
 
+/** Survives the reload after a restore, and nothing longer. */
+const RESTORED_KEY = 'pp_restored';
+
+function noteRestored(): void {
+  try {
+    sessionStorage.setItem(RESTORED_KEY, '1');
+  } catch {
+    /* storage refused: the restore itself still worked */
+  }
+}
+
+function takeRestored(): boolean {
+  try {
+    const was = sessionStorage.getItem(RESTORED_KEY) !== null;
+    sessionStorage.removeItem(RESTORED_KEY);
+    return was;
+  } catch {
+    return false;
+  }
+}
+
 export function initSettingsView(deps: SettingsViewDeps): View {
   const el = viewEl('settings');
   el.innerHTML = MARKUP;
@@ -393,11 +414,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   refreshFeedTrims();
 
   // ── accent swatches (now dynamic from ACCENT_SWATCHES) ───────────
-  const swatches = ACCENT_SWATCHES.map(({ hex, name }) => {
+  const swatches = ACCENT_SWATCHES.map(({ hex }) => {
     const sw = h('button', {
       className: 's-color-swatch',
       style: `background:${hex}`,
-      attrs: { type: 'button', 'aria-label': name, 'aria-pressed': 'false' },
+      attrs: { type: 'button', 'aria-pressed': 'false' },
       dataset: { color: hex },
     });
     const choose = (): void => {
@@ -409,6 +430,14 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     return sw;
   });
   swatchWrap.append(...swatches);
+  function nameSwatches(): void {
+    ACCENT_SWATCHES.forEach(({ name }, i) => {
+      swatches[i]?.setAttribute('aria-label', t(name));
+      if (swatches[i]) swatches[i].title = t(name);
+    });
+  }
+  nameSwatches();
+  currentLang.subscribe(nameSwatches);
 
   // A switch or a select has no text of its own: the row's label names it. A
   // switch's label also flips it (a 44px-tall row is a far easier target than
@@ -566,11 +595,12 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       const label = s.linked ? t(STATUS_KEY[s.status]) : t('sync_not_linked');
       statusEl.textContent =
         s.linked && s.status === 'ok' && s.lastSyncAt
-          ? label + ' · ' + new Date(s.lastSyncAt).toLocaleTimeString()
+          ? label + ' · ' + new Date(s.lastSyncAt).toLocaleTimeString(currentLang())
           : label;
     };
     render(syncState());
     syncState.subscribe(render);
+    currentLang.subscribe(() => render(syncState()));
 
     pick('btnSyncStart').addEventListener('click', () => {
       void startSync();
@@ -668,9 +698,10 @@ export function initSettingsView(deps: SettingsViewDeps): View {
         toast(t('json_invalid'), 'error');
         return;
       }
-      toast(t('json_imported'));
       // Reload rather than re-deriving every signal by hand: the loaders run
       // once at boot and are the only place the stored shapes are validated.
+      // It takes any toast shown here with it, so the next boot says it.
+      noteRestored();
       location.reload();
     });
   });
@@ -695,11 +726,13 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   });
 
   pick('btnClearProgress').addEventListener('click', () => {
-    void confirmDialog('confirm_clear_progress').then((ok) => {
+    const question = syncState().linked ? 'confirm_clear_progress_synced' : 'confirm_clear_progress';
+    void confirmDialog(question).then((ok) => {
       if (!ok) return;
       // The marks are part of "how far have I got"; leaving them would report
       // a cleared archive as fully heard.
       clearHistory(syncState().linked);
+      toast(t('toast_progress_cleared'));
       deps.onDataCleared();
     });
   });
@@ -719,6 +752,10 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   });
 
   // ── init ─────────────────────────────────────────────────────────
+  if (takeRestored()) {
+    // The restored language may still be loading, and the message is in it.
+    void loadLang(settings().lang).then(() => toast(t('json_imported')));
+  }
   syncInputs(settings());
   applySide(settings());
   settings.subscribe((S) => syncInputs(S));

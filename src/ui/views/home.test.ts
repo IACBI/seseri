@@ -2,18 +2,17 @@
 /**
  * The new-episodes rail on Home.
  *
- * Each row is a `role="button"` that opens the show and starts the episode, and
- * carries a real dismiss button inside it. The row's keydown handler listened
- * for Enter and Space from anywhere in the row, so pressing Enter on the
- * focused dismiss button started the episode instead — and cancelled the click
- * the browser would have made, which left keyboard users with no way to
- * dismiss an item at all.
+ * A row starts its episode and can be dismissed. The dismiss button used to sit
+ * inside a `role="button"` row: its Enter started the episode, and a screen
+ * reader could not reach it at all, because a button's content is one label. They
+ * are two sibling buttons now.
  */
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { FeedRequest } from '../../feeds/types';
 import { inbox, type InboxItem } from '../../feeds/inbox';
+import { subscriptions } from '../../storage/subscriptions';
 import { renderShell } from '../shell';
-import { initHomeView } from './home';
+import { initHomeView, type HomeView } from './home';
 
 const ITEM: InboxItem = {
   feedId: 'rss:https://feeds.example.com/new',
@@ -27,6 +26,8 @@ const ITEM: InboxItem = {
 };
 
 let playEpisode: Mock<(req: FeedRequest, trackId: string) => void>;
+let checkForNew: () => Promise<void>;
+let view: HomeView;
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -38,40 +39,77 @@ beforeEach(async () => {
   document.body.innerHTML = '<div id="app"></div>';
   renderShell(document.getElementById('app') as HTMLElement);
   playEpisode = vi.fn<(req: FeedRequest, trackId: string) => void>();
-  inbox.set([ITEM]);
-  const view = initHomeView({
+  checkForNew = async () => undefined;
+  subscriptions.set([]);
+  inbox.set([ITEM, { ...ITEM, trackId: 'n2', title: 'Second' }]);
+  view = initHomeView({
     openFeed: () => undefined,
     resumeFeed: () => undefined,
     playEpisode,
-    checkForNew: async () => undefined,
+    checkForNew: () => checkForNew(),
     openSearch: () => undefined,
   });
   view.refresh();
   await settle();
 });
 
-function press(target: Element, key: string): KeyboardEvent {
-  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-  target.dispatchEvent(e);
-  return e;
-}
+const q = (sel: string): HTMLElement => document.querySelector<HTMLElement>(sel) as HTMLElement;
 
 describe('a new-episode row', () => {
-  it('starts the episode when the row itself gets Enter', () => {
-    const row = document.querySelector('.home-new-row') as HTMLElement;
-
-    press(row, 'Enter');
-
+  it('starts the episode from its own button', () => {
+    q('.home-new-row .row-open').click();
     expect(playEpisode).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['Enter', ' '])('leaves %j on the dismiss button to the button', (key) => {
-    const dismiss = document.querySelector('.home-new-x') as HTMLElement;
-
-    const e = press(dismiss, key);
-
+  it('keeps the dismiss button outside anything that is itself a button', () => {
+    const dismiss = q('.home-new-x');
+    expect(dismiss.parentElement?.closest('button, [role="button"]')).toBeNull();
+    dismiss.click();
     expect(playEpisode).not.toHaveBeenCalled();
-    // Not prevented: the click the browser makes from this key is the dismissal.
-    expect(e.defaultPrevented).toBe(false);
+  });
+});
+
+describe('keyboard focus on Home', () => {
+  it('moves to the next row when one is dismissed, and to the heading after the last', async () => {
+    const dismiss = async (): Promise<void> => {
+      q('.home-new-x').focus();
+      q('.home-new-x').click();
+      await settle();
+    };
+    view.el.hidden = false;
+    await dismiss();
+    expect(document.querySelectorAll('.home-new-row')).toHaveLength(1);
+    expect(document.activeElement).toBe(q('.home-new-x'));
+    await dismiss();
+    expect(document.activeElement).toBe(q('.home-wordmark'));
+  });
+
+  it('survives the render that follows coming back to the view', async () => {
+    view.focusTarget?.()?.focus(); // what showView does, before the rows are rebuilt
+    const stale = document.activeElement;
+    view.refresh();
+    await settle();
+    expect(stale?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(q('.home-new-row .row-open'));
+  });
+
+  it('stays on "check for new" while the check runs and after it', async () => {
+    subscriptions.set([{ id: '1', name: 'Show', artist: '', art: '' }]);
+    view.refresh();
+    await settle();
+    let done = (): void => undefined;
+    checkForNew = () => new Promise((resolve) => (done = resolve));
+
+    const btn = q('.home-check') as HTMLButtonElement;
+    btn.focus();
+    btn.click();
+    expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    view.refresh(); // the sweep found something
+    await settle();
+    done();
+    await settle();
+    expect(document.activeElement).toBe(q('.home-check'));
+    expect(q('.home-check').getAttribute('aria-disabled')).toBe('false');
   });
 });

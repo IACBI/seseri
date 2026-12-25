@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDur, fmtTime } from './format';
+import { currentLang } from '../i18n';
+import { fmtBytes, fmtDur, fmtTime } from './format';
 
 describe('fmtTime', () => {
   it('formats m:ss under an hour', () => {
@@ -26,5 +27,17 @@ describe('fmtDur', () => {
   });
   it('returns empty for unknown duration', () => {
     expect(fmtDur(0)).toBe('');
+  });
+});
+
+describe('fmtBytes', () => {
+  it('writes the decimal the way the interface language does', () => {
+    currentLang.set('en');
+    expect(fmtBytes(1_500_000)).toBe('1.5 MB');
+    expect(fmtBytes(2_340_000_000)).toBe('2.3 GB');
+    currentLang.set('tr');
+    expect(fmtBytes(1_500_000)).toBe('1,5 MB');
+    expect(fmtBytes(12_400)).toBe('12 KB');
+    expect(fmtBytes(512)).toBe('512 B');
   });
 });

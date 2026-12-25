@@ -4,10 +4,12 @@
  * the same control of the same episode, or of the row that took its place,
  * rather than falling back to the body.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { queue, type QueueItem } from '../../state/queue';
 import { renderShell } from '../shell';
 import { initQueueView } from './queue';
+
+const playEpisode = vi.fn();
 
 function item(n: number): QueueItem {
   return { feedId: 'f', trackId: String(n), title: `Ep ${n}`, feedName: 'Show' };
@@ -18,7 +20,7 @@ function rows(): HTMLElement[] {
 }
 
 function control(i: number, action: string): HTMLButtonElement {
-  const btn = rows()[i]?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+  const btn = rows()[i]?.querySelector<HTMLButtonElement>(`[data-act="${action}"]`);
   if (!btn) throw new Error(`no ${action} control on row ${i}`);
   return btn;
 }
@@ -31,7 +33,8 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div>';
   renderShell(document.getElementById('app') as HTMLElement);
   queue.set([item(1), item(2), item(3)]);
-  initQueueView();
+  playEpisode.mockClear();
+  initQueueView({ playEpisode });
 });
 
 describe('queue focus across a re-render', () => {
@@ -66,6 +69,21 @@ describe('queue focus across a re-render', () => {
     control(0, 'remove').click();
 
     expect(rows().length).toBe(0);
+    expect(document.activeElement).toBe(document.querySelector('.queue-list'));
+  });
+});
+
+describe('a queued episode', () => {
+  it('plays from its row', () => {
+    queue.set([{ ...item(1), feedId: '12345' }, item(2)]);
+    rows()[0]?.querySelector<HTMLButtonElement>('.row-open')?.click();
+    expect(playEpisode).toHaveBeenCalledWith({ kind: 'itunes', id: '12345' }, '1');
+  });
+
+  it('leaves the keyboard on the list, not the page, when the queue is cleared', () => {
+    const clear = document.querySelector<HTMLButtonElement>('.queue-clear');
+    clear?.focus();
+    clear?.click();
     expect(document.activeElement).toBe(document.querySelector('.queue-list'));
   });
 });
