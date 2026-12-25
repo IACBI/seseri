@@ -96,7 +96,9 @@ same control.
 - [ ] Four themes: **Auto / Dark / Light / OLED Black** — all consistent with the Sinyal palette (warm charcoal surfaces).
 - [ ] Change the language in Settings: check **tr / en** fully and at least one of the others spot-wise.
 - [ ] Choosing **ar** gives a correct right-to-left layout (directions, alignment, tab bar and rail included).
-- [ ] On first launch the language follows the browser's.
+- [ ] On first launch the language is the first in the browser's language list that
+      Seseri has, and English when it has none of them. The page does not flash in
+      another language first.
 
 ## 9. Keyboard
 

@@ -84,7 +84,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultSort: 'auto',
   showDl: true,
   accentColor: '#f2a33c',
-  lang: 'tr',
+  lang: 'en',
   ambientArt: true,
   allowPublicProxies: false,
   prefetchAudio: 'wifi',
@@ -149,7 +149,7 @@ export function loadSettings(): void {
       else rejected = true;
     }
   }
-  if (!saved || !('lang' in saved) || !isLangCode(String(next.lang))) {
+  if (!isLangCode(String(saved?.lang))) {
     next.lang = detectLang();
   }
   // `asc` was the default until `auto` existed, and the whole object is saved,

@@ -71,6 +71,17 @@ describe('loadSettings validation', () => {
     expect(JSON.parse(localStorage.getItem('pp_settings') ?? '{}')).toEqual({ fontSize: '15px' });
   });
 
+  it.each([[5], [null], ['xx'], [undefined]])('asks the browser when the language is %j', (lang) => {
+    vi.stubGlobal('navigator', { languages: ['de-DE'], language: 'de-DE' });
+    try {
+      localStorage.setItem('pp_settings', JSON.stringify({ volume: 0.5, lang }));
+      loadSettings();
+      expect(settings().lang).toBe('de');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('survives junk in place of the settings object', () => {
     localStorage.setItem('pp_settings', '"not an object"');
     expect(() => loadSettings()).not.toThrow();

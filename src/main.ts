@@ -2,7 +2,8 @@
 import './lib/trusted-types';
 import './styles/index.css';
 import { boot } from './app';
-import { isLangCode, loadLang } from './i18n';
+import { detectLang, isLangCode, loadLang } from './i18n';
+import type { LangCode } from './i18n/types';
 import { showFatal } from './ui/fatal';
 
 /**
@@ -20,20 +21,23 @@ function start(): void {
 }
 
 /**
- * A saved language outside the main chunk is fetched before the first paint,
- * or the shell would flash in the fallback and then re-render. Read raw: the
- * settings loader runs inside `boot`, and a bad value here only means no
- * preload.
+ * A language outside the main chunk is fetched before the first paint, or the
+ * shell would flash in the fallback and then re-render. Read raw, because the
+ * settings loader runs inside `boot`; both fall back to the browser's own.
  */
-function savedLang(): string | null {
+function firstLang(): LangCode {
   try {
     const lang = (JSON.parse(localStorage.getItem('pp_settings') ?? 'null') as { lang?: unknown })
       ?.lang;
-    return typeof lang === 'string' ? lang : null;
+    if (typeof lang === 'string' && isLangCode(lang)) return lang;
   } catch {
-    return null;
+    /* nothing readable is saved */
   }
+  return detectLang();
 }
+
+/** Longest the first paint waits for a language on a slow connection. */
+const LANG_WAIT_MS = 3000;
 
 /**
  * GitHub Pages cannot send `frame-ancestors`, and the CSP <meta> cannot carry
@@ -58,13 +62,12 @@ function offerTopLevel(): void {
   document.body.replaceChildren(a);
 }
 
-const lang = savedLang();
 if (framed()) {
   offerTopLevel();
-} else if (lang && isLangCode(lang)) {
-  void loadLang(lang).then(start, start);
 } else {
-  start();
+  // Not for longer than this, though: `applyLang` switches when it arrives.
+  const enough = new Promise((resolve) => setTimeout(resolve, LANG_WAIT_MS));
+  void Promise.race([loadLang(firstLang()), enough]).then(start, start);
 }
 
 // SW yalnızca production build'de: dev'de HMR ile çakışmasın.
