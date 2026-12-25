@@ -41,13 +41,18 @@ and the daily cron that sweeps abandoned sync rows.
 
 **On a site other than `iacbi.github.io`**, add its origin to
 `ALLOWED_ORIGINS` in `worker/src/index.ts`. The Worker refuses every other
-origin with 403, which is what stops it being an open proxy.
+origin with 403, so other sites' pages cannot use it. A client that is not a
+browser can still send any origin it likes (`SECURITY.md`).
 
 Note the URL in the deploy output: `https://seseri-api.<account>.workers.dev`.
 
-**Nothing deploys the Worker automatically.** A push to `main` deploys only the
-website, so a Worker change sits in the repository looking shipped until someone
-runs `npx wrangler deploy` by hand.
+**After that, release tags deploy it.** Pushing a `v*` tag runs
+`.github/workflows/worker.yml`: the Worker's tests, D1 migrations,
+`wrangler deploy`, then a probe. It needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` as secrets on the `worker-production` environment and
+stops at its first step without them. A push to `main` deploys only the website,
+so a Worker fix between releases waits for the next tag, for the workflow run by
+hand (`gh workflow run worker.yml`), or for the `wrangler deploy` above.
 
 **Check it from outside** after every deploy. The edge cache serves responses
 from before the deploy for up to an hour on URLs it already holds, so probe with
@@ -92,7 +97,9 @@ Set it up once:
    - `VITE_SYNC` = `1` to turn on cross-device sync, or leave it unset
 
    Both are baked into the build. Leaving `VITE_API_BASE` empty builds an app
-   that parses feeds on the device and has no sync.
+   with no sync that can read RSS feeds only through the third-party proxies,
+   which each listener has to turn on in Settings → Privacy. Until then, shows
+   from Apple's catalogue have only the episodes Apple lists.
 
 The CSP in `index.html` needs no change for the Worker: `connect-src` and
 `media-src` already allow any `https:` origin.
@@ -112,9 +119,9 @@ is about 1.8 MB.
 
 ### Building and publishing
 
-Pushing a `v*` tag runs `.github/workflows/desktop.yml`, which builds the NSIS
-installer and attaches it to a **draft** GitHub Release. Fill in the release
-notes and publish it. The version comes from `desktop/src-tauri/tauri.conf.json`,
+Pushing a `v*` tag runs `.github/workflows/desktop.yml`. One job builds the NSIS
+installer with a read-only token; a second attaches it to a **draft** GitHub
+Release. Fill in the release notes and publish it. The version comes from `desktop/src-tauri/tauri.conf.json`,
 which must match `package.json` — `tests/unit/version-sync.test.ts` fails if
 any of the seven files that carry the version disagree.
 
@@ -143,8 +150,9 @@ The link for the README and the site:
   needed by users when the shell itself changes (icon, window, permissions).
 - **Icons** are regenerated from the "signal" mark (the five-bar frequency sign)
   with `npx tauri icon ../public/icons/icon-512.png`; the source PNGs come from
-  `public/icons/seseri.svg` via `node scripts/icons.cjs`. Only needed when the
-  brand image changes. The NSIS build reads just `icon.ico`, `128x128.png` and
+  `node scripts/icons.cjs`, which carries its own copy of the mark in
+  `public/icons/seseri.svg`, so change both. Only needed when the brand image
+  changes. The NSIS build reads just `icon.ico`, `128x128.png` and
   `32x32.png` (see `bundle.icon` in `tauri.conf.json`), plus `icon.png` as the
   source for the next regeneration — delete the Android, iOS and Microsoft
   Store sizes the command also writes.
@@ -153,30 +161,39 @@ The link for the README and the site:
 
 ## 4) Google Play (Android / TWA)
 
+The app already has a Play Console record under `com.podcastplayer.app`, which is
+the package name `assetlinks.json` vouches for. A package name cannot be changed,
+so every update goes to that record: do not create a new app. The
+`io.github.iacbi.seseri` in `desktop/src-tauri/tauri.conf.json` identifies the
+Windows app only.
+
 1. In [PWABuilder](https://www.pwabuilder.com/), enter the live URL →
    **Package for Stores → Android**.
 2. Settings:
-   - Package ID: `io.github.iacbi.seseri`
+   - Package ID: `com.podcastplayer.app`
    - App name `Seseri`; the theme colour is filled in from the manifest.
-   - **Signing key: "Create new"** — PWABuilder generates it. **Keep the
-     `signing.keystore` and its passwords from the downloaded zip for good**:
-     without them no update can ever be published.
-3. The zip contains `app-release-bundle.aab` (what Play gets) and
-   `assetlinks.json` (with the SHA-256 fingerprint).
+   - **Version code:** higher than every one uploaded before.
+   - **Signing key:** use the upload key registered for the record, not a new
+     one; Play rejects a bundle signed with any other key. Keep the keystore and
+     its passwords out of the repository. Google holds the key that signs what
+     users install (Play App Signing), so a lost upload key can be reset from
+     the Play Console.
+3. The zip contains `app-release-bundle.aab`, which is what Play gets. Its
+   `assetlinks.json` names the upload key, so do not publish it as it is.
 4. **Digital Asset Links — this repository cannot serve them.** Android reads
    the file **only from the origin's root**:
    `https://iacbi.github.io/.well-known/assetlinks.json`. The app lives under
    `/seseri/`, so a file in this repository would never be read.
 
-   Publish PWABuilder's `assetlinks.json` under `.well-known/` in the **user
-   site repository** (`IACBI/iacbi.github.io`) and check that
-   `https://iacbi.github.io/.well-known/assetlinks.json` shows the fingerprint.
-   *(Without it the app opens with the browser's address bar showing.)*
+   It is served from the **user site repository** (`IACBI/iacbi.github.io`,
+   under `.well-known/`) and needs an edit only if the package name or the key
+   changes. The fingerprint in it must be that of the **app signing key**, shown
+   in the Play Console, not the upload key's. *(If they do not match, the app
+   opens with the browser's address bar showing.)*
 
    The alternative is moving the app to its own domain and serving the file
    from that domain's root.
-5. Play Console: https://play.google.com/console → **Create app** → name
-   `Seseri`, App (not game), Free.
+5. Open the existing app in the [Play Console](https://play.google.com/console).
 6. **Testing → Internal testing → Create release** → upload the `.aab` → add
    yourself as a tester → install on a phone and check: installation, opening
    offline, audio in the background, media controls in the notification shade,
@@ -259,8 +276,8 @@ Until then iOS support is documented as "Safari PWA".
 - **App content and code:** deploy the web again. The Windows and Android
   packages open the same live site, so users get it at once.
 - **Packaged metadata** — manifest identity, icons, shortcuts: build a new
-  package in PWABuilder, raise its version and resubmit (on Android, **with the
-  same keystore**).
+  package in PWABuilder, raise its version and resubmit (on Android, **signed
+  with the registered upload key**, §4).
 
 ## Release checklist
 
@@ -268,17 +285,18 @@ The full sequence, with the traps, is in `CLAUDE.md` (Releasing); the manual
 checks are in [TESTPLAN.md](TESTPLAN.md).
 
 - [ ] `npm run verify` green (lint, typecheck, app and Worker unit tests, build).
-- [ ] `npm run smoke` green (seven headless browser smokes, 89 assertions).
+- [ ] `npm run smoke` green (nine headless browser smokes, @@SMOKES@@ assertions).
 - [ ] The version raised in all seven places — `version-sync.test.ts` checks.
 - [ ] `CHANGELOG.md`, `README.md` (both languages) and `docs/TESTPLAN.md` updated
       for anything that changed behaviour; screenshots regenerated if the UI
       changed (`store-shots.cjs`, `shot.cjs`).
 - [ ] Tag `vX.Y.Z` pushed; the draft Release from `desktop.yml` filled in with
       Turkish and English notes, then published.
-- [ ] **The Worker deployed by hand if it changed**, and probed from outside
-      (§1): the forged Origin gets 403, `/v1/parse` answers.
+- [ ] The **Worker** workflow green for the tag: that is what deploys it. Then
+      probed from outside (§1): the forged Origin gets 403, `/v1/parse` answers.
 - [ ] `ALLOWED_ORIGINS` in `worker/src/index.ts` lists the site's origin.
 - [ ] Live: `node scripts/smoke-live.cjs` — search, a feed, playback, a download
       from the podcast's own CDN, no CSP violations.
-- [ ] Android only: `assetlinks.json` with the real fingerprint served from the
-      **origin's root** (`iacbi.github.io/.well-known/`, not this repository).
+- [ ] Android only: `assetlinks.json` at the **origin's root**
+      (`iacbi.github.io/.well-known/`, not this repository) names
+      `com.podcastplayer.app` and the app signing key's fingerprint.
