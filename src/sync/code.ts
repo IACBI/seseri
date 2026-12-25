@@ -43,7 +43,7 @@ function encodeBase32(bytes: Uint8Array): string {
   return out;
 }
 
-function decodeBase32(symbols: string): Uint8Array | null {
+function decodeBase32(symbols: string): Uint8Array<ArrayBuffer> | null {
   const out = new Uint8Array(CODE_BYTES);
   let acc = 0;
   let bits = 0;
@@ -88,7 +88,7 @@ export function formatCode(code: string): string {
  * Parse whatever the user actually typed. Returns null for anything that is not
  * a well-formed code, including a single mistyped character.
  */
-export function decodeCode(text: string): Uint8Array | null {
+export function decodeCode(text: string): Uint8Array<ArrayBuffer> | null {
   const norm = text
     .toUpperCase()
     .replace(/[\s-]/g, '')

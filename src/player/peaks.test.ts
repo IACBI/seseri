@@ -47,7 +47,7 @@ function windowBytes(shape: Shape, start: number, end: number): ArrayBuffer {
 }
 
 /** An ID3v2.3 header declaring a tag body of `size` bytes. */
-function id3(size: number): Uint8Array {
+function id3(size: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array([
     0x49,
     0x44,

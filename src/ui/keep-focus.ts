@@ -61,7 +61,7 @@ export function keepFocus(
   render();
   if (!spot || box.contains(document.activeElement)) return;
 
-  let target: HTMLElement | null = null;
+  let target: HTMLElement | null;
   if (spot.key !== undefined) {
     const rows = rowsOf(box);
     const row =
