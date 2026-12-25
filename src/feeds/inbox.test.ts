@@ -22,7 +22,11 @@ const getCachedFeed = vi.hoisted(() =>
 const startDownload = vi.hoisted(() => vi.fn(async () => 'ok'));
 
 vi.mock('./resolve', () => ({ resolveFeed }));
-vi.mock('../storage/db', () => ({ putCachedFeed, getCachedFeed }));
+vi.mock('../storage/db', () => ({
+  putCachedFeed,
+  getCachedFeed,
+  listDownloads: async () => [],
+}));
 vi.mock('../player/download-jobs', () => ({ startDownload }));
 
 import {

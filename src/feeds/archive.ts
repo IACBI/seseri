@@ -28,6 +28,7 @@
 
 import type { Episode } from './types';
 import { remapDownload } from '../player/offline';
+import { listDownloads } from '../storage/db';
 import { remapPlayedIds } from '../storage/played';
 import { remapLastPlayed, remapProgressIds } from '../storage/progress';
 import { remapQueueIds } from '../state/queue';
@@ -134,11 +135,11 @@ export async function applyEpisodeRemap(
   report.queued = remapQueueIds(feedId, pairs);
   for (const fn of remapListeners) fn(feedId, pairs);
 
-  // Downloads touch two stores each, so only the pairs that could possibly
-  // have one are attempted — `remapDownload` returns false for the rest, but
-  // 2700 pointless IndexedDB reads is not the way to find that out.
+  // Listed once: asking `remapDownload` about every pair is an IndexedDB read
+  // each, on every open of a show, to learn that most were never downloaded.
+  const downloaded = new Set((await listDownloads()).map((d) => d.id));
   for (const [from, to] of pairs) {
-    if (await remapDownload(from, to)) report.downloads++;
+    if (downloaded.has(from) && (await remapDownload(from, to))) report.downloads++;
   }
   return report;
 }
