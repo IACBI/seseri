@@ -21,7 +21,7 @@ import { audio } from '../player/engine';
 import { playing } from '../player/session';
 import { noteUserIntent } from '../player/recovery';
 import { clearQueue, queue } from '../state/queue';
-import { langDict } from '../i18n';
+import { t } from '../i18n';
 import { DEFAULT_SETTINGS, setSetting, settings } from '../state/settings';
 
 vi.mock('./toast', () => ({ toast: vi.fn() }));
@@ -523,7 +523,7 @@ describe('a feed that never answers', () => {
     await vi.advanceTimersByTimeAsync(10_001);
 
     expect(ctl.session().status.kind).toBe('error');
-    expect(ctl.session().status.message).toContain(langDict('tr').err_timeout);
+    expect(ctl.session().status.message).toContain(t('err_timeout'));
   });
 
   it('stays quiet when the reader opens another feed instead', async () => {
@@ -561,6 +561,6 @@ describe('when every retry has failed', () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(ctl.session().status.kind).toBe('error');
-    expect(toast).toHaveBeenCalledWith(langDict('tr').audio_err, 'error');
+    expect(toast).toHaveBeenCalledWith(t('audio_err'), 'error');
   });
 });

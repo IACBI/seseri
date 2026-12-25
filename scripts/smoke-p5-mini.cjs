@@ -26,6 +26,21 @@ const LOOKUP = {
   ],
 };
 
+/** Range-capable, the way a podcast CDN is, or skipping forward goes nowhere. */
+function serveAudio(req) {
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers().range || '');
+  const headers = { 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+  if (!m) {
+    return req.respond({ status: 200, contentType: 'audio/wav', headers, body: WAV }).catch(() => {});
+  }
+  const start = Number(m[1] || 0);
+  const end = m[2] ? Math.min(Number(m[2]), WAV.length - 1) : WAV.length - 1;
+  headers['content-range'] = `bytes ${start}-${end}/${WAV.length}`;
+  return req
+    .respond({ status: 206, contentType: 'audio/wav', headers, body: WAV.subarray(start, end + 1) })
+    .catch(() => {});
+}
+
 (async () => {
   const server = startServer({ port: PORT });
   const { ok, finish } = results();
@@ -40,9 +55,20 @@ const LOOKUP = {
       const u = req.url();
       try {
         if (u.includes('itunes.apple.com/lookup')) return req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LOOKUP) }).catch(() => {});
-        if (u.includes('/fake/ep')) return req.respond({ status: 200, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' }, body: WAV }).catch(() => {});
+        if (u.includes('/fake/ep')) return serveAudio(req);
         return req.continue().catch(() => {});
       } catch {}
+    });
+
+    // A headset or lock-screen button arrives as a call to one of these. A
+    // headless browser gets no such buttons, so they are kept to be pressed here.
+    await page.evaluateOnNewDocument(() => {
+      window.headset = {};
+      const set = MediaSession.prototype.setActionHandler;
+      MediaSession.prototype.setActionHandler = function (name, fn) {
+        window.headset[name] = fn;
+        return set.call(this, name, fn);
+      };
     });
 
     await page.goto(`${ORIGIN}/?podcast=777000111`, { waitUntil: 'networkidle2' });
@@ -91,6 +117,43 @@ const LOOKUP = {
       title: document.getElementById('nowTitle')?.textContent,
     }));
     ok('mini opens Now Playing sheet, still playing', sheet.playing && sheet.open, sheet.title);
+
+    const press = (name) => page.evaluate((n) => window.headset[n]({ action: n }), name);
+    const settles = (fn, ...args) =>
+      page.waitForFunction(fn, { timeout: 8000 }, ...args).then(() => true, () => false);
+    const title = () => page.$eval('#nowTitle', (e) => e.textContent);
+    const at = () => page.$eval('#miniScrub', (e) => Number(e.getAttribute('aria-valuenow')));
+
+    await press('pause');
+    ok('headset: pause', await settles(() => !document.body.classList.contains('is-playing')));
+    await press('play');
+    ok('headset: play', await settles(() => document.body.classList.contains('is-playing')));
+
+    const from = await at();
+    await press('seekforward'); // 30 s of a 120 s episode
+    const ahead = await settles(
+      (v) => Number(document.getElementById('miniScrub').getAttribute('aria-valuenow')) > v + 15,
+      from,
+    );
+    const far = await at();
+    await press('seekbackward');
+    const back = await settles(
+      (v) => Number(document.getElementById('miniScrub').getAttribute('aria-valuenow')) < v,
+      far,
+    );
+    ok('headset: skip forward and back', ahead && back, `${from}% → ${far}% → ${await at()}%`);
+
+    const other = (was) => {
+      const now = document.getElementById('nowTitle').textContent;
+      return now !== was && document.body.classList.contains('is-playing');
+    };
+    const first = await title();
+    await press('nexttrack');
+    const moved = await settles(other, first);
+    const second = await title();
+    await press('previoustrack');
+    const returned = await settles(other, second);
+    ok('headset: next and previous episode', moved && returned && (await title()) === first, second);
     await page.close();
 
     // A host that is down long enough for every retry to fail (about 45 s), then
@@ -104,7 +167,7 @@ const LOOKUP = {
       const u = req.url();
       if (u.startsWith(ORIGIN)) return req.continue().catch(() => {});
       if (u.includes('itunes.apple.com/lookup')) return req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LOOKUP) }).catch(() => {});
-      if (u.includes('/fake/ep') && audioUp) return req.respond({ status: 200, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' }, body: WAV }).catch(() => {});
+      if (u.includes('/fake/ep') && audioUp) return serveAudio(req);
       return req.abort().catch(() => {});
     });
     await dead.goto(`${ORIGIN}/?podcast=777000111`, { waitUntil: 'networkidle2' });

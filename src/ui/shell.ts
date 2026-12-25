@@ -5,7 +5,7 @@
  * own content into their section; this file owns only the frame.
  *
  * Constant markup with no interpolated data, so innerHTML is safe here.
- * Fallback strings are Turkish (default lang); bindI18nDom localizes them.
+ * The strings in it are Turkish; bindI18nDom replaces them before first paint.
  */
 
 import { ICON_SPRITE, BRAND_MARK } from './icons';

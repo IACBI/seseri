@@ -4,7 +4,7 @@ import tr from './langs/tr';
 import en from './langs/en';
 
 /**
- * Only the default and the fallback ship in the main chunk. The other six were
+ * Only Turkish and the English fallback ship in the main chunk. The other six were
  * about a quarter of it, and a listener only ever reads one of them; each is
  * its own chunk now, precached by the service worker like any other asset.
  */
@@ -42,7 +42,7 @@ export async function loadLang(code: LangCode): Promise<Lang> {
 }
 
 /** Reaktif geçerli dil — UI modülleri effect() ile buna abone olur. */
-export const currentLang = signal<LangCode>('tr');
+export const currentLang = signal<LangCode>('en');
 
 /** Çeviri: eksik anahtar İngilizceye düşer (legacy davranışı korunur). */
 export function t(key: LangKey, ...args: Array<string | number>): string {
@@ -93,8 +93,11 @@ export function applyLang(code: LangCode): Promise<void> {
   );
 }
 
-/** İlk açılışta tarayıcı diline uy (kayıtlı tercih yoksa). */
+/**
+ * İlk açılışta tarayıcı diline uy (kayıtlı tercih yoksa): the first language in
+ * the listener's own list that the app has, or English when it has none.
+ */
 export function detectLang(): LangCode {
-  const code = (navigator.language || 'tr').slice(0, 2).toLowerCase();
-  return isLangCode(code) ? code : 'tr';
+  const asked = navigator.languages?.length ? navigator.languages : [navigator.language ?? ''];
+  return asked.map((tag) => tag.toLowerCase().split('-')[0] ?? '').find(isLangCode) ?? 'en';
 }
