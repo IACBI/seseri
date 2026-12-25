@@ -23,7 +23,7 @@
  *     it near whoever created it: a caller's requests reach their own counter
  *     over a short hop, and a flood is already next to its own instance.
  *   - A refusal is remembered in the isolate that received it, so refused
- *     traffic stops touching the object until its window rolls over. The
+ *     traffic stops touching the object until a request could fit again. The
  *     expensive path is the legitimate request, and there are 60 of those a
  *     minute; the cheap path is the millionth request of a flood.
  *
@@ -76,9 +76,17 @@ export class RateLimiterDO extends DurableObject {
     }
     const elapsed = now % WINDOW_MS;
     const estimate = this.#prev * (1 - elapsed / WINDOW_MS) + this.#cur;
-    if (estimate >= limit) return WINDOW_MS - elapsed;
-    this.#cur++;
-    return 0;
+    if (estimate < limit) {
+      this.#cur++;
+      return 0;
+    }
+    if (this.#cur >= limit) return WINDOW_MS - elapsed;
+    // The previous window is what fills the budget, and it is sliding out of
+    // view: a request fits as soon as enough of it has gone. Answering "the end
+    // of this window" instead gave a client that keeps asking one request in
+    // every second minute, because the caller remembers the refusal that long.
+    const fitsAt = WINDOW_MS * (1 - (limit - this.#cur) / this.#prev);
+    return Math.max(0, Math.ceil(fitsAt - elapsed)) + 1;
   }
 
   /**
@@ -93,6 +101,9 @@ export class RateLimiterDO extends DurableObject {
    * A fixed window: at the boundary a caller can spend this window's budget and
    * the next one's back to back. For a budget of a handful an hour that is the
    * accepted slack, in exchange for one small record rather than a log.
+   *
+   * The record is deleted when its window ends. Without that, every address
+   * that ever created a pairing left one behind for good.
    */
   async takeWindow(limit: number, windowMs: number): Promise<number> {
     const now = Date.now();
@@ -102,7 +113,12 @@ export class RateLimiterDO extends DurableObject {
     const n = fresh ? 0 : rec.n;
     if (n >= limit) return start + windowMs - now;
     await this.ctx.storage.put('w', { start, n: n + 1 });
+    if (fresh) await this.ctx.storage.setAlarm(start + windowMs);
     return 0;
+  }
+
+  override async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
   }
 }
 

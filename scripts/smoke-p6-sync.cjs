@@ -386,6 +386,18 @@ async function scrubSeconds(page, minSeconds = 0) {
     await new Promise((r) => setTimeout(r, 300));
     const stillHasData = await progOf(b, '111');
     ok('unlinking keeps local data', (await store(b, 'pp_sync')) === null && stillHasData !== null, `t=${stillHasData}`);
+
+    // ── a cleared history stays cleared ──────────────────────────────
+    // The server still holds it; the next sync used to hand it all back.
+    await openSettings(a);
+    const beforeClear = await progOf(a, '111');
+    await a.evaluate(() => document.getElementById('btnClearProgress').click());
+    await a.waitForSelector('.confirm-ok', { timeout: 8000 });
+    await a.click('.confirm-ok');
+    await syncNow(a);
+    await syncNow(a);
+    const afterClear = await progOf(a, '111');
+    ok('"Clear all progress" survives the next sync', beforeClear > 0 && afterClear === null, `${beforeClear}→${afterClear}`);
   } catch (e) {
     ok('smoke run', false, e.message);
     try {

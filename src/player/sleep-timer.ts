@@ -12,7 +12,7 @@
  */
 
 import { local } from '../storage/local';
-import { pbPause, pbPaused, pbSetFade } from './engine';
+import { onEngine, pbPause, pbPaused, pbSetFade } from './engine';
 import { noteUserIntent } from './recovery';
 import { sleepState, SLEEP_EXTEND_MS, SLEEP_OFF, type SleepState } from '../state/sleep';
 
@@ -168,6 +168,11 @@ export function consumeSleepAtEpisodeEnd(): boolean {
 /** Restore any persisted timer and register the "timer finished" notifier. */
 export function initSleepTimer(done: () => void): void {
   notifyDone = done;
+  // A page frozen while paused runs no ticks, and the first one after it plays
+  // again would otherwise charge every hour the listener was away.
+  onEngine((e) => {
+    if (e.type === 'play') lastTickAt = Date.now();
+  });
   const saved = local.get<Persisted | null>('pp_sleep', null);
   if (!saved) return;
   // `> 0` alone coerces: `true` and `"5000"` both pass it, and the countdown

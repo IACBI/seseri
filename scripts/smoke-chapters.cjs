@@ -21,6 +21,9 @@ const {
 } = require('./lib/harness.cjs');
 
 const PORT = 5208;
+/** A dev server built against a Worker, for the part that needs one. */
+const WORKER_PORT = 5218;
+const API = 'https://api.example.com';
 const ORIGIN = `http://localhost:${PORT}`;
 const FEED = 'https://feeds.example.com/chaptered.xml';
 const WAV = makeWav(600);
@@ -99,6 +102,70 @@ function respondAudio(req, body) {
       body: body.subarray(start, end + 1),
     })
     .catch(() => {});
+}
+
+/**
+ * The same episode on hosts that send no CORS headers, so the page can only
+ * read the two files through the Worker. This went unnoticed when the Worker
+ * began to refuse them: the unit tests on each side passed, and a run without a
+ * Worker never takes the route.
+ */
+async function throughTheWorker(browser, ok) {
+  const origin = `http://localhost:${WORKER_PORT}`;
+  const server = startServer({ port: WORKER_PORT, mode: 'dev', env: { VITE_API_BASE: API } });
+  try {
+    await waitServer(origin + '/');
+    const page = await browser.newPage();
+    // A dev server transforms every module on the first load.
+    page.setDefaultNavigationTimeout(90000);
+    await page.setViewport({ width: 420, height: 900 });
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      const u = req.url();
+      const reply = (status, contentType, body) =>
+        req.respond({ status, contentType, headers: CORS, body }).catch(() => {});
+      if (u.startsWith(origin)) return req.continue().catch(() => {});
+      if (u.startsWith(API + '/')) {
+        const route = new URL(u).pathname;
+        const target = new URL(u).searchParams.get('url') || '';
+        const isFeed = target === FEED;
+        // As the Worker does: each route returns its own kind of file only.
+        if (route === '/v1/feed' && isFeed) return reply(200, 'application/rss+xml', XML);
+        if (route === '/v1/sidecar' && target.endsWith('.json')) {
+          return reply(200, 'application/json', JSON.stringify(CHAPTERS));
+        }
+        if (route === '/v1/sidecar' && target.endsWith('.vtt')) return reply(200, 'text/plain', VTT);
+        return reply(route === '/v1/parse' ? 404 : 415, 'application/json', '{"error":"no"}');
+      }
+      if (u.includes('ep1.wav')) return respondAudio(req, WAV);
+      return req.abort('failed').catch(() => {});
+    });
+    await page.goto(`${origin}/?rss=${encodeURIComponent(FEED)}`, { waitUntil: 'load' });
+    await page.waitForSelector('.ep-item', { timeout: 30000 });
+    await page.click('.ep-item');
+    await page.waitForFunction(() => document.body.classList.contains('is-playing'), {
+      timeout: 20000,
+    });
+    await page.click('#miniExpand');
+    const listed = await page
+      .waitForFunction(() => document.querySelectorAll('.np-chapter').length === 3, {
+        timeout: 15000,
+      })
+      .then(() => true, () => false);
+    ok('chapters on a host without CORS arrive through the Worker', listed);
+    await page.evaluate(() => {
+      const el = document.getElementById('npTranscript');
+      el.open = true;
+      el.dispatchEvent(new Event('toggle'));
+    });
+    const cues = await page
+      .waitForFunction(() => document.querySelectorAll('.np-cue').length === 4, { timeout: 15000 })
+      .then(() => true, () => false);
+    ok('and so does the transcript', cues);
+    await page.close();
+  } finally {
+    await stopServer(server);
+  }
 }
 
 (async () => {
@@ -343,6 +410,9 @@ function respondAudio(req, body) {
       neither.chapters === true && neither.transcript === true,
       `chapters hidden=${neither.chapters} transcript hidden=${neither.transcript}`,
     );
+    await page.close();
+
+    await throughTheWorker(browser, ok);
   } catch (e) {
     ok('smoke run', false, e.message);
   } finally {

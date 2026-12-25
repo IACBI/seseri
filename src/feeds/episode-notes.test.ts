@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Lazy show notes. The risk this guards is a network request per episode
  * change — or worse, per render — on a feed that simply has no notes.
@@ -96,9 +95,18 @@ describe('loadEpisodeNotes', () => {
     expect(fetchEpisodeNotes).toHaveBeenCalledTimes(2);
   });
 
-  it('does not try for a feed whose id carries no url', async () => {
-    // An Apple feed id is a bare numeric collection id, and its episodes
-    // already arrive with notes from the lookup response.
+  it('uses the show’s own address when the id is an Apple one', async () => {
+    // The archive switch: a numeric id over a list the Worker sent without notes.
+    fetchEpisodeNotes.mockResolvedValue('<p>fetched</p>');
+    const url = 'https://feeds.example.com/pod.xml';
+    await expect(loadEpisodeNotes('777000111', ep(), url)).resolves.toBe('<p>fetched</p>');
+    expect(fetchEpisodeNotes).toHaveBeenCalledWith(url, 'g1');
+    expect(patchCachedEpisode).toHaveBeenCalledWith('777000111', 'g1', {
+      description: '<p>fetched</p>',
+    });
+  });
+
+  it('does not try for a feed whose address is not known', async () => {
     await expect(loadEpisodeNotes('777000111', ep())).resolves.toBe('');
     expect(fetchEpisodeNotes).not.toHaveBeenCalled();
   });

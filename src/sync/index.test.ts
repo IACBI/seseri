@@ -16,6 +16,11 @@ const transport = vi.hoisted(() => ({
   remote: null as Uint8Array | null,
   /** The blob the last push sent. */
   last: null as Uint8Array | null,
+  /** Answer the next pull or push with this instead. */
+  nextPull: null as { kind: 'error'; retryAfterMs: number } | null,
+  /** Whether each push asked for `keepalive`. */
+  keepalive: [] as boolean[],
+  skipKeepalive: false,
 }));
 vi.mock('./transport', () => ({
   SYNC_AVAILABLE: true,
@@ -23,11 +28,18 @@ vi.mock('./transport', () => ({
   setSkewMs: () => undefined,
   pullBlob: async () => {
     transport.pulls++;
+    if (transport.nextPull) {
+      const res = transport.nextPull;
+      transport.nextPull = null;
+      return res;
+    }
     return transport.remote
       ? { kind: 'ok', blob: transport.remote, rev: transport.rev }
       : { kind: 'empty' };
   },
-  pushBlob: async (_id: string, blob: Uint8Array) => {
+  pushBlob: async (_id: string, blob: Uint8Array, _rev: number, o?: { keepalive?: boolean }) => {
+    transport.keepalive.push(o?.keepalive === true);
+    if (o?.keepalive && transport.skipKeepalive) return { kind: 'skipped' };
     transport.pushes++;
     transport.last = blob;
     return { kind: 'ok', rev: ++transport.rev };
@@ -35,11 +47,22 @@ vi.mock('./transport', () => ({
   deleteBlob: async () => true,
 }));
 
-import { initSync, startSync, syncNow, syncState, unlinkSync } from './index';
+import {
+  initSync,
+  linkSync,
+  startSync,
+  syncFlush,
+  syncNow,
+  syncSoon,
+  syncState,
+  unlinkSync,
+} from './index';
 import { decodeCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import { emptyPayload } from './merge';
-import { isPlayed, loadPlayed, markPlayed } from '../storage/played';
+import type { SyncPayload } from './types';
+import { isPlayed, loadPlayed, markPlayed, setPlayedStamped } from '../storage/played';
+import { clearProgress, getProgress, loadProgress, setProgress } from '../storage/progress';
 
 /** The debounce in index.ts. */
 const DEBOUNCE_MS = 30_000;
@@ -68,6 +91,7 @@ beforeAll(() => {
   vi.stubGlobal('Blob', NodeBlob);
   localStorage.clear();
   loadPlayed();
+  loadProgress();
   initSync(); // wires the listeners; nothing stored yet, so nothing to adopt
 });
 
@@ -78,6 +102,9 @@ beforeEach(async () => {
   transport.pulls = 0;
   transport.pushes = 0;
   transport.remote = null;
+  transport.keepalive = [];
+  transport.skipKeepalive = false;
+  clearProgress();
 });
 
 afterEach(() => {
@@ -216,5 +243,137 @@ describe('a cycle that changes nothing', () => {
     await idle();
     expect(transport.pulls).toBe(1);
     expect(transport.pushes).toBe(0);
+  });
+});
+
+async function opened(): Promise<SyncPayload | null> {
+  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array);
+  return openPayload(keys, transport.last as Uint8Array);
+}
+
+describe('changing one’s mind on one device', () => {
+  it('a jump back survives the next sync, seconds after the last one', async () => {
+    setProgress('e', 1800);
+    await syncNow();
+    await idle();
+    transport.remote = transport.last;
+
+    setProgress('e', 120);
+    await syncNow();
+    await idle();
+
+    expect(getProgress('e')).toBe(120);
+    expect((await opened())?.progress['e']?.t).toBe(120);
+  });
+
+  it('also when the last write was the one made while hiding the app', async () => {
+    setProgress('e', 1800);
+    syncFlush(false);
+    await until(() => transport.pushes === 1, 'the flush');
+    await until(
+      () => JSON.parse(localStorage.getItem('pp_sync') ?? '{}').rev === transport.rev,
+      'the revision to be recorded',
+    );
+    transport.remote = transport.last;
+
+    setProgress('e', 120);
+    await syncNow();
+    await idle();
+    expect(getProgress('e')).toBe(120);
+  });
+
+  it('the furthest position still wins against another device', async () => {
+    setProgress('e', 1800);
+    await syncNow();
+    await idle();
+    transport.remote = transport.last;
+    transport.rev++; // somebody else wrote since
+
+    setProgress('e', 120);
+    await syncNow();
+    await idle();
+    expect(getProgress('e')).toBe(1800);
+  });
+});
+
+describe('leaving the app', () => {
+  it('sends a payload too big for keepalive the ordinary way when only hidden', async () => {
+    transport.skipKeepalive = true;
+    setProgress('e', 10);
+    syncFlush(false);
+    await until(() => transport.pushes === 1, 'the push');
+    expect(transport.keepalive).toEqual([true, false]);
+  });
+
+  it('does not try that while the page is going away', async () => {
+    transport.skipKeepalive = true;
+    setProgress('e', 10);
+    syncFlush(true);
+    await until(() => transport.keepalive.length === 1, 'the attempt');
+    await new Promise((r) => setImmediate(r));
+    expect(transport.pushes).toBe(0);
+  });
+});
+
+describe('a history too big for one row', () => {
+  it('is trimmed to what the server takes, newest kept', async () => {
+    // Signed addresses as guids: long, and nothing for gzip to find.
+    const id = () => Array.from({ length: 6 }, () => crypto.randomUUID()).join('');
+    const at = Date.now();
+    const ids = Array.from({ length: 1400 }, id);
+    setPlayedStamped(Object.fromEntries(ids.map((x, i) => [x, at - (1400 - i) * 1000])), {});
+
+    await syncNow();
+    await idle();
+
+    expect(syncState().status).toBe('ok');
+    expect(transport.last?.byteLength).toBeLessThanOrEqual(128 * 1024);
+    const kept = (await opened())?.played ?? {};
+    expect(kept[ids[1399] as string]).toBeDefined();
+    expect(kept[ids[0] as string]).toBeUndefined();
+    setPlayedStamped({}, {});
+  }, 20_000);
+});
+
+describe('a server that asks for a pause', () => {
+  it('gets one, and the sync that was due happens after it', async () => {
+    transport.nextPull = { kind: 'error', retryAfterMs: 120_000 };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    await syncNow();
+    await idle();
+    expect(syncState().status).toBe('error');
+
+    transport.pulls = 0;
+    syncSoon(1000);
+    vi.advanceTimersByTime(60_000);
+    window.dispatchEvent(new Event('focus'));
+    syncFlush(false);
+    await idle();
+    expect(transport.pulls).toBe(0);
+    expect(transport.keepalive).toEqual([]);
+
+    vi.advanceTimersByTime(60_000);
+    await until(() => transport.pulls === 1, 'the retry');
+    await idle();
+  });
+});
+
+describe('pairing with a code whose row was deleted', () => {
+  it('starts above any count the devices still paired can remember', async () => {
+    const code = syncState().code ?? '';
+    unlinkSync();
+    await linkSync(code);
+    await until(() => syncState().status === 'ok', 'the first sync');
+    expect((await opened())?.seq).toBeGreaterThan(1_000_000_000);
+  });
+});
+
+describe('another window of the app', () => {
+  it('turning sync off there stops it here, and is not undone', async () => {
+    localStorage.removeItem('pp_sync');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pp_sync' }));
+    expect(syncState().linked).toBe(false);
+    await syncNow();
+    expect(localStorage.getItem('pp_sync')).toBeNull();
   });
 });

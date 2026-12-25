@@ -123,4 +123,21 @@ describe('fetchWithTimeout', () => {
       name: 'AbortError',
     });
   });
+
+  it('passes an abort on to a body that is still being read', async () => {
+    let seen: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => {
+        seen = init?.signal;
+        return res('<rss/>');
+      }),
+    );
+    const outer = new AbortController();
+    await fetchWithTimeout('https://slow.example', outer.signal, 30);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(seen?.aborted).toBe(false); // the attempt timeout ends at the headers
+    outer.abort();
+    expect(seen?.aborted).toBe(true);
+  });
 });

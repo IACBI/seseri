@@ -66,7 +66,10 @@ export function bootContext(): string {
     /* no navigator (never in a browser, but the builder is unit-tested) */
   }
   try {
-    lines.push('url: ' + location.href);
+    // Parameter names only: `?rss=` holds the feed address, which for a paid
+    // feed is the subscriber's key, and this text is meant for a public issue.
+    const params = [...new URLSearchParams(location.search).keys()].join(', ');
+    lines.push('url: ' + location.origin + location.pathname + (params ? ` (${params})` : ''));
   } catch {
     /* no location */
   }

@@ -4,6 +4,8 @@
  *   GET /v1/feed?url=      RSS/Atom proxy (raw text, ≤20 MB, edge-cached 15 min)
  *   GET /v1/parse?url=     the same feed, parsed here and returned as compact
  *                          JSON (edge-cached 15 min, sliceable)
+ *   GET /v1/sidecar?url=   an episode's chapter list or transcript (≤2 MB,
+ *                          edge-cached 15 min)
  *   GET /v1/itunes?url=    iTunes search/lookup proxy (JSON, edge-cached 1 h)
  *   /v1/sync               cross-device blob store (GET/PUT/DELETE, see sync.ts)
  *
@@ -18,6 +20,7 @@ import { carriesCredential } from './credential-url';
 import { edgeCached, fetchWithTimeout, readCapped, safeTarget } from './safe-fetch';
 import { isFeedDocument } from './feed-shape';
 import { scanRss } from './rss-scan';
+import { readSidecar, SIDECAR_MAX_BYTES } from './sidecar';
 import { clientKey, rateLimited } from './ratelimit';
 import { sweepSync, syncRoutes } from './sync';
 
@@ -64,8 +67,9 @@ app.use(
     // worker would advertise whatever the caller asked for. Pin the list.
     allowHeaders: ['content-type', 'x-sync-id', 'if-match'],
     // A cross-origin response hides these from the page unless they are named,
-    // and the client cannot follow compare-and-set without reading ETag.
-    exposeHeaders: ['etag', 'x-sync-time', 'x-sync-conflict'],
+    // and the client cannot follow compare-and-set without reading ETag, or wait as
+    // long as a refusal asks without reading Retry-After.
+    exposeHeaders: ['etag', 'x-sync-time', 'x-sync-conflict', 'retry-after'],
     maxAge: 86400,
   }),
 );
@@ -111,7 +115,7 @@ const NOSNIFF = { 'x-content-type-options': 'nosniff' } as const;
  * CORS is unaffected: the page reads these as fetch responses, which CSP does
  * not govern.
  */
-const PROXY_PATH = /^\/v1\/(feed|itunes|parse)$/;
+const PROXY_PATH = /^\/v1\/(feed|itunes|parse|sidecar)$/;
 app.use('*', async (c, next) => {
   await next();
   if (!PROXY_PATH.test(c.req.path)) return;
@@ -218,6 +222,43 @@ app.get('/v1/feed', async (c) => {
   );
 });
 
+// ── chapters and transcripts ────────────────────────────────────────
+/**
+ * Hosts that publish these often send no CORS headers, so the page cannot read
+ * them directly. They used to come through `/v1/feed`, until that route began
+ * to refuse anything that is not a feed. This one is as narrow in its own way.
+ */
+app.get('/v1/sidecar', async (c) => {
+  const target = safeTarget(c.req.query('url'));
+  if (!target) return c.json({ error: 'invalid url' }, 400);
+
+  const fetchSidecar = async (): Promise<Response> => {
+    try {
+      const res = await fetchWithTimeout(target.href, 10000);
+      if (!res.ok) return c.json({ error: 'upstream ' + res.status }, 502);
+      const bytes = await readCapped(res, SIDECAR_MAX_BYTES);
+      const found = readSidecar(decodeFeed(bytes, res.headers.get('content-type') || ''));
+      if (!found) return c.json({ error: 'not chapters or a transcript' }, 415);
+      return new Response(found.body, { headers: { 'content-type': found.type, ...NOSNIFF } });
+    } catch (e) {
+      return proxyError(c, e);
+    }
+  };
+
+  // A paid show's files can carry the same subscriber token its feed does.
+  if (carriesCredential(target.href)) {
+    const res = await fetchSidecar();
+    res.headers.set('cache-control', 'no-store');
+    return res;
+  }
+  return edgeCached(
+    'https://cache.seseri/sidecar?u=' + encodeURIComponent(target.href),
+    15 * 60,
+    c.executionCtx,
+    fetchSidecar,
+  );
+});
+
 /**
  * One host, deliberately.
  *
@@ -280,8 +321,15 @@ const PARSE_MAX_EPISODES = 5000;
  */
 const PARSE_DOC_MAX_EPISODES = 20_000;
 
-/** Charset for a feed's bytes: the header first, then the XML declaration. */
+/**
+ * Charset for a feed's bytes: a byte order mark, then the header, then the XML
+ * declaration. The mark comes first because it cannot be wrong about the bytes
+ * it opens, and a UTF-16 declaration cannot be sniffed as ASCII below.
+ */
 function feedCharset(contentType: string, head: Uint8Array): string {
+  if (head[0] === 0xff && head[1] === 0xfe) return 'utf-16le';
+  if (head[0] === 0xfe && head[1] === 0xff) return 'utf-16be';
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return 'utf-8';
   const fromHeader = /charset=["']?([\w-]+)/i.exec(contentType)?.[1];
   if (fromHeader) return fromHeader.toLowerCase();
   // The declaration is ASCII-compatible in every encoding we might meet here,

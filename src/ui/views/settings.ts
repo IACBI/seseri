@@ -24,7 +24,7 @@ import {
 import { formatCode } from '../../sync/code';
 import { SYNC_AVAILABLE } from '../../sync/transport';
 import { clearAllDownloads, storageInfo } from '../../player/offline';
-import { clearPlayed } from '../../storage/played';
+import { clearHistory } from '../../storage/played';
 import {
   clearFeedSpeeds,
   feedSpeedCount,
@@ -32,7 +32,7 @@ import {
   speedFor,
 } from '../../state/feed-speed';
 import { clearFeedTrims, feedTrimCount, feedTrimRevision } from '../../state/feed-trim';
-import { clearProgress, saveProgressNow } from '../../storage/progress';
+import { saveProgressNow } from '../../storage/progress';
 import { hardReset } from '../../storage/reset';
 import { exportBackup, restoreBackup } from '../../storage/backup';
 import { exportOpml, parseOpml, unfollowedEntries } from '../../storage/opml';
@@ -728,10 +728,9 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   pick('btnClearProgress').addEventListener('click', () => {
     void confirmDialog('confirm_clear_progress').then((ok) => {
       if (!ok) return;
-      clearProgress();
       // The marks are part of "how far have I got"; leaving them would report
       // a cleared archive as fully heard.
-      clearPlayed();
+      clearHistory(syncState().linked);
       toast(t('toast_progress_cleared'));
       deps.onDataCleared();
     });

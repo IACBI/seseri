@@ -31,19 +31,27 @@ function key(feedId: string, trackId: string): string {
   return feedId + '\u0000' + trackId;
 }
 
-/** The `rss:`-prefixed feed id carries the feed URL; nothing else can be asked. */
-function feedUrlOf(feedId: string): string | null {
-  return feedId.startsWith('rss:') ? feedId.slice(4) : null;
+/**
+ * An `rss:` id carries the feed's address. A show opened through Apple keeps its
+ * numeric id even when its list came from its own feed, so there the address
+ * has to come with it.
+ */
+function feedUrlOf(feedId: string, feedUrl: string | undefined): string | null {
+  return feedId.startsWith('rss:') ? feedId.slice(4) : feedUrl || null;
 }
 
 /**
  * Notes for one episode, or `''`.
  *
- * Resolves immediately when the episode already carries them — an iTunes feed
- * always does, and so does an RSS feed parsed on the device through the public
- * proxies. Only a list that came from `/v1/parse` reaches the network here.
+ * Resolves immediately when the episode already carries them — an episode from
+ * Apple's own listing does, and so does an RSS feed parsed on the device through
+ * the public proxies. Only a list that came from `/v1/parse` reaches the network.
  */
-export async function loadEpisodeNotes(feedId: string, ep: Episode): Promise<string> {
+export async function loadEpisodeNotes(
+  feedId: string,
+  ep: Episode,
+  feedUrl?: string,
+): Promise<string> {
   if (ep.description) return ep.description;
   const trackId = String(ep.trackId ?? '');
   if (!feedId || !trackId) return '';
@@ -54,11 +62,8 @@ export async function loadEpisodeNotes(feedId: string, ep: Episode): Promise<str
   const inFlight = pending.get(k);
   if (inFlight) return inFlight;
 
-  const url = feedUrlOf(feedId);
-  if (!url) {
-    cache.set(k, '');
-    return '';
-  }
+  const url = feedUrlOf(feedId, feedUrl);
+  if (!url) return '';
 
   const task = (async () => {
     const notes = await fetchEpisodeNotes(url, trackId);

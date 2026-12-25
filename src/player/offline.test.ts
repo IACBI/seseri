@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Episode } from '../feeds/types';
 
@@ -164,26 +163,149 @@ describe('downloadOffline', () => {
   });
 });
 
+/** What a podcast CDN's response looks like from here: a stream and a few headers. */
+function streaming(
+  chunks: number[],
+  { headers = {}, dropsAfter = false }: { headers?: Record<string, string>; dropsAfter?: boolean } = {},
+): Response {
+  let i = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      const n = chunks[i++];
+      if (n !== undefined) c.enqueue(new Uint8Array(n));
+      else if (dropsAfter) c.error(new TypeError('network error'));
+      else c.close();
+    },
+  });
+  return {
+    ok: true,
+    status: 200,
+    body,
+    headers: { get: (k: string) => headers[k] ?? null },
+  } as unknown as Response;
+}
+
+describe('downloading an episode prefetch already stored', () => {
+  it('keeps that copy instead of fetching it again', async () => {
+    await downloadOffline(makeEpisode('p1'), 'feed-1', { ephemeral: true });
+    expect(store.get('p1')).toMatchObject({ ephemeral: true });
+
+    expect(await downloadOffline(makeEpisode('p1'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.get('p1')).toMatchObject({ ephemeral: false });
+  });
+
+  it('fetches when the copy is gone, or is another feed\'s', async () => {
+    await downloadOffline(makeEpisode('p2'), 'feed-1', { ephemeral: true });
+    cachesStore.clear();
+    await downloadOffline(makeEpisode('p2'), 'feed-1');
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await downloadOffline(makeEpisode('p3'), 'feed-1', { ephemeral: true });
+    await downloadOffline(makeEpisode('p3'), 'feed-2');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps a copy stored before its feed was known, and files it under the feed', async () => {
+    await downloadOffline(makeEpisode('p4'), '', { ephemeral: true });
+    expect(await downloadOffline(makeEpisode('p4'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.get('p4')).toMatchObject({ ephemeral: false, feedId: 'feed-1' });
+  });
+});
+
+describe('downloadOffline over a real stream', () => {
+  /** Reads the body like the real Cache API, which is where a transfer fails. */
+  function drainingCaches(reject?: Error): void {
+    vi.stubGlobal('caches', {
+      open: async () => ({
+        put: async (_key: string, res: { blob: () => Promise<unknown> }) => {
+          const reader = ((await res.blob()) as ReadableStream<Uint8Array>).getReader();
+          while (!(await reader.read()).done);
+          if (reject) throw reject;
+        },
+        match: async () => undefined,
+        delete: async () => true,
+      }),
+    });
+  }
+
+  it('records the bytes that arrived when the host declares no length', async () => {
+    drainingCaches();
+    vi.stubGlobal('fetch', async () => streaming([3000, 2000]));
+    expect(await downloadOffline(makeEpisode('n1'), 'feed-1')).toBe('ok');
+    expect(store.get('n1')).toMatchObject({ bytes: 5000 });
+  });
+
+  it('blames the connection, not CORS, for a transfer that drops part-way', async () => {
+    drainingCaches();
+    vi.stubGlobal('fetch', async () => streaming([10], { dropsAfter: true }));
+    expect(await downloadOffline(makeEpisode('n2'), 'feed-1')).toBe('network');
+    expect(store.size).toBe(0);
+  });
+
+  it('blames the connection when the device is offline', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await downloadOffline(makeEpisode('n3'), 'feed-1')).toBe('network');
+  });
+
+  it('says the device is full when storing runs out of quota', async () => {
+    drainingCaches(new DOMException('full', 'QuotaExceededError'));
+    vi.stubGlobal('fetch', async () => streaming([10]));
+    expect(await downloadOffline(makeEpisode('n4'), 'feed-1')).toBe('no-space');
+  });
+});
+
 describe('cacheKey / trackId round-trip', () => {
   it('stores under String(trackId) and reads back by the same episodeId', async () => {
     // trackId is a number here — the store must coerce it so the read key matches.
     const ep = makeEpisode(98765);
     await downloadOffline(ep, 'feed-1');
 
-    const url = await offlineAudioUrl('98765');
+    const url = await offlineAudioUrl('98765', 'feed-1');
     expect(url).toBe('blob:mock-url');
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it('returns null for an episodeId that was never downloaded', async () => {
-    expect(await offlineAudioUrl('nope')).toBeNull();
+    expect(await offlineAudioUrl('nope', 'feed-1')).toBeNull();
   });
 
   it('returns null when the record exists but the cache entry is missing', async () => {
     // Record present, but wipe the cache bucket to simulate an evicted body.
     await downloadOffline(makeEpisode(55), 'feed-1');
     cachesStore.clear();
-    expect(await offlineAudioUrl('55')).toBeNull();
+    expect(await offlineAudioUrl('55', 'feed-1')).toBeNull();
+  });
+});
+
+describe('two feeds with the same episode id', () => {
+  /**
+   * A `<guid>` is whatever the publisher wrote, so any feed can use another
+   * show's. The stored copy must only ever answer for the feed it came from, or
+   * one show's episode plays under another show's name.
+   */
+  it('does not serve one feed the audio saved from another', async () => {
+    await downloadOffline(makeEpisode('shared-guid'), 'rss:https://evil.example/feed');
+
+    expect(await offlineAudioUrl('shared-guid', 'rss:https://good.example/feed')).toBeNull();
+    expect(await isDownloaded('shared-guid', 'rss:https://good.example/feed')).toBe(false);
+    expect(await offlineAudioUrl('shared-guid', 'rss:https://evil.example/feed')).toBe(
+      'blob:mock-url',
+    );
+  });
+
+  it('says that something is stored under the id when no feed is named', async () => {
+    await downloadOffline(makeEpisode('shared-guid'), 'rss:https://evil.example/feed');
+    expect(await isDownloaded('shared-guid')).toBe(true);
+  });
+
+  it('still finds a copy whose record never named its feed', async () => {
+    await downloadOffline(makeEpisode('e1'), '');
+    expect(await offlineAudioUrl('e1', 'rss:https://good.example/feed')).toBe('blob:mock-url');
   });
 });
 
@@ -195,7 +317,7 @@ describe('removeDownload', () => {
     await removeDownload('77');
 
     expect(await isDownloaded('77')).toBe(false);
-    expect(await offlineAudioUrl('77')).toBeNull();
+    expect(await offlineAudioUrl('77', 'feed-1')).toBeNull();
   });
 });
 
@@ -216,8 +338,8 @@ describe('remapDownload', () => {
     expect(await isDownloaded('guid-a')).toBe(true);
     expect(await isDownloaded('1001')).toBe(false);
     // The bytes came with it.
-    expect(await offlineAudioUrl('guid-a')).toBe('blob:mock-url');
-    expect(await offlineAudioUrl('1001')).toBeNull();
+    expect(await offlineAudioUrl('guid-a', 'feed-1')).toBe('blob:mock-url');
+    expect(await offlineAudioUrl('1001', 'feed-1')).toBeNull();
   });
 
   it('keeps everything else about the record', async () => {

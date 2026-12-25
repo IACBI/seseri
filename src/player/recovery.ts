@@ -12,7 +12,7 @@
  * something that was meant to be playing.
  */
 
-import { audio, onEngine } from './engine';
+import { audio, onEngine, pbPlay } from './engine';
 
 export interface RecoveryHooks {
   /** Fresh playable URL for whatever is loaded now, or null when unresolvable. */
@@ -37,6 +37,8 @@ let attempt = 0;
 let stallTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
+/** Counts sources, so a lookup that outlives its episode can tell. */
+let generation = 0;
 let lastProgressAt = 0;
 /** Set while `resume()` reloads the element, so its own events don't re-trigger. */
 let recovering = false;
@@ -46,6 +48,8 @@ let recovering = false;
  * going leaves nothing to read the place from on the next attempt.
  */
 let resumeFrom: number | null = null;
+/** A repair was due while the device was offline, and is owed once it is back. */
+let waitingForNetwork = false;
 
 function clearTimers(): void {
   if (stallTimer) clearTimeout(stallTimer);
@@ -55,11 +59,13 @@ function clearTimers(): void {
 
 /** New source loaded, or playback confirmed healthy — forget the failure history. */
 export function resetRecovery(): void {
+  generation++;
   clearTimers();
   attempt = 0;
   inFlight = false;
   recovering = false;
   resumeFrom = null;
+  waitingForNetwork = false;
   lastProgressAt = Date.now();
 }
 
@@ -71,6 +77,9 @@ export function resetRecovery(): void {
 export function noteUserIntent(playing: boolean): void {
   wantsPlayback = playing;
   if (!playing) clearTimers();
+  // A pause stopped the clock on a reload that is still loading. Without it
+  // back, pressing play would wait on that request for good.
+  else if (recovering && !inFlight && !stallTimer && !retryTimer) armStallGrace();
 }
 
 /** The intent `noteUserIntent` last recorded — not whether the element is paused. */
@@ -78,16 +87,53 @@ export function userWantsPlayback(): boolean {
   return wantsPlayback;
 }
 
-async function attemptRecovery(): Promise<void> {
+/**
+ * What every play button does. A dead element refuses `play()` without an
+ * event, so pressing play on one, or on one the watchdog gave up on, has to load
+ * it again. The listener asked, so it gets a full budget. A reload already on its
+ * way is left to arrive: a second press must not start it over.
+ */
+export function requestPlay(): void {
+  if (audio.error || attempt >= BACKOFF_MS.length) {
+    attempt = 0;
+    clearTimers();
+    noteUserIntent(true);
+    void attemptRecovery(true);
+    return;
+  }
+  noteUserIntent(true);
+  pbPlay();
+}
+
+function armStallGrace(): void {
+  stallTimer = setTimeout(() => void attemptRecovery(), STALL_GRACE_MS);
+}
+
+/**
+ * Stop trying and say so. The intent goes with it: the listener is told the
+ * episode did not play, so it must not start by itself later on.
+ */
+function giveUp(): void {
+  noteUserIntent(false);
+  hooks?.onGiveUp();
+}
+
+/** `asked`: the listener pressed play, rather than the watchdog noticing. */
+async function attemptRecovery(asked = false): Promise<void> {
   if (!hooks || inFlight || !wantsPlayback) return;
   if (attempt >= BACKOFF_MS.length) {
-    hooks.onGiveUp();
+    giveUp();
     return;
   }
   // Offline is not a failure worth spending an attempt on — the `online`
-  // listener below retries the moment the radio comes back.
-  if (navigator.onLine === false) return;
+  // listener below retries the moment the radio comes back. A listener who
+  // pressed play gets an answer now, and a downloaded copy may be it.
+  if (navigator.onLine === false && !asked) {
+    waitingForNetwork = true;
+    return;
+  }
 
+  waitingForNetwork = false;
   inFlight = true;
   clearTimers();
   // A seek made while the reload is pending reads as a position of its own;
@@ -96,13 +142,19 @@ async function attemptRecovery(): Promise<void> {
   const position = recovering && !(here > 0) && resumeFrom !== null ? resumeFrom : here;
   resumeFrom = position;
   const n = attempt++;
+  const mine = generation;
   try {
     const url = await hooks.reresolve();
-    if (!wantsPlayback) {
-      // User pressed pause while we were resolving. A downloaded copy comes back
-      // as a fresh blob: URL that only `resume` would have adopted, so nobody
-      // else will ever revoke it.
+    if (!wantsPlayback || mine !== generation) {
+      // User pressed pause, or started another episode, while we were resolving.
+      // A downloaded copy comes back as a fresh blob: URL that only `resume`
+      // would have adopted, so nobody else will ever revoke it.
       if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+      return;
+    }
+    if (navigator.onLine === false && !url?.startsWith('blob:')) {
+      if (asked) giveUp();
+      else waitingForNetwork = true;
       return;
     }
     if (url) {
@@ -110,14 +162,16 @@ async function attemptRecovery(): Promise<void> {
       hooks.resume(url, position);
       // Give the reload a stall grace of its own; a successful `timeupdate`
       // clears it and resets the attempt counter.
-      stallTimer = setTimeout(() => void attemptRecovery(), STALL_GRACE_MS);
+      armStallGrace();
       return;
     }
   } catch {
     /* fall through to the backoff */
   } finally {
-    inFlight = false;
+    // A newer source owns the flag by now, and may have an attempt of its own.
+    if (mine === generation) inFlight = false;
   }
+  if (mine !== generation) return;
   retryTimer = setTimeout(() => void attemptRecovery(), BACKOFF_MS[n] ?? 15000);
 }
 
@@ -154,6 +208,7 @@ export function initRecovery(h: RecoveryHooks): () => void {
         lastProgressAt = Date.now();
         recovering = false;
         resumeFrom = null;
+        waitingForNetwork = false;
         if (stallTimer) {
           clearTimeout(stallTimer);
           stallTimer = null;
@@ -162,13 +217,18 @@ export function initRecovery(h: RecoveryHooks): () => void {
         break;
       case 'stalled':
         if (!wantsPlayback || stallTimer || inFlight) break;
-        stallTimer = setTimeout(() => void attemptRecovery(), STALL_GRACE_MS);
+        armStallGrace();
         break;
       case 'error':
         // MEDIA_ERR_DECODE (3) is not a network problem and re-fetching the
-        // same bytes will decode the same way; everything else is worth a
-        // fresh URL. `recovering` suppresses the error our own reload emits.
-        if (recovering || e.code === 3) break;
+        // same bytes will decode the same way, so the listener is told at once;
+        // everything else is worth a fresh URL. `recovering` suppresses the
+        // error our own reload emits.
+        if (e.code === 3) {
+          if (wantsPlayback) giveUp();
+          break;
+        }
+        if (recovering) break;
         void attemptRecovery();
         break;
       case 'ended':
@@ -178,8 +238,14 @@ export function initRecovery(h: RecoveryHooks): () => void {
     }
   });
 
+  /**
+   * Only for playback that is waiting on the network. Healthy audio, a local
+   * copy above all, must not be reloaded because the radio came back, and
+   * neither must an episode the system paused (unplugged headphones, a call).
+   */
   const onOnline = (): void => {
-    if (wantsPlayback) void attemptRecovery();
+    if (!wantsPlayback) return;
+    if (waitingForNetwork || stallTimer || retryTimer || audio.error) void attemptRecovery();
   };
   window.addEventListener('online', onOnline);
 

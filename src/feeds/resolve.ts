@@ -1,4 +1,5 @@
 import type { Episode, FeedRequest, ResolvedFeed } from './types';
+import { getCachedFeed } from '../storage/db';
 import { applyEpisodeRemap, buildEpisodeRemap } from './archive';
 import { lookupPodcast } from './itunes';
 import { fetchParsedFeed, fetchTextProxied } from './proxy-chain';
@@ -103,10 +104,8 @@ async function readArchive(
   }
   if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError');
   /**
-   * Raced rather than only aborted: `fetchWithTimeout` lets go of its signal
-   * once the headers arrive, so a body that stalls after them would ignore the
-   * abort and hold the page past the deadline. The abort still goes out, to
-   * free whatever can be freed.
+   * Raced rather than only aborted, so the page is released on the deadline
+   * whatever the request does. The abort still goes out, to free the connection.
    */
   const ctrl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -176,6 +175,39 @@ async function withFullArchive(
   };
 }
 
+/**
+ * The archive as this device last read it, for when the feed cannot be read now.
+ *
+ * Falling back to Apple's slice does not only shorten the list. It renames every
+ * episode, so positions, marks and downloads stop matching, and it replaces the
+ * cached archive, which is what the show opens from offline. Episodes released
+ * since the copy was stored go in front, under Apple's ids until it is read again.
+ */
+async function storedArchive(
+  id: string,
+  apple: readonly Episode[],
+): Promise<FeedContents | null> {
+  const feed = (await getCachedFeed(id))?.feed;
+  if (!feed || feed.episodes.length <= apple.length) return null;
+  const stored = new Set(feed.episodes.map((e) => String(e.trackId)));
+  const renamed = new Set(buildEpisodeRemap(apple, feed.episodes).map(([from]) => from));
+  const latest = feed.episodes.reduce((t, e) => Math.max(t, Date.parse(e.releaseDate) || 0), 0);
+  const newer = apple.filter(
+    (e) =>
+      Date.parse(e.releaseDate) > latest && !stored.has(e.trackId) && !renamed.has(e.trackId),
+  );
+  const episodes = [...newer, ...feed.episodes];
+  return {
+    name: feed.meta.name,
+    artist: feed.meta.artist,
+    art: feed.meta.art,
+    episodes,
+    notesDeferred: feed.notesDeferred === true,
+    total: Math.max(episodes.length, (feed.total ?? 0) + newer.length),
+    ...showExtras(feed.about, feed.serial),
+  };
+}
+
 /** One entry point for every feed source. */
 export async function resolveFeed(req: FeedRequest, opts: ResolveOptions): Promise<ResolvedFeed> {
   switch (req.kind) {
@@ -187,7 +219,9 @@ export async function resolveFeed(req: FeedRequest, opts: ResolveOptions): Promi
       // is a serial, and "by podcast" ordering needs the latter, so the feed is
       // read even when Apple's list is complete — on a deadline then, since
       // the list itself does not depend on it.
-      const archive = await readArchive(feedUrl, opts, limited ? undefined : EXTRAS_DEADLINE_MS);
+      const archive =
+        (await readArchive(feedUrl, opts, limited ? undefined : EXTRAS_DEADLINE_MS)) ??
+        (limited ? await storedArchive(meta.id, episodes) : null);
       if (!archive) return apple;
       if (limited) {
         const full = await withFullArchive({ meta, episodes, total }, archive);

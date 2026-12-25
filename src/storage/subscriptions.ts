@@ -1,5 +1,5 @@
 import type { Subscription } from '../feeds/types';
-import { local } from './local';
+import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 import { httpsOnly } from '../lib/safe';
 
@@ -78,6 +78,8 @@ export function loadSubscriptions(): void {
     if (!(id in subAt)) subAt[id] = 0;
   }
 }
+
+onOtherTabWrite(['pp_favs', AT_KEY, RM_KEY], loadSubscriptions);
 
 /** Timestamp what actually changed, so untouched entries keep their stamps. */
 function stamp(prev: Subscription[], next: Subscription[]): void {

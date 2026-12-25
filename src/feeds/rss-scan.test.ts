@@ -376,6 +376,42 @@ describe('scanRss', () => {
     expect(r.episodes).toHaveLength(3000);
     expect(r.episodes[2999]?.trackId).toBe('g2999');
   });
+
+  it('leaves an entity it does not know as written, whatever it is called', () => {
+    // `constructor` exists on every object literal, so looking it up in one
+    // put the source of `Object` in the title.
+    const r = scanRss(
+      `${RSS}<channel><title>a &constructor; b &hellip; &amp;</title></channel></rss>`,
+    );
+    expect(r.title).toBe('a &constructor; b &hellip; &');
+  });
+
+  // Each took minutes at this size when it cost the square of the input. The
+  // same code runs on the page's main thread when no Worker is configured.
+  it.each([
+    ['close tags that match nothing, under a deep stack', '<a>'.repeat(60_000) + '</b>'.repeat(60_000)],
+    [
+      'an attribute name that never reaches its value',
+      `<item><enclosure ${'a'.repeat(400_000)}/=></item>`,
+    ],
+  ])('stays linear on %s', (_name, body) => {
+    const started = performance.now();
+    scanRss(`${RSS}<channel><title>Hostile</title>${body}</channel></rss>`);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it.each([
+    ['url="https://c.example/1.mp3"', 'https://c.example/1.mp3'],
+    ["url='https://c.example/1.mp3'", 'https://c.example/1.mp3'],
+    ['url = "https://c.example/1.mp3"', 'https://c.example/1.mp3'],
+    ['url=https://c.example/1.mp3', 'https://c.example/1.mp3'],
+    ['type="audio/mpeg"url="https://c.example/1.mp3"', 'https://c.example/1.mp3'],
+    ['disabled / url="https://c.example/1.mp3"', 'https://c.example/1.mp3'],
+    ['length= url="https://c.example/1.mp3"', undefined],
+  ])('reads the enclosure out of <enclosure %s>', (attrs, url) => {
+    const r = scanRss(`${RSS}<channel><title>T</title>${item(`<enclosure ${attrs} />`)}</channel></rss>`);
+    expect(r.episodes[0]?.episodeUrl).toBe(url);
+  });
 });
 
 describe('parseDuration', () => {

@@ -33,7 +33,7 @@ jobs:
   # `wrangler dev` against a real 18 MB feed from a third-party CDN, so it is
   # neither fast nor self-contained. `smoke-live.cjs` targets the deployed site
   # and belongs after a release, not before one.
-  smoke:
+  smoke-app:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -100,11 +100,45 @@ jobs:
         env:
           SESERI_BROWSER: ${{ steps.chrome.outputs.chrome-path }}
 
-      # Last: it rebuilds dist against its own VITE_API_BASE.
+  # On its own because it is the slowest by far, and it needs a build of its own
+  # anyway: it sets VITE_API_BASE.
+  smoke-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
       - name: Cross-device sync
         run: npm run smoke:sync
         env:
           SESERI_BROWSER: ${{ steps.chrome.outputs.chrome-path }}
+
+  # The name the branch ruleset requires. It has to run even when a job above
+  # failed: a required check that is skipped counts as passed.
+  smoke:
+    needs: [smoke-app, smoke-sync]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both smoke jobs succeeded
+        env:
+          APP: ${{ needs.smoke-app.result }}
+          SYNC: ${{ needs.smoke-sync.result }}
+        run: |
+          echo "smoke-app: $APP, smoke-sync: $SYNC"
+          [ "$APP" = success ] && [ "$SYNC" = success ]
 
   # Blocking for high and critical advisories in runtime deps (root and worker).
   # Moderate advisories are reported in the log but do not fail the job.

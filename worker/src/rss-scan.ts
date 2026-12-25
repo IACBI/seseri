@@ -83,16 +83,16 @@ export function parseDuration(s: string): number {
 }
 
 // ── text decoding ────────────────────────────────────────────────────
-const NAMED: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
+const NAMED = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
   // Not XML-predefined, but feeds use it constantly and every browser accepts
   // it. Left alone it renders as a literal "&nbsp;" in an episode title.
-  nbsp: ' ',
-};
+  ['nbsp', ' '],
+]);
 
 const ENTITY_RE = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g;
 
@@ -111,7 +111,7 @@ function decodeEntities(s: string): string {
       if (code >= 0xd800 && code <= 0xdfff) return whole; // lone surrogate
       return String.fromCodePoint(code);
     }
-    return NAMED[body.toLowerCase()] ?? whole;
+    return NAMED.get(body.toLowerCase()) ?? whole;
   });
 }
 
@@ -152,18 +152,30 @@ function isNameEnd(c: string): boolean {
   return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '/' || c === '>';
 }
 
-const ATTR_RE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+// Three steps rather than one expression: a single regex retried a long name
+// that has no value from each of its characters, which took the square of its
+// length. Each step here starts where the last one stopped.
+const ATTR_NAME = /[^\s=/>]+/g;
+const ATTR_EQ = /\s*=\s*/y;
+const ATTR_VALUE = /"([^"]*)"|'([^']*)'|([^\s"'>]+)/y;
 
 /** Attribute map for the inside of a tag, values entity-decoded. */
 function readAttrs(inner: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (inner.indexOf('=') === -1) return out;
-  ATTR_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = ATTR_RE.exec(inner)) !== null) {
-    out[localName(m[1] ?? '')] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? '');
+  let at = 0;
+  for (;;) {
+    ATTR_NAME.lastIndex = at;
+    const name = ATTR_NAME.exec(inner);
+    if (!name) return out;
+    at = ATTR_EQ.lastIndex = ATTR_NAME.lastIndex;
+    if (!ATTR_EQ.test(inner)) continue;
+    ATTR_VALUE.lastIndex = ATTR_EQ.lastIndex;
+    const value = ATTR_VALUE.exec(inner);
+    if (!value) continue;
+    at = ATTR_VALUE.lastIndex;
+    out[localName(name[0])] = decodeEntities(value[1] ?? value[2] ?? value[3] ?? '');
   }
-  return out;
 }
 
 const ABOUT_MAX_CHARS = 4000;
@@ -232,6 +244,8 @@ function newItem(): ItemDraft {
 export function scanRss(xml: string): ParsedRss {
   /** Local names of the open elements, outermost first. */
   const stack: string[] = [];
+  /** How many of each are open, so a stray close tag costs no search. */
+  const open = new Map<string, number>();
   let channelDepth = -1;
   let itemDepth = -1;
   let sawChannel = false;
@@ -367,6 +381,7 @@ export function scanRss(xml: string): ParsedRss {
 
   /** Pop to the outermost open element with this name; ignore if none. */
   const closeTo = (name: string): void => {
+    if (!open.get(name)) return; // stray close tag — a browser ignores it too
     let at = -1;
     for (let d = stack.length - 1; d >= 0; d--) {
       if (stack[d] === name) {
@@ -374,10 +389,10 @@ export function scanRss(xml: string): ParsedRss {
         break;
       }
     }
-    if (at === -1) return; // stray close tag — a browser ignores it too
     while (stack.length > at) {
       const depth = stack.length; // depth of the element being popped
-      stack.pop();
+      const popped = stack.pop() as string;
+      open.set(popped, (open.get(popped) ?? 1) - 1);
       if (capture && capture.depth >= depth) endCapture();
       if (imageDepth === depth) finishImage();
       if (itemDepth === depth) {
@@ -543,7 +558,10 @@ export function scanRss(xml: string): ParsedRss {
       }
     }
 
-    if (!selfClosing) stack.push(name);
+    if (!selfClosing) {
+      stack.push(name);
+      open.set(name, (open.get(name) ?? 0) + 1);
+    }
   }
 
   // A feed that ends mid-element still yields what it managed to say.

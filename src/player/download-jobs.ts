@@ -26,12 +26,15 @@ export interface DownloadJob {
   /** 0 when the host declared no length, which some do not. */
   total: number;
   startedAt: number;
+  /** Started by the app for itself. No row shows it until the listener asks for the episode. */
+  ephemeral: boolean;
 }
 
 /** In-flight jobs by episode id. Replaced wholesale so the signal fires. */
 export const downloadJobs = signal<ReadonlyMap<string, DownloadJob>>(new Map());
 
 const controllers = new Map<string, AbortController>();
+const transfers = new Map<string, Promise<OfflineOutcome>>();
 
 /**
  * A percentage is only worth painting when it moves. Chunks arrive dozens of
@@ -62,8 +65,9 @@ export function jobFor(episodeId: string): DownloadJob | undefined {
   return downloadJobs().get(episodeId);
 }
 
+/** True for a download the listener asked for; a prefetch in flight is not one. */
 export function isDownloading(episodeId: string): boolean {
-  return downloadJobs().has(episodeId);
+  return downloadJobs().get(episodeId)?.ephemeral === false;
 }
 
 /** 0–1, or null while the host has not said how big the episode is. */
@@ -78,7 +82,8 @@ export function jobFraction(episodeId: string): number | null {
  * the caller reports; the job is removed either way.
  *
  * A second call for an episode already downloading is ignored rather than
- * starting a second transfer of the same bytes.
+ * starting a second transfer of the same bytes. Asking for one that prefetch is
+ * fetching takes that transfer over instead.
  */
 export async function startDownload(
   ep: Episode,
@@ -87,7 +92,14 @@ export async function startDownload(
 ): Promise<OfflineOutcome | 'already'> {
   const id = String(ep.trackId);
   if (!id) return 'no-url';
-  if (downloadJobs().has(id)) return 'already';
+  const current = downloadJobs().get(id);
+  if (current) {
+    if (!current.ephemeral || opts.ephemeral) return 'already';
+    patch(id, { ephemeral: false });
+    const outcome = (await transfers.get(id)) ?? 'failed';
+    // Stored as prefetch's copy; this call makes it the listener's.
+    return outcome === 'ok' ? downloadOffline(ep, feedId) : outcome;
+  }
 
   const controller = new AbortController();
   controllers.set(id, controller);
@@ -99,13 +111,14 @@ export async function startDownload(
     received: 0,
     total: 0,
     startedAt: Date.now(),
+    ephemeral: opts.ephemeral === true,
   });
   publish(next);
 
   let painted = false;
   let lastPainted = 0;
   try {
-    return await downloadOffline(ep, feedId, {
+    const transfer = downloadOffline(ep, feedId, {
       ...(opts.ephemeral ? { ephemeral: true } : {}),
       signal: controller.signal,
       onProgress: ({ received, total }) => {
@@ -121,8 +134,11 @@ export async function startDownload(
         patch(id, { received, total });
       },
     });
+    transfers.set(id, transfer);
+    return await transfer;
   } finally {
     controllers.delete(id);
+    transfers.delete(id);
     drop(id);
   }
 }

@@ -24,6 +24,8 @@ const FEED = 'https://feeds.example.com/trimmed.xml';
 const LENGTH = 180;
 const INTRO = 20;
 const OUTRO = 30;
+/** The dock reports whole percents, so 20 s can read as 19.8. */
+const ROUNDING = LENGTH / 200;
 const WAV = makeWav(LENGTH);
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -87,6 +89,9 @@ function respondAudio(req, body) {
     // throttle the ticks that carry it.
     await page.bringToFront();
 
+    // Once the service worker takes the page over it makes the audio request, out
+    // of the interceptor's sight, and that goes to a host that does not exist.
+    await page.setBypassServiceWorker(true);
     await page.setRequestInterception(true);
     page.on('request', (req) => {
       const u = req.url();
@@ -179,7 +184,7 @@ function respondAudio(req, body) {
     const started = await position();
     ok(
       'a fresh episode starts past the intro',
-      started >= INTRO && started < INTRO + 5,
+      started >= INTRO - ROUNDING && started < INTRO + 5,
       `${started.toFixed(1)}s`,
     );
 
@@ -211,7 +216,7 @@ function respondAudio(req, body) {
     const next = await position();
     ok(
       'the next episode also starts past the intro',
-      next >= INTRO && next < INTRO + 5,
+      next >= INTRO - ROUNDING && next < INTRO + 5,
       `${next.toFixed(1)}s`,
     );
 

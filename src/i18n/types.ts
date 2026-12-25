@@ -133,12 +133,14 @@ export interface Lang {
   dl_saved: string;
   dl_removed: string;
   dl_opened_tab: string;
+  dl_network: string;
   confirm_title: string;
   confirm_ok: string;
   confirm_cancel: string;
   confirm_clear_downloads: string;
   confirm_unsubscribe: string;
   confirm_delete_download: string;
+  confirm_share_private: string;
   queue_title: string;
   queue_empty: string;
   queue_clear: string;

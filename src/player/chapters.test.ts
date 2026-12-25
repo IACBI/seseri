@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Chapter files, as publishers actually emit them.
  *
@@ -7,7 +6,7 @@
  * they exist to change the artwork rather than to be listed, and the last one
  * is often an untitled marker for the end of the episode.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chapterAt, chapterTime, fetchChapters, parseChapters, type Chapter } from './chapters';
 
 describe('chapterTime', () => {
@@ -224,5 +223,46 @@ describe('fetchChapters', () => {
       ),
     );
     await expect(fetchChapters('https://x.example/c.json')).resolves.toEqual([]);
+  });
+});
+
+describe('fetchChapters through the Worker', () => {
+  const API = 'https://api.test';
+
+  /** The host refuses the page (no CORS); the Worker answers with `reply`. */
+  async function viaWorker(reply: () => Response) {
+    const asked: string[] = [];
+    vi.stubEnv('VITE_API_BASE', API);
+    vi.resetModules();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (!url.startsWith(API + '/')) throw new TypeError('CORS');
+        asked.push(url);
+        return reply();
+      }),
+    );
+    const { fetchChapters: load } = await import('./chapters');
+    return { asked, result: await load('https://x.example/c.json') };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('asks the route that serves them, which `/v1/feed` does not', async () => {
+    const { asked, result } = await viaWorker(() => new Response(JSON.stringify({ chapters: [{ startTime: 0, title: 'One' }] })));
+    expect(asked).toEqual([`${API}/v1/sidecar?url=${encodeURIComponent('https://x.example/c.json')}`]);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('has none, quietly, on a Worker deployed before that route existed', async () => {
+    const { result } = await viaWorker(() =>
+      Response.json({ error: 'not found' }, { status: 404 }),
+    );
+    expect(result).toEqual([]);
   });
 });

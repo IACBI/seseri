@@ -164,6 +164,40 @@ describe('exportBackup', () => {
     }
   });
 
+  it('carries which episode each show was left on', () => {
+    seedSyncedDevice();
+    localStorage.setItem('pp_last_f1', '111');
+    localStorage.setItem('pp_last_feed', '{"kind":"itunes","id":"1234"}');
+    const file = exportBackup();
+    localStorage.clear();
+    localStorage.setItem('pp_last_f7', 'played-before-the-restore');
+
+    restoreBackup(file);
+
+    expect(localStorage.getItem('pp_last_f1')).toBe('111');
+    expect(localStorage.getItem('pp_last_f7')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('pp_last_at') ?? '{}')).toEqual({ f1: NOW });
+  });
+
+  it('does not put a file’s pointer stamps on this device’s own pointers', () => {
+    localStorage.setItem('pp_last_f1', 'here');
+    restoreBackup(JSON.stringify({ pp_favs: [], pp_last_at: { f1: NOW } }));
+    expect(JSON.parse(localStorage.getItem('pp_last_at') ?? '{}')).not.toHaveProperty('f1', NOW);
+  });
+
+  it('drops this device’s tombstones when the exporting one had none', () => {
+    // Exported by a device that never changed a subscription since the sidecars
+    // appeared: the list is there, and `pp_subs_rm` is written as null.
+    localStorage.setItem('pp_favs', JSON.stringify([{ id: 'f1', name: 'A', artist: '', art: '' }]));
+    const file = exportBackup();
+    localStorage.clear();
+    localStorage.setItem('pp_subs_rm', JSON.stringify({ f1: NOW }));
+
+    restoreBackup(file);
+
+    expect(localStorage.getItem('pp_subs_rm')).toBeNull();
+  });
+
   it('never puts the pairing code in the file', () => {
     seedSyncedDevice();
     localStorage.setItem('pp_sync', JSON.stringify({ code: 'ZZSECRETZZ', rev: 3, skewMs: 0 }));

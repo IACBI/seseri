@@ -9,7 +9,7 @@ import type { Episode, FeedMeta, ResolvedFeed } from '../feeds/types';
  */
 
 export interface CachedFeed {
-  /** FeedMeta id — `<itunesId>` | `rss:<url>` | `yt:<type>:<id>` */
+  /** FeedMeta id — `<itunesId>` | `rss:<url>` */
   id: string;
   feed: ResolvedFeed;
   fetchedAt: number;
@@ -120,9 +120,6 @@ export function closeDb(): void {
     },
   );
 }
-
-/** Exported for the migration test; the app goes through `db()`. */
-export const DB_SCHEMA_VERSION = DB_VERSION;
 
 export function db(): Promise<IDBPDatabase<SeseriDB>> {
   if (dbPromise) return dbPromise;

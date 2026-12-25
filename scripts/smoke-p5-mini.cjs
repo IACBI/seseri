@@ -91,6 +91,41 @@ const LOOKUP = {
       title: document.getElementById('nowTitle')?.textContent,
     }));
     ok('mini opens Now Playing sheet, still playing', sheet.playing && sheet.open, sheet.title);
+    await page.close();
+
+    // A host that is down long enough for every retry to fail (about 45 s), then
+    // comes back: one press on play has to bring the episode back with it.
+    let audioUp = false;
+    const dead = await browser.newPage();
+    await dead.setViewport({ width: 390, height: 844 });
+    await dead.setBypassServiceWorker(true);
+    await dead.setRequestInterception(true);
+    dead.on('request', (req) => {
+      const u = req.url();
+      if (u.startsWith(ORIGIN)) return req.continue().catch(() => {});
+      if (u.includes('itunes.apple.com/lookup')) return req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LOOKUP) }).catch(() => {});
+      if (u.includes('/fake/ep') && audioUp) return req.respond({ status: 200, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' }, body: WAV }).catch(() => {});
+      return req.abort().catch(() => {});
+    });
+    await dead.goto(`${ORIGIN}/?podcast=777000111`, { waitUntil: 'networkidle2' });
+    await dead.bringToFront();
+    await dead.waitForSelector('.ep-item', { timeout: 20000 });
+    await dead.click('.ep-item:nth-child(2)');
+    await dead.waitForSelector('.toast-error', { timeout: 90000 });
+    const gaveUp = await dead.evaluate(() => !document.body.classList.contains('is-playing'));
+    ok('dead stream: reported, and shown as paused', gaveUp);
+
+    audioUp = true;
+    await dead.click('#miniPlay');
+    const revived = await dead
+      .waitForFunction(
+        () =>
+          document.body.classList.contains('is-playing') &&
+          Number(document.getElementById('miniScrub').getAttribute('aria-valuenow')) > 0,
+        { timeout: 20000 },
+      )
+      .then(() => true, () => false);
+    ok('dead stream: one press on play brings it back', revived);
   } catch (e) {
     ok('smoke run', false, e.message);
   } finally {

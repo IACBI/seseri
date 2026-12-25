@@ -19,7 +19,7 @@
  * deliberate move to a new device goes through.
  */
 
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from './settings';
 import { signal } from './signals';
 
@@ -49,6 +49,8 @@ export function loadFeedSpeeds(): void {
   }
   feedSpeedRevision.set(feedSpeedRevision() + 1);
 }
+
+onOtherTabWrite([KEY], loadFeedSpeeds);
 
 /** The speed this show should play at: its own, or the global default. */
 export function speedFor(feedId: string | null | undefined): number {

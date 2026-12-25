@@ -11,7 +11,7 @@
  *
  * So the derivation stays, and explicit answers override it:
  *
- *   explicitly unplayed  →  not played, whatever the position says
+ *   explicitly unplayed  →  not played, until it is listened to again
  *   explicitly played    →  played, whatever the position says
  *   neither              →  position ≥ 96% of a known duration
  *
@@ -27,12 +27,24 @@
  * every backup file ever exported.
  */
 
-import { clearProgressFor, getProgress } from './progress';
-import { local } from './local';
+import {
+  clearProgress,
+  clearProgressFor,
+  getProgress,
+  progressSnapshot,
+  progressStamp,
+} from './progress';
+import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
 /** Past this much of a known duration, an episode counts as heard. */
 export const LISTENED_PERCENT = 96;
+
+/**
+ * How long after an "unplayed" mark a position counts as a new listen. Marking
+ * an episode during its credits must not be undone by the credits ending.
+ */
+const RELISTEN_AFTER_MS = 60_000;
 
 const PLAYED_KEY = 'pp_played';
 const UNPLAYED_KEY = 'pp_played_rm';
@@ -74,15 +86,24 @@ export function loadPlayed(): void {
   touch();
 }
 
+onOtherTabWrite([PLAYED_KEY, UNPLAYED_KEY], loadPlayed);
+
 function persist(): void {
   local.set(PLAYED_KEY, played);
   local.set(UNPLAYED_KEY, unplayed);
   touch();
 }
 
-/** True when the listener said so by hand, whatever the position is. */
+/**
+ * True when the listener said so by hand and has not gone back to it since.
+ *
+ * Without the second half the mark was permanent: the episode could be heard
+ * to the end again, weeks later, and still read as new with no progress shown.
+ * A position that merely came back from another device keeps its older stamp.
+ */
 export function isExplicitlyUnplayed(episodeId: string): boolean {
-  return unplayed[episodeId] !== undefined;
+  const markedAt = unplayed[episodeId];
+  return markedAt !== undefined && progressStamp(episodeId) <= markedAt + RELISTEN_AFTER_MS;
 }
 
 /**
@@ -91,7 +112,7 @@ export function isExplicitlyUnplayed(episodeId: string): boolean {
  * overrides alone.
  */
 export function isPlayed(episodeId: string, durationMs = 0): boolean {
-  if (unplayed[episodeId] !== undefined) return false;
+  if (isExplicitlyUnplayed(episodeId)) return false;
   if (played[episodeId] !== undefined) return true;
   if (durationMs <= 0) return false;
   const seconds = getProgress(episodeId);
@@ -135,8 +156,9 @@ export function togglePlayed(episodeId: string, durationMs = 0): boolean {
  * to ever be counted as finished.
  */
 export function notePlaybackEnded(episodeId: string): void {
-  if (!episodeId || unplayed[episodeId] !== undefined) return;
+  if (!episodeId || isExplicitlyUnplayed(episodeId)) return;
   if (played[episodeId] !== undefined) return;
+  delete unplayed[episodeId];
   played[episodeId] = Date.now();
   persist();
 }
@@ -167,4 +189,48 @@ export function clearPlayed(): void {
   played = {};
   unplayed = {};
   persist();
+}
+
+/**
+ * "Clear all progress": every position and every mark.
+ *
+ * On a paired device each episode it knew about is left marked unplayed. The
+ * merge is a union, so a plain deletion was undone by the next sync, which put
+ * the whole history back from the stored copy. The marks are the tombstones
+ * that already exist for this, and older versions of the app honour them too.
+ */
+export function clearHistory(paired: boolean): void {
+  const known = paired
+    ? [...Object.keys(progressSnapshot().prog), ...Object.keys(played), ...Object.keys(unplayed)]
+    : [];
+  clearProgress();
+  clearPlayed();
+  if (!known.length) return;
+  const now = Date.now();
+  unplayed = Object.fromEntries(known.map((id) => [id, now]));
+  persist();
+}
+
+/**
+ * Move marks from one episode id to another, for the Apple→RSS archive switch
+ * (see `remapProgressIds`). When both ids carry one, the later answer stays.
+ */
+export function remapPlayedIds(pairs: ReadonlyArray<readonly [string, string]>): number {
+  let moved = 0;
+  for (const [from, to] of pairs) {
+    if (from === to) continue;
+    const heard = played[from];
+    const at = heard ?? unplayed[from];
+    if (at === undefined) continue;
+    if (at > Math.max(played[to] ?? 0, unplayed[to] ?? 0)) {
+      delete played[to];
+      delete unplayed[to];
+      (heard !== undefined ? played : unplayed)[to] = at;
+    }
+    delete played[from];
+    delete unplayed[from];
+    moved++;
+  }
+  if (moved) persist();
+  return moved;
 }

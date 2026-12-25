@@ -22,7 +22,11 @@ const getCachedFeed = vi.hoisted(() =>
 const startDownload = vi.hoisted(() => vi.fn(async () => 'ok'));
 
 vi.mock('./resolve', () => ({ resolveFeed }));
-vi.mock('../storage/db', () => ({ putCachedFeed, getCachedFeed }));
+vi.mock('../storage/db', () => ({
+  putCachedFeed,
+  getCachedFeed,
+  listDownloads: async () => [],
+}));
 vi.mock('../player/download-jobs', () => ({ startDownload }));
 
 import {
@@ -34,10 +38,10 @@ import {
   loadInbox,
   newSince,
   pendingInbox,
-  resetSeen,
   sweepMessage,
   sweepSubscriptions,
 } from './inbox';
+import { applyEpisodeRemap } from './archive';
 import { applyLang } from '../i18n';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { loadProgress } from '../storage/progress';
@@ -45,6 +49,7 @@ import { DEFAULT_SETTINGS, settings } from '../state/settings';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
+const MINUTE = 60_000;
 
 function sub(id: string, name = 'Show ' + id): Subscription {
   return { id, name, artist: 'Host', art: 'https://img.example/' + id + '.jpg' };
@@ -74,7 +79,6 @@ beforeEach(() => {
   loadProgress();
   loadPlayed();
   loadInbox();
-  resetSeen();
   clearInbox();
   resolveFeed.mockReset();
   putCachedFeed.mockClear();
@@ -104,14 +108,14 @@ describe('the first sight of a feed', () => {
       {
         trackId: 'e3',
         trackName: 'Episode 3',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e3.mp3',
         trackTimeMillis: 600_000,
       },
       {
         trackId: 'e4',
         trackName: 'Episode 4',
-        releaseDate: new Date(NOW + 2 * DAY).toUTCString(),
+        releaseDate: new Date(NOW + 2 * MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e4.mp3',
         trackTimeMillis: 600_000,
       },
@@ -166,7 +170,7 @@ describe('the sweep does not repeat itself', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -251,7 +255,7 @@ describe('what the rail shows', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -276,7 +280,7 @@ describe('what the rail shows', () => {
         {
           trackId: 'e1',
           trackName: 'Episode 1',
-          releaseDate: new Date(NOW + DAY).toUTCString(),
+          releaseDate: new Date(NOW + MINUTE).toUTCString(),
           episodeUrl: 'https://cdn.example.com/e1.mp3',
           trackTimeMillis: 600_000,
         },
@@ -300,7 +304,7 @@ describe('what the rail shows', () => {
         {
           trackId: 'e1',
           trackName: 'Fresh',
-          releaseDate: new Date(NOW + DAY).toUTCString(),
+          releaseDate: new Date(NOW + MINUTE).toUTCString(),
           episodeUrl: 'https://cdn.example.com/e1.mp3',
           trackTimeMillis: 600_000,
         },
@@ -331,7 +335,7 @@ describe('auto-download', () => {
       ...Array.from({ length: n }, (_, i) => ({
         trackId: `new${i}`,
         trackName: `New ${i}`,
-        releaseDate: new Date(NOW + (i + 1) * DAY).toUTCString(),
+        releaseDate: new Date(NOW + (i + 1) * MINUTE).toUTCString(),
         episodeUrl: `https://cdn.example.com/new${i}.mp3`,
         trackTimeMillis: 600_000,
       })),
@@ -511,7 +515,7 @@ describe('a sweep that is already running', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -583,5 +587,97 @@ describe('a sweep that is already running', () => {
     resolveFeed.mockClear();
     await sweepSubscriptions([sub('f1')], { now: later + 1000, force: true });
     expect(resolveFeed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('one slow host', () => {
+  it('holds up one of the three lanes, not the shows behind it', async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((r) => (release = r));
+    let active = 0;
+    let most = 0;
+    const asked: string[] = [];
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      asked.push(req.id);
+      most = Math.max(most, ++active);
+      await (req.id === '1' ? slow : new Promise((r) => setTimeout(r, 1)));
+      active--;
+      return feed(req.id, episodes(1, 'e' + req.id + '-'));
+    });
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    const sweep = sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    try {
+      await vi.waitFor(() => expect(asked).toEqual(ids));
+    } finally {
+      release();
+    }
+    expect((await sweep).checked).toBe(7);
+    expect(most).toBe(3);
+  });
+
+  it('does not change the order the new episodes are listed in', async () => {
+    const ids = ['1', '2', '3', '4'];
+    const answer = (n: number) => async (req: { id: string }) => {
+      await new Promise((r) => setTimeout(r, req.id === '1' ? 20 : 0));
+      return feed(req.id, episodes(n, `s${req.id}-`));
+    };
+    resolveFeed.mockImplementation(answer(1));
+    await sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    resolveFeed.mockImplementation(answer(2));
+    await sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW + 1, force: true });
+    expect(inbox().map((i) => i.feedId)).toEqual(ids);
+  });
+});
+
+describe('an episode dated in the future', () => {
+  it('does not hide what is published before that date, and is announced on it', async () => {
+    const typo: Episode = {
+      ...(episodes(1, 'typo')[0] as Episode),
+      releaseDate: new Date(NOW + 300 * DAY).toUTCString(),
+    };
+    const ids = () => inbox().map((i) => i.trackId).sort();
+    const sweepAt = async (eps: Episode[], now: number) => {
+      resolveFeed.mockResolvedValue(feed('f1', eps));
+      await sweepSubscriptions([sub('f1')], { now, force: true });
+    };
+    const four = [...episodes(3), { ...(episodes(1, 'n')[0] as Episode), releaseDate: new Date(NOW + MINUTE).toUTCString() }];
+
+    await sweepAt([...episodes(3), typo], NOW);
+    expect(ids()).toEqual([]);
+    await sweepAt([...four, typo], NOW + DAY);
+    expect(ids()).toEqual(['n0']);
+    await sweepAt([...four, typo], NOW + 301 * DAY);
+    expect(ids()).toEqual(['n0', 'typo0']);
+  });
+});
+
+describe('when a show switches to its own feed’s ids', () => {
+  it('keeps listing what was found, and does not announce it again', async () => {
+    resolveFeed.mockResolvedValue(feed('1', episodes(3)));
+    await sweepSubscriptions([sub('1')], { now: NOW });
+    resolveFeed.mockResolvedValue(feed('1', episodes(4)));
+    await sweepSubscriptions([sub('1')], { now: NOW + CHECK_EVERY_MS + 1 });
+    expect(inbox().map((i) => i.trackId)).toEqual(['e3']);
+
+    await applyEpisodeRemap('1', [['e3', 'g3']]);
+    expect(inbox().map((i) => i.trackId)).toEqual(['g3']);
+
+    resolveFeed.mockResolvedValue(feed('1', episodes(4, 'g')));
+    await sweepSubscriptions([sub('1')], { now: NOW + 2 * CHECK_EVERY_MS + 2 });
+    expect(inbox().map((i) => i.trackId)).toEqual(['g3']);
+  });
+});
+
+describe('another window', () => {
+  it('dismissing an episode there removes it here', async () => {
+    resolveFeed.mockResolvedValue(feed('1', episodes(3)));
+    await sweepSubscriptions([sub('1')], { now: NOW });
+    resolveFeed.mockResolvedValue(feed('1', episodes(4)));
+    await sweepSubscriptions([sub('1')], { now: NOW + CHECK_EVERY_MS + 1 });
+    expect(inbox()).toHaveLength(1);
+
+    localStorage.setItem('pp_inbox', '[]');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pp_inbox' }));
+    expect(inbox()).toEqual([]);
   });
 });

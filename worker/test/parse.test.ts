@@ -319,6 +319,32 @@ describe('GET /v1/parse', () => {
     expect(body.meta.name).toBe('Gündem');
   });
 
+  it('reads a UTF-16 feed by its byte order mark', async () => {
+    // The declaration of a UTF-16 document is itself UTF-16, so it cannot be
+    // sniffed as ASCII. `/v1/feed` already accepted these bytes.
+    const xml =
+      `<?xml version="1.0" encoding="utf-16"?><rss><channel><title>Gündem</title>` +
+      `<item><guid>g1</guid><enclosure url="https://cdn.example.com/1.mp3"/></item>` +
+      `</channel></rss>`;
+    const le = new Uint8Array(2 + xml.length * 2);
+    const be = new Uint8Array(le.length);
+    le.set([0xff, 0xfe]);
+    be.set([0xfe, 0xff]);
+    for (let i = 0; i < xml.length; i++) {
+      const code = xml.charCodeAt(i);
+      le.set([code & 0xff, code >> 8], 2 + i * 2);
+      be.set([code >> 8, code & 0xff], 2 + i * 2);
+    }
+    serve('/utf16le.xml', le);
+    serve('/utf16be.xml', be);
+
+    for (const path of ['/utf16le.xml', '/utf16be.xml']) {
+      const res = await call(parseUrl(path));
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as ParsedBody).meta.name).toBe('Gündem');
+    }
+  });
+
   it('rejects a private target, like every other proxy route', async () => {
     expect((await call('/v1/parse?url=http://127.0.0.1/x')).status).toBe(400);
     expect((await call('/v1/parse?url=not-a-url')).status).toBe(400);

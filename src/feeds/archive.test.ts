@@ -18,10 +18,15 @@ import {
   setLastPlayed,
   saveProgressNow,
 } from '../storage/progress';
+import { loadPlayed, playedSnapshot, setPlayedStamped } from '../storage/played';
 import { clearQueue, enqueue, loadQueue, queue } from '../state/queue';
 
 const remapDownload = vi.hoisted(() => vi.fn(async (_f: string, _t: string) => false));
 vi.mock('../player/offline', () => ({ remapDownload }));
+const downloaded = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('../storage/db', () => ({
+  listDownloads: async () => downloaded.ids.map((id) => ({ id })),
+}));
 
 function ep(trackId: string, episodeUrl: string, extra: Partial<Episode> = {}): Episode {
   return {
@@ -37,10 +42,12 @@ function ep(trackId: string, episodeUrl: string, extra: Partial<Episode> = {}): 
 beforeEach(() => {
   localStorage.clear();
   loadProgress();
+  loadPlayed();
   loadQueue();
   clearQueue();
   remapDownload.mockReset();
   remapDownload.mockResolvedValue(false);
+  downloaded.ids = [];
 });
 
 describe('buildEpisodeRemap', () => {
@@ -87,6 +94,26 @@ describe('buildEpisodeRemap', () => {
     expect(buildEpisodeRemap(apple, archive)).toEqual([['1001', 'guid-a']]);
   });
 
+  it('tells episodes apart when only the query string does', () => {
+    const at = (n: number) => `https://host.example.com/play.php?ep=${n}`;
+    const apple = [ep('1003', at(3)), ep('1002', at(2))];
+    // The feed is one episode ahead of Apple, as it is on release day.
+    const archive = [ep('g4', at(4)), ep('g3', at(3)), ep('g2', at(2)), ep('g1', at(1))];
+    expect(buildEpisodeRemap(apple, archive)).toEqual([
+      ['1003', 'g3'],
+      ['1002', 'g2'],
+    ]);
+  });
+
+  it('does not guess when several episodes share a path and none matches exactly', () => {
+    const apple = [ep('1003', 'https://host.example.com/play.php?ep=3&src=apple')];
+    const archive = [
+      ep('g4', 'https://host.example.com/play.php?ep=4'),
+      ep('g3', 'https://host.example.com/play.php?ep=3'),
+    ];
+    expect(buildEpisodeRemap(apple, archive)).toEqual([]);
+  });
+
   it('produces nothing from episodes with no enclosure', () => {
     expect(buildEpisodeRemap([ep('1001', '')], [ep('guid-a', '')])).toEqual([]);
   });
@@ -127,10 +154,37 @@ describe('applyEpisodeRemap', () => {
     setProgress('1001', 10);
     setProgress('guid-a', 900);
     await applyEpisodeRemap(FEED, PAIRS);
-    // The new id's value was written by a build that already had the archive,
-    // so it is the newer of the two by construction.
+    // The later of the two.
     expect(getProgress('guid-a')).toBe(900);
     expect(getProgress('1001')).toBe(0);
+  });
+
+  it('takes the position heard under the old id when that one is newer', async () => {
+    // The archive could not be read for a while, so the show ran on Apple's ids.
+    localStorage.setItem('pp_prog', '{"guid-a":100,"1001":900}');
+    localStorage.setItem('pp_prog_at', '{"guid-a":1000,"1001":2000}');
+    loadProgress();
+    await applyEpisodeRemap(FEED, PAIRS);
+    expect(getProgress('guid-a')).toBe(900);
+    expect(JSON.parse(localStorage.getItem('pp_prog') ?? '{}')).toEqual({ 'guid-a': 900 });
+  });
+
+  it('moves the played and unplayed marks, and the later answer wins', async () => {
+    setPlayedStamped({ '1001': 100, 'guid-b': 100 }, { '1002': 200, other: 1 });
+    await applyEpisodeRemap(FEED, PAIRS);
+    expect(playedSnapshot()).toEqual({
+      played: { 'guid-a': 100 },
+      unplayed: { 'guid-b': 200, other: 1 },
+    });
+    loadPlayed();
+    expect(playedSnapshot().played).toEqual({ 'guid-a': 100 });
+  });
+
+  it('leaves one queue row for an episode queued under both ids', async () => {
+    enqueue({ feedId: FEED, trackId: '1001', title: 'Mine', feedName: 'Pod' });
+    enqueue({ feedId: FEED, trackId: 'guid-a', title: 'Mine', feedName: 'Pod' });
+    await applyEpisodeRemap(FEED, PAIRS);
+    expect(queue().map((q) => q.trackId)).toEqual(['guid-a']);
   });
 
   it('repoints the last-played marker', async () => {
@@ -168,12 +222,19 @@ describe('applyEpisodeRemap', () => {
   });
 
   it('re-keys downloads and counts the ones that moved', async () => {
+    downloaded.ids = ['1001', '1002'];
     remapDownload.mockImplementation(async (from: string) => from === '1002');
     const report = await applyEpisodeRemap(FEED, PAIRS);
 
     expect(remapDownload).toHaveBeenCalledWith('1001', 'guid-a');
     expect(remapDownload).toHaveBeenCalledWith('1002', 'guid-b');
     expect(report.downloads).toBe(1);
+  });
+
+  it('asks only about episodes that are downloaded', async () => {
+    downloaded.ids = ['1002', 'elsewhere'];
+    await applyEpisodeRemap(FEED, PAIRS);
+    expect(remapDownload.mock.calls).toEqual([['1002', 'guid-b']]);
   });
 
   it('is safe to run twice', async () => {

@@ -6,6 +6,10 @@
  * be *complete*: localStorage alone leaves the IndexedDB stores and, worst of
  * all, the `seseri-audio` Cache API bucket holding every downloaded episode.
  *
+ * Everything this app has stored, and nothing else. Browser storage belongs to
+ * the origin, and `iacbi.github.io` serves other apps that keep the user's work
+ * in it, so each step names what is ours instead of clearing the lot.
+ *
  * Every step stands alone and swallows its own failure. The reason a user
  * reaches this is often that one of these stores is the broken thing, and a
  * reset that aborts on the first error would leave the app exactly as unusable
@@ -13,6 +17,7 @@
  */
 
 import { closeDb, DB_NAME } from './db';
+import { stopWrites } from './local';
 
 /** What actually succeeded. Surfaced in the recovery screen's detail block. */
 export interface HardResetReport {
@@ -64,8 +69,11 @@ export async function hardReset(): Promise<HardResetReport> {
     serviceWorker: false,
   };
 
+  stopWrites();
   try {
-    localStorage.clear();
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('pp_')) localStorage.removeItem(key);
+    }
     report.localStorage = true;
   } catch {
     /* private mode / storage disabled — nothing stored to clear either */
@@ -73,7 +81,7 @@ export async function hardReset(): Promise<HardResetReport> {
 
   try {
     if (typeof caches !== 'undefined') {
-      const keys = await caches.keys();
+      const keys = (await caches.keys()).filter((k) => k.startsWith('seseri-'));
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
     report.caches = true;
@@ -87,7 +95,8 @@ export async function hardReset(): Promise<HardResetReport> {
 
   try {
     const regs = (await navigator.serviceWorker?.getRegistrations?.()) ?? [];
-    await Promise.all(regs.map((r) => r.unregister()));
+    const scope = new URL('./', location.href).href;
+    await Promise.all(regs.filter((r) => r.scope === scope).map((r) => r.unregister()));
     report.serviceWorker = true;
   } catch {
     /* no SW (dev, or an unsupported browser) */
