@@ -27,7 +27,13 @@
  * every backup file ever exported.
  */
 
-import { clearProgressFor, getProgress, progressStamp } from './progress';
+import {
+  clearProgress,
+  clearProgressFor,
+  getProgress,
+  progressSnapshot,
+  progressStamp,
+} from './progress';
 import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
@@ -182,5 +188,25 @@ export function setPlayedStamped(
 export function clearPlayed(): void {
   played = {};
   unplayed = {};
+  persist();
+}
+
+/**
+ * "Clear all progress": every position and every mark.
+ *
+ * On a paired device each episode it knew about is left marked unplayed. The
+ * merge is a union, so a plain deletion was undone by the next sync, which put
+ * the whole history back from the stored copy. The marks are the tombstones
+ * that already exist for this, and older versions of the app honour them too.
+ */
+export function clearHistory(paired: boolean): void {
+  const known = paired
+    ? [...Object.keys(progressSnapshot().prog), ...Object.keys(played), ...Object.keys(unplayed)]
+    : [];
+  clearProgress();
+  clearPlayed();
+  if (!known.length) return;
+  const now = Date.now();
+  unplayed = Object.fromEntries(known.map((id) => [id, now]));
   persist();
 }
