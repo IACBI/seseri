@@ -167,6 +167,27 @@ describe('playback recovery', () => {
     }
   });
 
+  it('drops a lookup that finishes after another episode was started', async () => {
+    let settle!: (url: string) => void;
+    const { resume } = arm(() => new Promise<string>((resolve) => (settle = resolve)));
+    noteUserIntent(true);
+    fire('error');
+    await vi.advanceTimersByTimeAsync(0);
+
+    resetRecovery(); // what loading the next episode does
+    settle('https://x/previous.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resume).not.toHaveBeenCalled();
+
+    // The new episode still gets a watchdog of its own.
+    fire('error');
+    await vi.advanceTimersByTimeAsync(0);
+    settle('https://x/next.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(resume).toHaveBeenCalledWith('https://x/next.mp3', 0);
+  });
+
   it('leaves a network URL alone when the user paused during the lookup', async () => {
     const revoke = vi.fn();
     const original = URL.revokeObjectURL;

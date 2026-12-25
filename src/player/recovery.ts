@@ -37,6 +37,8 @@ let attempt = 0;
 let stallTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
+/** Counts sources, so a lookup that outlives its episode can tell. */
+let generation = 0;
 let lastProgressAt = 0;
 /** Set while `resume()` reloads the element, so its own events don't re-trigger. */
 let recovering = false;
@@ -55,6 +57,7 @@ function clearTimers(): void {
 
 /** New source loaded, or playback confirmed healthy — forget the failure history. */
 export function resetRecovery(): void {
+  generation++;
   clearTimers();
   attempt = 0;
   inFlight = false;
@@ -96,12 +99,13 @@ async function attemptRecovery(): Promise<void> {
   const position = recovering && !(here > 0) && resumeFrom !== null ? resumeFrom : here;
   resumeFrom = position;
   const n = attempt++;
+  const mine = generation;
   try {
     const url = await hooks.reresolve();
-    if (!wantsPlayback) {
-      // User pressed pause while we were resolving. A downloaded copy comes back
-      // as a fresh blob: URL that only `resume` would have adopted, so nobody
-      // else will ever revoke it.
+    if (!wantsPlayback || mine !== generation) {
+      // User pressed pause, or started another episode, while we were resolving.
+      // A downloaded copy comes back as a fresh blob: URL that only `resume`
+      // would have adopted, so nobody else will ever revoke it.
       if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
       return;
     }
@@ -116,8 +120,10 @@ async function attemptRecovery(): Promise<void> {
   } catch {
     /* fall through to the backoff */
   } finally {
-    inFlight = false;
+    // A newer source owns the flag by now, and may have an attempt of its own.
+    if (mine === generation) inFlight = false;
   }
+  if (mine !== generation) return;
   retryTimer = setTimeout(() => void attemptRecovery(), BACKOFF_MS[n] ?? 15000);
 }
 
