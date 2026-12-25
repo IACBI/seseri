@@ -181,10 +181,11 @@ The threat model, stated plainly:
 - The Windows installer is currently unsigned (SmartScreen warning expected)
   pending a code-signing certificate.
 - Credential detection for private feeds is tuned for precision: it inspects
-  query parameters and embedded userinfo, but not path segments, because public
-  feeds legitimately carry opaque ids and UUIDs in their paths
-  (`feeds.acast.com/public/shows/<uuid>`). A service that puts its token only
-  in the path is therefore still proxied. Configure the Worker
+  query parameters, embedded userinfo and an opaque segment after `/private/`
+  (Substack's form), but no other path segment, because public feeds
+  legitimately carry opaque ids and UUIDs in their paths
+  (`feeds.acast.com/public/shows/<uuid>`). A service that puts its token
+  elsewhere in the path is therefore still proxied. Configure the Worker
   (`VITE_API_BASE`) to avoid the public proxies entirely.
 - `frame-ancestors` cannot be enforced: it is ignored in a `<meta>` CSP by
   specification, and GitHub Pages cannot set response headers. The app is
@@ -196,12 +197,22 @@ The threat model, stated plainly:
   contain the whole podcast internet. Until 4.2.2 the directive was an
   allow-list and both features were silently blocked in production for every
   third-party host. It is no wider than `media-src` and `img-src`, which
-  already accept any https origin, and the app holds no account, cookie or
-  token that could be exfiltrated through it. `script-src` stays `'self'`, so
-  this does not widen what can execute. The Windows shell declares its own
-  policy in `desktop/src-tauri/tauri.conf.json`; it was left as an allow-list
-  when the web one was widened in 4.2.2 and was brought back into line in
-  4.2.4, with `tests/unit/desktop-csp.test.ts` failing if the two drift again.
+  already accept any https origin, but it is not harmless: the app stores the
+  sync pairing code and private feed addresses, and injected script could send
+  them anywhere. `script-src` stays `'self'`, so this does not widen what can
+  execute. The Windows shell loads the live site, so the page's own `<meta>`
+  policy is what protects it; Tauri applies the one in
+  `desktop/src-tauri/tauri.conf.json` only to bundled files. That copy was left
+  as an allow-list when the web one was widened in 4.2.2 and was brought back
+  into line in 4.2.4, with `tests/unit/desktop-csp.test.ts` failing if the two
+  drift again.
+- `iacbi.github.io` serves several apps from one origin, so script in any of
+  them can read this app's storage, including the pairing code and private feed
+  addresses. Reset and the service worker touch only Seseri's own data. A
+  separate domain is the only full fix.
+- The Windows shell grants no IPC permissions. Tauri treats the origin of a URL
+  in `frontendDist` as local, so any grant would reach every page of
+  `iacbi.github.io`.
 - Public CORS proxies, **when the user turns them on**, see the URL of every
   *public* feed opened, and the app races three of them and parses whichever
   answers first — so any one of them can alter the XML, enclosure URLs
