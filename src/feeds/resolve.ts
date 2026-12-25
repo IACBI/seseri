@@ -104,10 +104,8 @@ async function readArchive(
   }
   if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError');
   /**
-   * Raced rather than only aborted: `fetchWithTimeout` lets go of its signal
-   * once the headers arrive, so a body that stalls after them would ignore the
-   * abort and hold the page past the deadline. The abort still goes out, to
-   * free whatever can be freed.
+   * Raced rather than only aborted, so the page is released on the deadline
+   * whatever the request does. The abort still goes out, to free the connection.
    */
   const ctrl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
