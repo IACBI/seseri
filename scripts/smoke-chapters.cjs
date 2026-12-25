@@ -125,7 +125,7 @@ async function throughTheWorker(browser, ok) {
       const reply = (status, contentType, body) =>
         req.respond({ status, contentType, headers: CORS, body }).catch(() => {});
       if (u.startsWith(origin)) return req.continue().catch(() => {});
-      if (u.startsWith(API)) {
+      if (u.startsWith(API + '/')) {
         const route = new URL(u).pathname;
         const target = new URL(u).searchParams.get('url') || '';
         const isFeed = target === FEED;

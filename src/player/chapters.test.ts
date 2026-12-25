@@ -238,7 +238,7 @@ describe('fetchChapters through the Worker', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (!url.startsWith(API)) throw new TypeError('CORS');
+        if (!url.startsWith(API + '/')) throw new TypeError('CORS');
         asked.push(url);
         return reply();
       }),
