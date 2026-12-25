@@ -31,10 +31,6 @@ const config: CapacitorConfig = {
   // makes the app unusable offline and invites App Review's "just a website
   // wrapper" rejection outright.
   webDir: 'dist',
-  ios: {
-    // Keep <audio> out of the full-screen player; background audio depends on it.
-    limitsNavigationsToAppBoundDomains: true,
-  },
 };
 
 export default config;
@@ -83,7 +79,6 @@ Session integration — all of them are built around one element
 1. Apple Developer Program membership ($99/year).
 2. A signing team and bundle id registered in Xcode.
 3. An App Store Connect record and the privacy form (no data collected).
-4. The terms-of-service note in `docs/STORE.md` §5 applies to iOS as well.
 
 ## 7) A warning about Android
 
