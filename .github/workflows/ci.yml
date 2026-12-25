@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
-# One run per branch at a time, so main is published in the order it was pushed.
-# Only a pull request's run is cut short by a newer push.
+# One run per branch at a time, so a slow run on main cannot publish over a newer
+# one. A newer push replaces a run still waiting; only a pull request's run is
+# cut short once it has started.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
