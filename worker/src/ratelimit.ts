@@ -101,6 +101,9 @@ export class RateLimiterDO extends DurableObject {
    * A fixed window: at the boundary a caller can spend this window's budget and
    * the next one's back to back. For a budget of a handful an hour that is the
    * accepted slack, in exchange for one small record rather than a log.
+   *
+   * The record is deleted when its window ends. Without that, every address
+   * that ever created a pairing left one behind for good.
    */
   async takeWindow(limit: number, windowMs: number): Promise<number> {
     const now = Date.now();
@@ -110,7 +113,12 @@ export class RateLimiterDO extends DurableObject {
     const n = fresh ? 0 : rec.n;
     if (n >= limit) return start + windowMs - now;
     await this.ctx.storage.put('w', { start, n: n + 1 });
+    if (fresh) await this.ctx.storage.setAlarm(start + windowMs);
     return 0;
+  }
+
+  override async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
   }
 }
 

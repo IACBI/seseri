@@ -1,4 +1,4 @@
-import { env, runInDurableObject } from 'cloudflare:test';
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RateLimiterDO } from '../src/ratelimit';
 
@@ -70,6 +70,25 @@ describe('take', () => {
       for (let i = 0; i < 60; i++) o.take(60);
       vi.setSystemTime(T0 + 15_000);
       expect(o.take(60)).toBe(45_000);
+    });
+  });
+});
+
+describe('takeWindow', () => {
+  it('deletes its record once the window is over', async () => {
+    // One record per address that ever created a pairing, kept for good,
+    // is storage nobody frees.
+    const stub = limiter('window');
+    await runInDurableObject(stub, async (o: RateLimiterDO, state) => {
+      expect(await o.takeWindow(5, 60 * MINUTE)).toBe(0);
+      expect(await o.takeWindow(5, 60 * MINUTE)).toBe(0);
+      expect(await state.storage.getAlarm()).toBe(T0 + 60 * MINUTE);
+      expect((await state.storage.list()).size).toBe(1);
+    });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (_o, state) => {
+      expect((await state.storage.list()).size).toBe(0);
     });
   });
 });
