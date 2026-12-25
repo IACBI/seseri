@@ -94,7 +94,13 @@ const LOOKUP = {
     //    nobody can see), so the dock's slider is what reports the time here.
     await page.click('.ep-item');
     await page.waitForFunction(() => document.body.classList.contains('is-playing'), { timeout: 15000 });
-    await new Promise((r) => setTimeout(r, 2500));
+    // However long a loaded machine takes to start the audio; the check below decides.
+    await page
+      .waitForFunction(
+        () => /^(?!0:00)\d+:\d\d \//.test(document.querySelector('#miniScrub')?.getAttribute('aria-valuetext') || ''),
+        { timeout: 20000, polling: 250 },
+      )
+      .catch(() => {});
     const t1 = await page.$eval('#miniScrub', (e) =>
       (e.getAttribute('aria-valuetext') || '').split(' / ')[0],
     );
@@ -114,6 +120,33 @@ const LOOKUP = {
     // 6) Duration comes from the decoded blob (the sheet's #tTot)
     const dur = await page.$eval('#tTot', (e) => e.textContent);
     ok('offline: duration from blob', dur === '2:00', dur);
+
+    // 7) A first visit alone has to be enough. Everything above reloads against
+    //    a server that is still running, so the worker's own requests reach it
+    //    and an empty shell cache goes unnoticed. Here the server is stopped.
+    const first = await browser.createBrowserContext();
+    const visit = await first.newPage();
+    await visit.goto(`${ORIGIN}/manifest.webmanifest`, { waitUntil: 'domcontentloaded' });
+    await visit.evaluate(() => caches.open('another-app-v1'));
+    await visit.goto(ORIGIN + '/', { waitUntil: 'load' });
+    await visit.waitForFunction(
+      async () =>
+        (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated',
+      { timeout: 20000, polling: 200 },
+    );
+    const shell = await visit.evaluate(async () => {
+      const names = await caches.keys();
+      const own = names.find((n) => n.startsWith('seseri-shell-'));
+      return { names, files: own ? (await (await caches.open(own)).keys()).length : 0 };
+    });
+    ok('first visit: the precached shell survives activation', shell.files > 1, `${shell.files} files`);
+    ok('first visit: another app’s cache is left alone', shell.names.includes('another-app-v1'));
+    await stopServer(server);
+    // Without this the browser's own HTTP cache can stand in for the worker.
+    await (await visit.createCDPSession()).send('Network.clearBrowserCache');
+    await visit.goto(ORIGIN + '/?view=settings', { waitUntil: 'domcontentloaded' });
+    await visit.waitForSelector('#btnClearAll', { timeout: 20000 });
+    ok('server gone: the app opens after one visit', true);
   } catch (e) {
     ok('smoke run', false, e.message);
     try {
