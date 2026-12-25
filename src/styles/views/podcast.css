@@ -360,6 +360,9 @@ body:not(.is-playing) .ep-eq i {
 .ep-info {
   min-inline-size: 0;
 }
+/* The placeholder row is a flex line, where the info box had no width of its
+   own: the grey bars are percentages, of nothing. */
+.skeleton-row .ep-info { flex: 1; }
 /* Two lines rather than one clipped one: on a phone every episode of a series
    shares the same long prefix, so a single ellipsised line reduced the list to
    142 rows of "Meksika Açmazı 1. Sezon 1. B…". The clamp is inert on a wide
@@ -577,6 +580,9 @@ body:not(.is-playing) .ep-eq i {
     background var(--d-fast) var(--ease-smooth),
     border-color var(--d-fast) var(--ease-smooth),
     color var(--d-fast) var(--ease-smooth);
+}
+@media (pointer: coarse) {
+  .p-mode { min-block-size: 44px; }
 }
 .p-mode:hover {
   color: var(--text2);

@@ -255,6 +255,11 @@ select.mini-wide2 { display: none; }
 @media (min-width: 1024px) {
   .mini-vol { display: flex; }
 }
+/* On the narrowest phones the title had 26px left, two letters of it. The
+   cover is the one thing here that is neither a control nor the name. */
+@media (max-width: 359px) {
+  .mini-player .mini-art { display: none; }
+}
 
 .mini-expand { color: var(--text3); }
 .mini-expand:hover { color: var(--accent-ink); }

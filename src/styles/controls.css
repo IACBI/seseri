@@ -485,7 +485,8 @@ h2.search-hint { font-family: inherit; }
   .seri-select,
   .s-select,
   .lang-menu-btn,
-  .lang-menu-opt { min-height: 44px; }
+  .lang-menu-opt,
+  .retry-btn { min-height: 44px; }
 }
 
 /* ─ Tabs (library) ─ */

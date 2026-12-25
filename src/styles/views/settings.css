@@ -58,7 +58,12 @@
   flex: 1;
 }
 .s-row .s-select {
-  flex-shrink: 0;
+  /* As wide as its text until that would leave the label nothing: at 320px a
+     long option pushed the row off the screen. */
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 60%;
+  text-overflow: ellipsis;
 }
 
 /* Accent swatches */

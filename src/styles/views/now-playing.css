@@ -146,7 +146,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--s-3);
+  gap: clamp(0px, 2vw, var(--s-3));
 }
 @media (min-width: 380px) {
   .np-transport { gap: var(--s-5); }
@@ -162,6 +162,8 @@ body.has-ambient .np-inner::before { opacity: 1; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* The gaps give way, not the circle: it was squeezed into an oval at 320px. */
+  flex-shrink: 0;
   inline-size: 68px;
   block-size: 68px;
   border: 0;
