@@ -192,8 +192,9 @@ On a new Cloudflare account, put your own D1 database id in
 `npx wrangler d1 migrations apply seseri-sync --remote`. The Worker answers only
 the origins listed in `ALLOWED_ORIGINS` in `worker/src/index.ts`, so add your
 own site there. `SYNC_MAX_ROWS` and `SYNC_MAX_BYTES` (Worker vars, default
-50,000 rows and 1 GiB) cap the sync table; past them, new pairings are refused
-until the sweep frees room.
+50,000 rows and 250 MiB, which leaves room on D1's free plan) cap the sync table; past
+them, new pairings are refused until the sweep frees room. On a paid plan you
+can raise them.
 
 Release tags also deploy the Worker through `.github/workflows/worker.yml`,
 once its `worker-production` environment has `CLOUDFLARE_API_TOKEN` and
@@ -212,7 +213,9 @@ this device has not opened before fails with a message that says why, or, if it
 came from Apple's catalogue, lists only the episodes Apple returns. A feed URL recognised as carrying a private
 subscriber token (Patreon, Memberful, Substack and the like) is never sent to
 them, whatever the setting — it goes through your own Worker or fails with a
-clear message.
+clear message. The app does not write it to the address bar or the browser's
+history either: a short key stands in for it there, which opens the show only in
+this browser.
 
 ### Contributing
 
@@ -438,8 +441,9 @@ veritabanı kimliğini kendininkiyle değiştir ve tabloyu
 `npx wrangler d1 migrations apply seseri-sync --remote` ile oluştur. Worker
 yalnızca `worker/src/index.ts`'deki `ALLOWED_ORIGINS` listesindeki adreslere
 yanıt verir; kendi siteni oraya ekle. `SYNC_MAX_ROWS` ve `SYNC_MAX_BYTES`
-(Worker değişkenleri, varsayılan 50.000 satır ve 1 GiB) eşitleme tablosunu
-sınırlar; aşılınca temizlik yer açana kadar yeni eşleştirme kabul edilmez.
+(Worker değişkenleri, varsayılan 50.000 satır ve 250 MiB; D1'in ücretsiz
+planında pay bırakır) eşitleme tablosunu sınırlar; aşılınca temizlik yer açana kadar
+yeni eşleştirme kabul edilmez. Ücretli planda yükseltebilirsin.
 
 `worker-production` ortamında `CLOUDFLARE_API_TOKEN` ve
 `CLOUDFLARE_ACCOUNT_ID` secret'ları tanımlıysa her sürüm tag'i Worker'ı `.github/workflows/worker.yml` ile de
@@ -458,7 +462,8 @@ cihazda daha önce açılmamış bir yayın, nedenini söyleyen bir mesajla aç�
 Apple kataloğundan geldiyse yalnızca Apple'ın verdiği bölümleri gösterir. Özel abone anahtarı taşıdığı anlaşılan bir
 feed adresi (Patreon, Memberful, Substack ve benzerleri) ayar ne olursa olsun
 onlara gönderilmez — kendi Worker'ından geçer ya da açık bir hata mesajıyla
-başarısız olur.
+başarısız olur. Uygulama bu adresi adres çubuğuna ve tarayıcı geçmişine de
+yazmaz; yerine, yayını yalnızca bu tarayıcıda açan kısa bir anahtar koyar.
 
 ### Katkı
 

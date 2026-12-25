@@ -65,12 +65,13 @@ const CREATE_PER_NETWORK_WINDOW = 20;
 
 /**
  * Ceiling on the whole table, a backstop for what the per-address budget cannot
- * see (many addresses). Well under D1's per-database size limit, so a flood
- * meets this refusal long before the database does. Overridable per deployment
- * with `SYNC_MAX_ROWS` / `SYNC_MAX_BYTES`.
+ * see (many addresses). Sized for D1's free plan, where a database holds 500 MB:
+ * indexes and half-empty pages add up to about 2 KB a row on top of the blobs,
+ * and existing rows go on growing after creations stop. Overridable per
+ * deployment with `SYNC_MAX_ROWS` / `SYNC_MAX_BYTES`.
  */
-const MAX_ROWS = 50_000;
-const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+export const MAX_ROWS = 50_000;
+export const MAX_TOTAL_BYTES = 250 * 1024 * 1024;
 
 /**
  * The answer to "is the table full" is cached per isolate. Counting means
