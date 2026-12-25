@@ -29,11 +29,13 @@ import { createPlaybackController } from './playback-controller';
 import { toast } from './toast';
 import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
+import { playing } from '../player/session';
 import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { clearPlayed } from '../storage/played';
 
 const FEED = 'https://feeds.example.com/races';
+const ITUNES = 'itunes.apple.com';
 
 function feedXml(ids: string[]): string {
   const items = ids
@@ -134,7 +136,8 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (url: RequestInfo | URL) => {
       for (const [feed, answer] of feeds) {
-        if (String(url).includes(encodeURIComponent(feed))) return answer();
+        const seen = String(url);
+        if (seen.includes(feed) || seen.includes(encodeURIComponent(feed))) return answer();
       }
       return new Response('', { status: 404 });
     }),
@@ -272,5 +275,51 @@ describe('when the episode could not be loaded', () => {
     setError(3);
     audio.dispatchEvent(new Event('error'));
     expect(toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('with nothing loaded', () => {
+  it('does not leave the previous episode sounding under one that has no playable address', async () => {
+    const row = (trackId: number, episodeUrl: string): object => ({
+      wrapperType: 'podcastEpisode',
+      trackId,
+      trackName: `ep ${trackId}`,
+      releaseDate: `2024-01-0${trackId}T00:00:00Z`,
+      episodeUrl,
+      trackTimeMillis: 600_000,
+    });
+    const show = { wrapperType: 'track', kind: 'podcast', collectionId: 12345, trackCount: 2 };
+    const results = [
+      { ...show, collectionName: 'Apple' },
+      row(1, 'https://cdn.example.com/a1.mp3'),
+      row(2, 'http://cdn.example.com/a2.mp3'),
+    ];
+    feeds.set(ITUNES, () => new Response(JSON.stringify({ resultCount: 3, results })));
+    ctl.openFeed({ kind: 'itunes', id: '12345' });
+    await waitFor(() => ctl.session().filtered.length === 2, 'the Apple list');
+    ctl.playEpisode(0, true);
+    await waitFor(() => audio.src.includes('a1.mp3'), 'the first episode to load');
+    vi.mocked(toast).mockClear();
+
+    ctl.playEpisode(1, true);
+    await settle();
+
+    expect(playing()?.trackId).toBe('2');
+    expect(audio.hasAttribute('src')).toBe(false);
+    expect(document.body.classList.contains('is-playing')).toBe(false);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a headset nothing to restart after a stop', async () => {
+    await listenTo(0);
+    ctl.reset();
+    expect(audio.hasAttribute('src')).toBe(false);
+    expect(mediaSession.playbackState).toBe('none');
+    expect(mediaSession.metadata).toBeNull();
+
+    play.mockClear();
+    lockScreen.play?.();
+    await settle();
+    expect(play).not.toHaveBeenCalled();
   });
 });

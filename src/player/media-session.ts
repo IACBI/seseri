@@ -88,6 +88,11 @@ export function setMediaMetadata(meta: {
   }
 }
 
+/** After a stop there is nothing for the lock screen to offer. */
+export function clearMediaMetadata(): void {
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+}
+
 function artworkSet(url: string): MediaImage[] {
   if (!url) return [];
   const out: MediaImage[] = [];

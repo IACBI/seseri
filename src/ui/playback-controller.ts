@@ -57,7 +57,12 @@ import {
   playedRevision,
   togglePlayed as togglePlayedMark,
 } from '../storage/played';
-import { setMediaMetadata, setMediaPosition, setPlaybackState } from '../player/media-session';
+import {
+  clearMediaMetadata,
+  setMediaMetadata,
+  setMediaPosition,
+  setPlaybackState,
+} from '../player/media-session';
 import { getLastPlayed, getProgress, setLastPlayed, setProgress } from '../storage/progress';
 import { playing, nowPlayingLabel, type PlayingSession } from '../player/session';
 import {
@@ -581,10 +586,25 @@ export function createPlaybackController(): PlaybackController {
     toast(t('audio_err'), 'error');
   }
 
+  /** Leave the element with nothing to play, and every surface showing that. */
+  function unload(): void {
+    resetRecovery();
+    reload = null;
+    loadedTrackId = null;
+    audio.removeAttribute('src');
+    audio.load();
+    if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+    pbPause();
+  }
+
   function startAudio(src: string, id: string, autoplay: boolean): void {
     const isBlob = src.startsWith('blob:');
     const safe = safeMediaSrc(src);
     if (!safe) {
+      // The previous episode would otherwise play on under this one's name.
+      noteUserIntent(false);
+      unload();
       audioFailed();
       return;
     }
@@ -742,7 +762,12 @@ export function createPlaybackController(): PlaybackController {
   }
 
   function togglePlay(): void {
-    if (!playing() || !audio.src) return;
+    const p = playing();
+    if (!p) return;
+    if (!audio.src) {
+      start(p, true); // nothing loaded yet, or it could not be: try from the top
+      return;
+    }
     if (reload || audio.error ? showsPlaying : !pbPaused()) {
       noteUserIntent(false);
       pbPause();
@@ -1007,15 +1032,12 @@ export function createPlaybackController(): PlaybackController {
 
   function reset(): void {
     noteUserIntent(false);
-    audio.pause();
-    if (currentBlobUrl) {
-      audio.removeAttribute('src');
-      URL.revokeObjectURL(currentBlobUrl);
-      currentBlobUrl = null;
-    }
+    // Unloaded, not just paused: a headset's play button would otherwise start
+    // audio that no surface in the app shows any more.
+    unload();
     playing.set(null);
+    clearMediaMetadata();
     setPlaybackState('none');
-    document.body.classList.remove('is-playing');
     markPlayingRow();
   }
 
