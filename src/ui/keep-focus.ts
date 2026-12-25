@@ -5,7 +5,14 @@
  * <body>: the next Tab starts the page over. A container that marks its rows
  * with `data-key` and its controls with `data-act` gets the same control of
  * the same row back, else that control in the row that took its place.
+ *
+ * Not after a mouse or touch press: that shows no focus ring, and Space and
+ * the arrows are expected to drive playback again, not the button just hit.
  */
+
+let pressed = false;
+document.addEventListener('pointerdown', () => (pressed = true), true);
+document.addEventListener('keydown', () => (pressed = false), true);
 
 interface Spot {
   key: string | undefined;
@@ -18,6 +25,7 @@ const rowsOf = (box: HTMLElement): HTMLElement[] => [
 ];
 
 function spotIn(box: HTMLElement): Spot | null {
+  if (pressed) return null;
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active === box || !box.contains(active)) return null;
   const row = active.closest<HTMLElement>('[data-key]');

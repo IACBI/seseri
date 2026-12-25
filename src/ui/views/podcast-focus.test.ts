@@ -67,6 +67,18 @@ describe('keyboard focus in the episode list', () => {
     expect(document.activeElement).toBe(at(1, sel));
   });
 
+  it('is let go after a mouse press, so the arrow keys go back to seeking', () => {
+    at(1, '.ep-open').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    at(1, '.ep-open').focus();
+    playback.toggleQueued(1); // redraws the row, as starting to play does
+    expect(document.activeElement).toBe(document.body);
+
+    at(1, '.ep-open').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    at(1, '.ep-open').focus();
+    playback.toggleQueued(1);
+    expect(document.activeElement).toBe(at(1, '.ep-open'));
+  });
+
   it('moves to the row that took the place of a filtered-out one', () => {
     playback.setFilterMode('unplayed');
     press(0, '.ep-played-btn');
