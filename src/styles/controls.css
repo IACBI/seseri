@@ -255,6 +255,8 @@
   font-size: var(--fs-md);
   transition: border-color var(--d-fast) var(--ease-smooth), box-shadow var(--d-fast) var(--ease-smooth);
 }
+.text-input[aria-invalid="true"],
+.text-input[aria-invalid="true"]:focus { border-color: var(--red); }
 .text-input::placeholder { color: var(--text3); }
 .text-input:focus {
   border-color: var(--accent-ink);
