@@ -8,7 +8,7 @@ import { readCapped } from './safe-fetch';
  *
  *   GET    /v1/sync   → the stored ciphertext, ETag: "<rev>"
  *   PUT    /v1/sync   → replace it, guarded by If-Match: "<rev>"
- *   DELETE /v1/sync   → forget it
+ *   DELETE /v1/sync   → erase it; from then on the id answers 410
  *
  * The worker is a dumb, authenticated-by-possession blob store: it never sees
  * the pairing code, never sees plaintext, and cannot enumerate anything. There
@@ -18,6 +18,10 @@ import { readCapped } from './safe-fetch';
  * `If-Match` is not decoration. Without compare-and-set, two devices that both
  * pull rev 5 and both push would have the second write silently discard the
  * first one's entries: no error, no conflict, just lost listening history.
+ *
+ * A deleted row stays as a marker, `size` 0 and an empty blob, which no upload
+ * can produce. With the row simply gone, the next device still paired would
+ * find nothing stored and upload everything again.
  */
 
 const MAX_BLOB_BYTES = 128 * 1024;
@@ -38,6 +42,7 @@ export const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 export const UNTOUCHED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const RATE_LIMITED = { error: 'rate limited' } as const;
+const DELETED = { error: 'sync data deleted' } as const;
 
 /** Per client prefix, and per code so one leaked code cannot be hammered. */
 const SYNC_IP_PER_MIN = 60;
@@ -150,11 +155,11 @@ syncRoutes.use('*', async (c, next) => {
 async function currentRow(
   env: Env,
   id: string,
-): Promise<{ rev: number; blob: Uint8Array } | null> {
-  const row = await env.DB.prepare('SELECT rev, blob FROM sync WHERE id = ?')
+): Promise<{ rev: number; blob: Uint8Array; deleted: boolean } | null> {
+  const row = await env.DB.prepare('SELECT rev, blob, size FROM sync WHERE id = ?')
     .bind(id)
-    .first<{ rev: number; blob: unknown }>();
-  return row ? { rev: row.rev, blob: toBytes(row.blob) } : null;
+    .first<{ rev: number; blob: unknown; size: number }>();
+  return row ? { rev: row.rev, blob: toBytes(row.blob), deleted: row.size === 0 } : null;
 }
 
 function blobResponse(bytes: Uint8Array, rev: number, status: 200 | 409): Response {
@@ -172,6 +177,7 @@ syncRoutes.get('/', async (c) => {
   const row = await currentRow(c.env, c.get('syncId'));
   // Not an error: a freshly paired device asks before anything has been pushed.
   if (!row) return c.json({ error: 'no sync data' }, 404, headers());
+  if (row.deleted) return c.json(DELETED, 410, headers());
   return blobResponse(row.blob, row.rev, 200);
 });
 
@@ -254,7 +260,8 @@ syncRoutes.put('/', async (c) => {
             'ON CONFLICT(id) DO NOTHING',
         ).bind(id, body, body.byteLength, now)
       : c.env.DB.prepare(
-          'UPDATE sync SET blob = ?, size = ?, rev = rev + 1, updated_at = ? WHERE id = ? AND rev = ?',
+          'UPDATE sync SET blob = ?, size = ?, rev = rev + 1, updated_at = ? ' +
+            'WHERE id = ? AND rev = ? AND size > 0',
         ).bind(body, body.byteLength, now, id, rev);
 
   const res = await write.run();
@@ -263,6 +270,7 @@ syncRoutes.put('/', async (c) => {
     // merge and retry in one more round trip instead of two.
     const row = await currentRow(c.env, id);
     if (!row) return c.json({ error: 'bad if-match' }, 400, headers());
+    if (row.deleted) return c.json(DELETED, 410, headers());
     return blobResponse(row.blob, row.rev, 409);
   }
 
@@ -270,7 +278,14 @@ syncRoutes.put('/', async (c) => {
 });
 
 syncRoutes.delete('/', async (c) => {
-  await c.env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(c.get('syncId')).run();
+  // Only a row that exists leaves a marker, or anyone could fill the table with
+  // made-up ids.
+  await c.env.DB.prepare(
+    "UPDATE sync SET blob = x'', size = 0, rev = rev + 1, updated_at = ? " +
+      'WHERE id = ? AND size > 0',
+  )
+    .bind(Date.now(), c.get('syncId'))
+    .run();
   // Always 204, row or no row: a 404 here would tell a prober which ids exist.
   return c.body(null, 204, headers());
 });
@@ -278,11 +293,12 @@ syncRoutes.delete('/', async (c) => {
 /**
  * Daily cron. D1 has no TTL, and an abandoned pairing would sit there forever.
  * Rows never written after creation go on the short clock; both predicates ride
- * the `updated_at` index.
+ * the `updated_at` index. A deletion marker always gets the long one, since a
+ * device that has been away has to find it.
  */
 export async function sweepSync(db: D1Database, now: number = Date.now()): Promise<number> {
   const res = await db
-    .prepare('DELETE FROM sync WHERE updated_at < ? OR (rev <= 1 AND updated_at < ?)')
+    .prepare('DELETE FROM sync WHERE updated_at < ? OR (rev <= 1 AND size > 0 AND updated_at < ?)')
     .bind(now - RETENTION_MS, now - UNTOUCHED_RETENTION_MS)
     .run();
   return res.meta.changes ?? 0;

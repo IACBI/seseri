@@ -7,7 +7,7 @@ import {
 import { fetchMock } from './upstream';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import worker from '../src/index';
-import { resetCapacityCache } from '../src/sync';
+import { resetCapacityCache, sweepSync } from '../src/sync';
 import type { Env, RateLimiter } from '../src/env';
 
 /**
@@ -243,21 +243,52 @@ describe('PUT /v1/sync', () => {
 });
 
 describe('DELETE /v1/sync', () => {
-  it('removes the row, and a later pull reports no data', async () => {
+  it('erases what was stored, and a later pull learns that it was deleted', async () => {
     const id = freshId();
     await syncCall('PUT', { id, ifMatch: '"0"', body: blob(1, 2, 3) });
 
     const res = await syncCall('DELETE', { id });
 
     expect(res.status).toBe(204);
-    expect((await syncCall('GET', { id })).status).toBe(404);
-    expect(await rowCount()).toBe(0);
+    const pull = await syncCall('GET', { id });
+    expect(pull.status).toBe(410);
+    expect(pull.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN);
+    // The rev moves on too: a Worker from before the marker, should one be rolled
+    // back to, must not take a push built on the last rev a device saw.
+    const row = await env.DB.prepare('SELECT length(blob) AS n, size, rev FROM sync WHERE id = ?')
+      .bind(id)
+      .first();
+    expect(row).toEqual({ n: 0, size: 0, rev: 2 });
+  });
+
+  it.each([
+    ['a create', '"0"'],
+    ['an update on the last rev it saw', '"1"'],
+    ['an update on another rev', '"7"'],
+  ])('refuses %s from a device still paired with the code', async (_label, ifMatch) => {
+    const id = freshId();
+    await syncCall('PUT', { id, ifMatch: '"0"', body: blob(1, 2, 3) });
+    await syncCall('DELETE', { id });
+
+    expect((await syncCall('PUT', { id, ifMatch, body: blob(9) })).status).toBe(410);
+    expect((await syncCall('GET', { id })).status).toBe(410);
+  });
+
+  it('can be asked twice', async () => {
+    const id = freshId();
+    await syncCall('PUT', { id, ifMatch: '"0"', body: blob(1) });
+    await syncCall('DELETE', { id });
+
+    expect((await syncCall('DELETE', { id })).status).toBe(204);
+    expect((await syncCall('GET', { id })).status).toBe(410);
   });
 
   it('answers the same for an id that never existed, so nothing can be probed', async () => {
     const res = await syncCall('DELETE');
 
     expect(res.status).toBe(204);
+    // Nor may it leave a row behind: anyone could fill the table that way.
+    expect(await rowCount()).toBe(0);
   });
 });
 
@@ -523,6 +554,30 @@ describe('retention sweep', () => {
 
     const left = await env.DB.prepare('SELECT id FROM sync').all<{ id: string }>();
     expect(left.results.map((r) => r.id).sort()).toEqual([active, fresh].sort());
+  });
+
+  it('remembers a deletion for the whole window, even of a row written only once', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const id = freshId();
+    await syncCall('PUT', { id, ifMatch: '"0"', body: blob(1) });
+    await syncCall('DELETE', { id });
+
+    await sweepSync(env.DB, Date.now() + 179 * day);
+    expect((await syncCall('GET', { id })).status).toBe(410);
+    await sweepSync(env.DB, Date.now() + 181 * day);
+    expect((await syncCall('GET', { id })).status).toBe(404);
+  });
+
+  it('counts the window from the deletion, not from the last sync', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const id = freshId();
+    await env.DB.prepare('INSERT INTO sync (id, rev, blob, size, updated_at) VALUES (?, 5, ?, 1, ?)')
+      .bind(id, blob(1), Date.now() - 170 * day)
+      .run();
+    await syncCall('DELETE', { id });
+
+    await sweepSync(env.DB, Date.now() + 100 * day);
+    expect((await syncCall('GET', { id })).status).toBe(410);
   });
 });
 

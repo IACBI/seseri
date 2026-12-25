@@ -63,6 +63,13 @@ describe('pullBlob', () => {
     expect(await pullBlob(SYNC_ID)).toEqual({ kind: 'empty' });
   });
 
+  it('tells a deleted row from one that was never there', async () => {
+    const { pullBlob } = await loadTransport();
+    stubFetch(res(410));
+
+    expect(await pullBlob(SYNC_ID)).toEqual({ kind: 'deleted' });
+  });
+
   it('returns the stored blob and its rev', async () => {
     const { pullBlob } = await loadTransport();
     const blob = Uint8Array.from([1, 2, 3, 4]);
@@ -176,6 +183,13 @@ describe('pushBlob', () => {
     stubFetch(res(204, { headers: { etag: '"4"' } }));
 
     expect(await pushBlob(SYNC_ID, Uint8Array.from([1]), 3)).toEqual({ kind: 'ok', rev: 4 });
+  });
+
+  it('reports a row deleted meanwhile', async () => {
+    const { pushBlob } = await loadTransport();
+    stubFetch(res(410));
+
+    expect(await pushBlob(SYNC_ID, Uint8Array.from([1]), 4)).toEqual({ kind: 'deleted' });
   });
 
   it('hands back the winning blob on a conflict, without a second request', async () => {

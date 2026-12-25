@@ -68,6 +68,7 @@ function syncApi(req, res, body) {
     wire.gets++;
     const row = rows.get(id);
     if (!row) return send(404, { 'content-type': 'application/json' }, '{"error":"no sync data"}');
+    if (!row.blob.length) return send(410, { 'content-type': 'application/json' }, '{"error":"sync data deleted"}');
     return send(200, { 'content-type': 'application/octet-stream', etag: `"${row.rev}"` }, row.blob);
   }
 
@@ -76,6 +77,7 @@ function syncApi(req, res, body) {
     wire.bodies.push(body);
     const want = Number(String(req.headers['if-match'] || '').replace(/"/g, ''));
     const row = rows.get(id);
+    if (row && !row.blob.length) return send(410, { 'content-type': 'application/json' }, '{"error":"sync data deleted"}');
     const current = row ? row.rev : 0;
     // Real compare-and-set, plus a one-shot forced conflict so the client's 409
     // recovery path is actually exercised.
@@ -91,7 +93,8 @@ function syncApi(req, res, body) {
   }
 
   if (req.method === 'DELETE') {
-    rows.delete(id);
+    const row = rows.get(id);
+    if (row) row.blob = Buffer.alloc(0);
     return send(204, {}, '');
   }
   return send(405, {}, '');
@@ -400,6 +403,33 @@ async function scrubSeconds(page, minSeconds = 0) {
     await syncNow(a);
     const afterClear = await progOf(a, '111');
     ok('"Clear all progress" survives the next sync', beforeClear > 0 && afterClear === null, `${beforeClear}→${afterClear}`);
+
+    // ── deleted server data stays deleted ────────────────────────────
+    // A device still paired used to upload its own copy again.
+    await b.bringToFront();
+    await openSettings(b);
+    await b.click('#btnSyncLink');
+    await b.type('#syncCodeInput', code);
+    await b.click('#btnSyncLinkGo');
+    await b.waitForFunction(() => !!localStorage.getItem('pp_sync'), { timeout: 15000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const favsBefore = await store(b, 'pp_favs');
+    await a.bringToFront();
+    await openSettings(a);
+    await a.evaluate(() => document.getElementById('btnSyncForget').click());
+    await a.waitForSelector('.confirm-ok', { timeout: 8000 });
+    await a.click('.confirm-ok');
+    await a.waitForFunction(() => !localStorage.getItem('pp_sync'), { timeout: 8000 });
+    await b.bringToFront();
+    await openSettings(b);
+    // Coming to the front syncs by itself, and may have ended the pairing.
+    await b.evaluate(() => document.getElementById('btnSyncNow').click());
+    await new Promise((r) => setTimeout(r, 1500));
+    const why = await b.$eval('#syncStatus', (el) => el.textContent.trim());
+    const kept = [...rows.values()].filter((r) => r.blob.length).length;
+    ok('deleted server data is not uploaded again', rows.size === 1 && kept === 0, `rows with data=${kept}`);
+    ok('the other device stops syncing and keeps its own data',
+      (await store(b, 'pp_sync')) === null && (await store(b, 'pp_favs')) === favsBefore, why);
   } catch (e) {
     ok('smoke run', false, e.message);
     try {

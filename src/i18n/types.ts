@@ -197,6 +197,7 @@ export interface Lang {
   sync_error: string;
   sync_unavailable: string;
   sync_unreadable: string;
+  sync_deleted: string;
   toast_sync_linked: string;
   toast_sync_bad_code: string;
   toast_sync_copied: string;

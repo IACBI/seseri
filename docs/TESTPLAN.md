@@ -343,8 +343,9 @@ backend. What follows can only be checked by hand.
       the sidecar write fails on quota (a stale stamp loses the conflict, which
       is the safe direction).
 - [ ] Battery and mobile-data cost over a 2-hour listen is acceptable.
-- [ ] "Delete server data" on one device: the other **does not delete its local
-      data**, and uploads its copy again if it is still syncing.
+- [ ] "Delete server data" on one device: the other says so and stops syncing on
+      its next try, **does not delete its local data**, and the old code pairs
+      with nothing when typed in again.
 - [ ] "Delete server data" in airplane mode → it says it failed, and the pairing
       code is still there to try again with.
 - [ ] Restore **a JSON backup from before sync existed**, then sync: the old

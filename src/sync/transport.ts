@@ -43,12 +43,15 @@ export const MAX_SKEW_MS = 24 * 60 * 60 * 1000;
 export type PullResult =
   | { kind: 'ok'; blob: Uint8Array<ArrayBuffer>; rev: number }
   | { kind: 'empty' }
+  /** A device deleted the server data: this code is finished. */
+  | { kind: 'deleted' }
   | { kind: 'unavailable' }
   | { kind: 'error'; retryAfterMs: number };
 
 export type PushResult =
   | { kind: 'ok'; rev: number }
   | { kind: 'conflict'; blob: Uint8Array<ArrayBuffer>; rev: number }
+  | { kind: 'deleted' }
   | { kind: 'skipped' }
   | { kind: 'unavailable' }
   | { kind: 'error'; retryAfterMs: number };
@@ -128,6 +131,7 @@ export async function pullBlob(syncId: string): Promise<PullResult> {
     return await call(syncId, { method: 'GET' }, async (res, t1): Promise<PullResult> => {
       noteServerTime(res, t0, t1);
       if (res.status === 404) return { kind: 'empty' };
+      if (res.status === 410) return { kind: 'deleted' };
       if (res.status === 503) return { kind: 'unavailable' };
       if (!res.ok) return { kind: 'error', retryAfterMs: retryAfterMs(res) };
       return { kind: 'ok', blob: await bytes(res), rev: revOf(res) };
@@ -161,6 +165,7 @@ export async function pushBlob(
       // The winning blob comes back with the 409, so one retry converges
       // instead of needing a separate pull first.
       if (res.status === 409) return { kind: 'conflict', blob: await bytes(res), rev: revOf(res) };
+      if (res.status === 410) return { kind: 'deleted' };
       if (res.status === 503) return { kind: 'unavailable' };
       return { kind: 'error', retryAfterMs: retryAfterMs(res) };
     });

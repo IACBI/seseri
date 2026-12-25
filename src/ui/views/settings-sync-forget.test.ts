@@ -3,12 +3,13 @@
  * "Delete server data" said it had deleted the data whether or not the server
  * had answered.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../confirm', () => ({ confirmDialog: async () => true }));
 const said = vi.hoisted(() => vi.fn());
 vi.mock('../toast', () => ({ toast: said }));
 const forget = vi.hoisted(() => vi.fn(async () => true));
+const link = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../../sync/transport', async (original) => ({
   ...(await original<typeof import('../../sync/transport')>()),
   SYNC_AVAILABLE: true,
@@ -16,17 +17,21 @@ vi.mock('../../sync/transport', async (original) => ({
 vi.mock('../../sync', async (original) => ({
   ...(await original<typeof import('../../sync')>()),
   forgetRemote: forget,
+  linkSync: link,
 }));
 
 import { applyLang, t } from '../../i18n';
 import { DEFAULT_SETTINGS, settings } from '../../state/settings';
+import { syncState } from '../../sync';
 import { renderShell } from '../shell';
 import { initSettingsView } from './settings';
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(async () => {
-  said.mockClear();
+beforeEach(() => said.mockClear());
+
+// Once, as in the app: every further view would announce the same thing again.
+beforeAll(async () => {
   settings.set({ ...DEFAULT_SETTINGS, lang: 'en' });
   await applyLang('en');
   document.body.innerHTML = '<div id="app"></div>';
@@ -47,5 +52,29 @@ describe('deleting the server data', () => {
     await settle();
     expect(said).toHaveBeenCalledTimes(1);
     expect(said).toHaveBeenCalledWith(t('toast_sync_forget_failed'), 'error');
+  });
+});
+
+describe('server data deleted from another device', () => {
+  const off = { linked: false, code: null, lastSyncAt: 0 };
+
+  it('is announced once, and the status keeps saying why sync is off', () => {
+    syncState.set({ ...off, status: 'deleted' });
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(said).toHaveBeenCalledWith(t('sync_deleted'), 'error');
+    expect(document.getElementById('syncStatus')?.textContent).toBe(t('sync_deleted'));
+
+    syncState.set({ ...off, status: 'idle' });
+    expect(said).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call a code whose data was deleted paired', async () => {
+    link.mockImplementationOnce(async () => {
+      syncState.set({ ...off, status: 'deleted' });
+      return true;
+    });
+    document.getElementById('btnSyncLinkGo')?.click();
+    await settle();
+    expect(said).not.toHaveBeenCalledWith(t('toast_sync_linked'));
   });
 });
