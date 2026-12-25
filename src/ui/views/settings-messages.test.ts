@@ -5,12 +5,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../confirm', () => ({ confirmDialog: vi.fn(async () => true) }));
+const asked = vi.hoisted(() => vi.fn(async (_key: string) => true));
+vi.mock('../confirm', () => ({ confirmDialog: asked }));
 const said = vi.hoisted(() => vi.fn());
 vi.mock('../toast', () => ({ toast: said }));
 
 import { applyLang, t } from '../../i18n';
 import { DEFAULT_SETTINGS, settings } from '../../state/settings';
+import { syncState } from '../../sync';
 import { renderShell } from '../shell';
 import { initSettingsView } from './settings';
 
@@ -35,6 +37,19 @@ describe('settings', () => {
     document.getElementById('btnClearProgress')?.click();
     await settle();
     expect(said).toHaveBeenCalledWith(t('toast_progress_cleared'));
+  });
+
+  it('says beforehand that clearing progress reaches the paired devices', async () => {
+    open();
+    document.getElementById('btnClearProgress')?.click();
+    expect(asked).toHaveBeenLastCalledWith('confirm_clear_progress');
+
+    const unpaired = syncState();
+    syncState.set({ ...unpaired, linked: true });
+    document.getElementById('btnClearProgress')?.click();
+    expect(asked).toHaveBeenLastCalledWith('confirm_clear_progress_synced');
+    await settle();
+    syncState.set(unpaired);
   });
 
   it('says that a backup was restored on the page that comes up after it, once', async () => {

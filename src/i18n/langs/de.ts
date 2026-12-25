@@ -28,6 +28,7 @@ const de: Lang = {
   sec_podcasts: "Podcasts",
   queued: "Zur Warteschlange hinzugefügt",
   confirm_clear_progress: "Gespeicherte Positionen und die Gehört-Markierungen aller Folgen werden gelöscht.",
+  confirm_clear_progress_synced: "Gespeicherte Positionen und die Gehört-Markierungen aller Folgen werden auf diesem und auf deinen anderen gekoppelten Geräten gelöscht.",
   confirm_clear_all: "Deine Abos, die Warteschlange, Downloads, Hörfortschritte und Einstellungen werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.",
   dl_not_found: "Download-Link nicht gefunden.",
   dl_no_space: "Nicht genügend Speicherplatz für diese Folge.",

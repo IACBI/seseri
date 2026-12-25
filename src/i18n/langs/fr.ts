@@ -28,6 +28,7 @@ const fr: Lang = {
   sec_podcasts: "Podcasts",
   queued: "Ajouté à la file",
   confirm_clear_progress: "Les positions enregistrées et les marques d’écoute de tous les épisodes seront supprimées.",
+  confirm_clear_progress_synced: "Les positions enregistrées et les marques d’écoute de tous les épisodes seront supprimées de cet appareil et de vos autres appareils associés.",
   confirm_clear_all: "Vos abonnements, la file d’attente, les téléchargements, la progression d’écoute et les paramètres seront supprimés de cet appareil. Cette action est irréversible.",
   dl_not_found: "Lien de téléchargement introuvable.",
   dl_no_space: "Espace de stockage insuffisant pour cet épisode.",

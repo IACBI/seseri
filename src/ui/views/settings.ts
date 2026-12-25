@@ -726,7 +726,8 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   });
 
   pick('btnClearProgress').addEventListener('click', () => {
-    void confirmDialog('confirm_clear_progress').then((ok) => {
+    const question = syncState().linked ? 'confirm_clear_progress_synced' : 'confirm_clear_progress';
+    void confirmDialog(question).then((ok) => {
       if (!ok) return;
       // The marks are part of "how far have I got"; leaving them would report
       // a cleared archive as fully heard.

@@ -32,7 +32,12 @@ describe.each(LANG_CODES)('%s', (code) => {
   });
 
   it('does not ask "are you sure?" twice', () => {
-    for (const key of ['confirm_clear_all', 'confirm_clear_progress', 'confirm_clear_downloads'] as const) {
+    for (const key of [
+      'confirm_clear_all',
+      'confirm_clear_progress',
+      'confirm_clear_progress_synced',
+      'confirm_clear_downloads',
+    ] as const) {
       expect(d[key]).not.toContain(d.confirm_title);
       expect(d[key]).not.toMatch(/[?？؟]/);
     }

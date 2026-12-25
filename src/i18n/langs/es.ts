@@ -28,6 +28,7 @@ const es: Lang = {
   sec_podcasts: "Pódcasts",
   queued: "Añadido a la cola",
   confirm_clear_progress: "Se eliminarán la posición guardada y la marca de escuchado de todos los episodios.",
+  confirm_clear_progress_synced: "Se eliminarán la posición guardada y la marca de escuchado de todos los episodios, en este dispositivo y en los demás dispositivos vinculados.",
   confirm_clear_all: "Se eliminarán de este dispositivo tus suscripciones, la cola, las descargas, el progreso de escucha y los ajustes. Esta acción no se puede deshacer.",
   dl_not_found: "No se ha encontrado el enlace de descarga.",
   dl_no_space: "No hay espacio de almacenamiento suficiente para este episodio.",

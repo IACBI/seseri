@@ -28,6 +28,7 @@ const tr: Lang = {
   sec_podcasts: "Podcastler",
   queued: "Kuyruğa eklendi",
   confirm_clear_progress: "Tüm bölümlerde kaldığın yerler ve dinlendi işaretleri silinecek.",
+  confirm_clear_progress_synced: "Tüm bölümlerde kaldığın yerler ve dinlendi işaretleri bu cihazdan ve eşleştirdiğin diğer cihazlardan silinecek.",
   confirm_clear_all: "Aboneliklerin, çalma kuyruğun, indirdiklerin, dinleme ilerlemen ve ayarların bu cihazdan silinecek. Bu işlem geri alınamaz.",
   dl_not_found: "İndirme linki bulunamadı.",
   dl_no_space: "Bu bölüm için yeterli depolama alanı yok. Yer açmak için dinlediğin indirmeleri sil.",

@@ -28,6 +28,7 @@ const en: Lang = {
   sec_podcasts: "Podcasts",
   queued: "Added to queue",
   confirm_clear_progress: "Saved positions and played marks will be deleted for every episode.",
+  confirm_clear_progress_synced: "Saved positions and played marks will be deleted for every episode, on this device and on your other paired devices.",
   confirm_clear_all: "Your subscriptions, play queue, downloads, listening progress and settings will all be deleted from this device. This cannot be undone.",
   dl_not_found: "Download link not found.",
   dl_no_space: "Not enough storage space for this episode. Delete downloads you've finished listening to in order to free up space.",

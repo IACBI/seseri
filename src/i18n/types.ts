@@ -30,6 +30,7 @@ export interface Lang {
   sec_podcasts: string;
   queued: string;
   confirm_clear_progress: string;
+  confirm_clear_progress_synced: string;
   confirm_clear_all: string;
   dl_not_found: string;
   dl_no_space: string;
