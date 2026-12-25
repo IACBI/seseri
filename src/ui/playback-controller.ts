@@ -22,6 +22,7 @@ import type { Episode, FeedMeta, FeedRequest, ResolvedFeed } from '../feeds/type
 import { signal, type Signal } from '../state/signals';
 import { resolveFeed } from '../feeds/resolve';
 import { feedIdOf, requestFromFeedId } from '../feeds/feed-id';
+import { buildEpisodeRemap } from '../feeds/archive';
 import { chronological } from '../feeds/order';
 import { t, currentLang } from '../i18n';
 import { httpsOnly } from '../lib/safe';
@@ -32,10 +33,15 @@ import {
   pbDuration,
   pbPause,
   pbPaused,
-  pbPlay,
   pbSeekTo,
 } from '../player/engine';
-import { initRecovery, noteUserIntent, resetRecovery, userWantsPlayback } from '../player/recovery';
+import {
+  initRecovery,
+  noteUserIntent,
+  requestPlay,
+  resetRecovery,
+  userWantsPlayback,
+} from '../player/recovery';
 import { initPrefetch, prefetchEpisode } from '../player/prefetch';
 import { downloadEpisode } from '../player/downloads';
 import { isDownloaded, offlineAudioUrl, ownedBy, removeDownload } from '../player/offline';
@@ -52,19 +58,30 @@ import {
   playedRevision,
   togglePlayed as togglePlayedMark,
 } from '../storage/played';
-import { setMediaMetadata, setMediaPosition, setPlaybackState } from '../player/media-session';
+import {
+  clearMediaMetadata,
+  setMediaMetadata,
+  setMediaPosition,
+  setPlaybackState,
+} from '../player/media-session';
 import { getLastPlayed, getProgress, setLastPlayed, setProgress } from '../storage/progress';
 import { playing, nowPlayingLabel, type PlayingSession } from '../player/session';
 import {
-  dequeueNext,
   enqueue,
+  queue,
   queuePosition,
   removeFromQueue,
   type QueueItem,
 } from '../state/queue';
 import { settings, type Settings, type SortDir } from '../state/settings';
 import { feedSpeedRevision, speedFor } from '../state/feed-speed';
-import { crossedOutro, startPastIntro, trimFor } from '../state/feed-trim';
+import {
+  crossedOutro,
+  MIN_BODY_SEC,
+  startPastIntro,
+  trimFor,
+  type FeedTrim,
+} from '../state/feed-trim';
 import { refreshSubscription } from '../storage/subscriptions';
 import { consumeSleepAtEpisodeEnd } from '../player/sleep-timer';
 import { PRIVATE_FEED_ERROR } from '../feeds/credential-url';
@@ -79,6 +96,19 @@ import { toast } from './toast';
  * resuming.
  */
 const RESUME_FLOOR_SEC = 5;
+
+/** The position saved when the outro skip fires can trail the outro by this much. */
+const OUTRO_SLACK_SEC = 5;
+
+/**
+ * True for the position the outro skip leaves behind. On an episode already
+ * marked heard, that is where it finished rather than a place to resume from: playing
+ * it again would play only the credits.
+ */
+function finishedAtOutro(saved: number, duration: number, trim: FeedTrim): boolean {
+  if (!trim.outro || duration < trim.intro + trim.outro + MIN_BODY_SEC) return false;
+  return saved >= duration - trim.outro - OUTRO_SLACK_SEC;
+}
 
 export interface PlaybackStatus {
   kind: 'idle' | 'loading' | 'ok' | 'error';
@@ -262,6 +292,12 @@ export function createPlaybackController(): PlaybackController {
    * its `timeupdate` would save the old episode's position under the new id.
    */
   let loadedTrackId: string | null = null;
+  /** Counts starts and stops, so work that awaited can tell it was overtaken. */
+  let startSeq = 0;
+  /** Set while a source swapped in by `resumeAudioAt` has yet to load. */
+  let reload: object | null = null;
+  /** What the play buttons show, which is what pressing one has to undo. */
+  let showsPlaying = false;
   /** The previous `timeupdate` position, so the outro check can tell a tick from a seek. */
   let lastTick = 0;
   /** One-shot: consumed by the next feed that paints. See resumeLastPlayed. */
@@ -289,6 +325,10 @@ export function createPlaybackController(): PlaybackController {
     return { kind: 'ok', message: t('status_ok', count) + (note ? ' · ' + note : '') };
   }
 
+  function rowOf(list: readonly Episode[], trackId: string | null): number {
+    return trackId ? list.findIndex((e) => String(e.trackId) === trackId) : -1;
+  }
+
   /**
    * Re-derive where the playing episode sits in the browsed list. -1 whenever
    * the user is looking at a different feed than the one playing.
@@ -298,9 +338,7 @@ export function createPlaybackController(): PlaybackController {
     const p = playing();
     const onThisFeed = !!p && !!s.meta && p.feedId === s.meta.id;
     const currentTrackId = onThisFeed ? (p as PlayingSession).trackId : null;
-    const currentIndex = currentTrackId
-      ? s.filtered.findIndex((e) => String(e.trackId) === currentTrackId)
-      : -1;
+    const currentIndex = rowOf(s.filtered, currentTrackId);
     if (s.currentTrackId === currentTrackId && s.currentIndex === currentIndex) return;
     patch({ currentIndex, currentTrackId });
   }
@@ -476,9 +514,20 @@ export function createPlaybackController(): PlaybackController {
   function adoptRefreshedEpisodes(meta: FeedMeta, episodes: Episode[]): void {
     const p = playing();
     if (!p || p.feedId !== meta.id) return;
-    const index = episodes.findIndex((e) => String(e.trackId) === p.trackId);
-    if (index < 0) return;
-    playing.set({ ...p, meta, episodes, index });
+    let index = episodes.findIndex((e) => String(e.trackId) === p.trackId);
+    let trackId = p.trackId;
+    if (index < 0) {
+      // The archive switch gives the same audio a new id. Its saved position has
+      // moved there, so what is playing has to be saved there as well.
+      const now = p.episodes[p.index];
+      const id = now && buildEpisodeRemap([now], episodes)[0]?.[1];
+      if (!id) return;
+      index = episodes.findIndex((e) => String(e.trackId) === id);
+      trackId = id;
+      if (loadedTrackId === p.trackId) loadedTrackId = id;
+    }
+    playing.set({ ...p, meta, episodes, index, trackId });
+    markPlayingRow();
   }
 
   // ── playback ─────────────────────────────────────────────────────
@@ -514,6 +563,7 @@ export function createPlaybackController(): PlaybackController {
     const ep = next.episodes[next.index];
     if (!ep || !next.trackId) return;
 
+    startSeq++;
     noteUserIntent(autoplay);
     playing.set(next);
     markPlayingRow();
@@ -544,9 +594,9 @@ export function createPlaybackController(): PlaybackController {
   ): Promise<void> {
     // Asks storage directly rather than the browsed feed's `downloadedIds`,
     // which is the wrong set for a queued episode from another feed.
+    const seq = startSeq;
     const local = await offlineAudioUrl(id, feedId);
-    const now = playing();
-    if (now?.trackId !== id || now.feedId !== feedId) {
+    if (seq !== startSeq) {
       if (local) URL.revokeObjectURL(local); // user moved on during the lookup
       return;
     }
@@ -578,10 +628,25 @@ export function createPlaybackController(): PlaybackController {
     toast(t('audio_err'), 'error');
   }
 
+  /** Leave the element with nothing to play, and every surface showing that. */
+  function unload(): void {
+    resetRecovery();
+    reload = null;
+    loadedTrackId = null;
+    audio.removeAttribute('src');
+    audio.load();
+    if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+    pbPause();
+  }
+
   function startAudio(src: string, id: string, autoplay: boolean): void {
     const isBlob = src.startsWith('blob:');
     const safe = safeMediaSrc(src);
     if (!safe) {
+      // The previous episode would otherwise play on under this one's name.
+      noteUserIntent(false);
+      unload();
       audioFailed();
       return;
     }
@@ -591,6 +656,10 @@ export function createPlaybackController(): PlaybackController {
     }
     if (isBlob) currentBlobUrl = safe;
     resetRecovery(); // a new source starts with a clean failure budget
+    // Said again here: the previous source may have ended during the lookup,
+    // which the watchdog reads as the end of playback.
+    noteUserIntent(autoplay);
+    reload = null;
     audio.src = safe;
     audio.load();
     loadedTrackId = id;
@@ -666,15 +735,21 @@ export function createPlaybackController(): PlaybackController {
         resumeTo(target);
         return;
       }
+      const trim = trimFor(playing()?.feedId);
       let from = 0;
       if (S.resumePos) {
         const saved = getProgress(id);
-        if (saved > RESUME_FLOOR_SEC && isFinite(audio.duration) && saved < audio.duration - 2) {
+        if (
+          saved > RESUME_FLOOR_SEC &&
+          isFinite(audio.duration) &&
+          saved < audio.duration - 2 &&
+          !(isPlayed(id) && finishedAtOutro(saved, audio.duration, trim))
+        ) {
           from = saved;
         }
       }
       // A resume is left where it was; only a start inside the intro moves.
-      const target = startPastIntro(from, audio.duration, trimFor(playing()?.feedId));
+      const target = startPastIntro(from, audio.duration, trim);
       if (target > 0) resumeTo(target);
     };
     if (audio.readyState >= 2) applyPrefs();
@@ -691,12 +766,12 @@ export function createPlaybackController(): PlaybackController {
    * the Media Session notification: same track, same position, same rate. Used
    * by the recovery watchdog and by the prefetch handoff.
    *
-   * `resume` is whether to play once the new source is ready. Recovery only
-   * runs while the listener wants playback, so it always does; a prefetch can
-   * land minutes after they paused, and restarting the episode then would be
-   * the app making noise nobody asked for.
+   * Whether to play is decided when the new source is ready, not when the swap
+   * starts: loading can take seconds and the listener may pause or stop
+   * meanwhile. A prefetch can also land minutes after they paused, and
+   * restarting the episode then would be the app making noise nobody asked for.
    */
-  function resumeAudioAt(url: string, positionSec: number, resume = true): void {
+  function resumeAudioAt(url: string, positionSec: number): void {
     const safe = safeMediaSrc(url);
     if (!safe) return;
     // `reresolve` may hand back a blob: URL when a download landed mid-episode,
@@ -706,18 +781,21 @@ export function createPlaybackController(): PlaybackController {
       currentBlobUrl = null;
     }
     if (safe.startsWith('blob:')) currentBlobUrl = safe;
-    const rate = audio.playbackRate;
     audio.src = safe;
     audio.load();
-    const loadedSrc = audio.src;
+    const mine = {};
+    reload = mine;
     audio.addEventListener(
       'loadedmetadata',
       () => {
-        // Another episode was started before this source got that far.
-        if (audio.src !== loadedSrc) return;
+        // Another episode, or another attempt, was started before this source
+        // got that far.
+        if (reload !== mine) return;
+        reload = null;
         if (Number.isFinite(positionSec) && positionSec > 0) audio.currentTime = positionSec;
-        audio.playbackRate = rate;
-        if (!resume) return;
+        // Not read off the element: `load()` puts its rate back to 1.
+        audio.playbackRate = speedFor(playing()?.feedId);
+        if (!userWantsPlayback()) return;
         audio.play()?.catch(() => {
           /* the OS may refuse while backgrounded; the next attempt retries */
         });
@@ -726,14 +804,26 @@ export function createPlaybackController(): PlaybackController {
     );
   }
 
+  /**
+   * Playing as far as the listener is concerned. The element reads as paused
+   * while a reload is loading, which is not a pause anyone asked for.
+   */
+  function underWay(): boolean {
+    return !pbPaused() || ((reload !== null || !!audio.error) && userWantsPlayback());
+  }
+
   function togglePlay(): void {
-    if (!playing() || !audio.src) return;
-    if (pbPaused()) {
-      noteUserIntent(true);
-      pbPlay();
-    } else {
+    const p = playing();
+    if (!p) return;
+    if (!audio.src) {
+      start(p, true); // nothing loaded yet, or it could not be: try from the top
+      return;
+    }
+    if (reload || audio.error ? showsPlaying : !pbPaused()) {
       noteUserIntent(false);
       pbPause();
+    } else {
+      requestPlay();
     }
   }
 
@@ -746,45 +836,49 @@ export function createPlaybackController(): PlaybackController {
 
   function prev(): void {
     const p = playing();
-    if (p && p.index > 0) playAt(p, p.index - 1, !pbPaused());
+    if (p && p.index > 0) playAt(p, p.index - 1, underWay());
   }
   function next(): void {
     const p = playing();
-    if (p && p.index < p.episodes.length - 1) playAt(p, p.index + 1, !pbPaused());
+    if (p && p.index < p.episodes.length - 1) playAt(p, p.index + 1, underWay());
   }
 
   // ── sort & filter ────────────────────────────────────────────────
+  /**
+   * Publish a new list together with the playing row's place in it. Published
+   * after it, the list renders once with the row's old place, and the view
+   * grows its window to that.
+   */
+  function patchList(filtered: Episode[], rest: Partial<PlaybackSession>): void {
+    patch({ ...rest, filtered, currentIndex: rowOf(filtered, session().currentTrackId) });
+  }
+
   function toggleSort(): void {
     const s = session();
-    patch({
+    patchList(s.filtered.slice().reverse(), {
       sortAsc: !s.sortAsc,
       episodes: s.episodes.slice().reverse(),
-      filtered: s.filtered.slice().reverse(),
     });
-    markPlayingRow();
   }
 
   function setFilter(q: string): void {
     const s = session();
     const { filtered, hiddenByMode } = applyFilters(s.episodes, q, s.mode, s.downloadedIds);
-    patch({ filter: q, filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { filter: q, hiddenByMode });
   }
 
   function setFilterMode(mode: EpisodeFilter): void {
     const s = session();
     if (s.mode === mode) return;
     const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, mode, s.downloadedIds);
-    patch({ mode, filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { mode, hiddenByMode });
   }
 
   /** Recompute the visible list from whatever the filters currently are. */
   function refilter(): void {
     const s = session();
     const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, s.mode, s.downloadedIds);
-    patch({ filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { hiddenByMode });
   }
 
   /** `playedRevision` drives the re-render, so there is nothing else to do. */
@@ -828,42 +922,71 @@ export function createPlaybackController(): PlaybackController {
   }
 
   /**
+   * Play the first queued episode that can be played. One whose show cannot be
+   * reached right now is passed over and stays queued; one its show no longer
+   * lists is dropped.
+   */
+  async function playFromQueue(): Promise<void> {
+    // Finding an episode can take a network request, and whatever the listener
+    // starts meanwhile wins over it.
+    const seq = startSeq;
+    const overtaken = (): boolean => seq !== startSeq || userWantsPlayback();
+    let unreachable = false;
+    let gone = false;
+    for (const item of queue().slice()) {
+      if (!queuePosition(item)) continue; // removed while an earlier one was tried
+      const outcome = await playQueueItem(item, overtaken);
+      if (outcome === 'done') return;
+      if (outcome === 'gone') {
+        removeFromQueue(item);
+        gone = true;
+      } else unreachable = true;
+    }
+    if (unreachable) toast(t('audio_err'), 'error');
+    else if (gone) toast(t('ep_not_found'), 'error');
+  }
+
+  /**
    * Play a queued episode, which may belong to a feed that is neither playing
    * nor on screen: the playing session is rebuilt from the cached feed, or from
-   * the network when it was never cached.
+   * the network when it was never cached. `done` also covers being overtaken.
    */
-  async function playQueueItem(item: QueueItem): Promise<void> {
+  async function playQueueItem(
+    item: QueueItem,
+    overtaken: () => boolean,
+  ): Promise<'done' | 'gone' | 'unreachable'> {
     const fromList = (meta: FeedMeta, episodes: Episode[]): boolean => {
+      if (overtaken()) return true;
       const index = episodes.findIndex((e) => String(e.trackId) === item.trackId);
       if (index < 0) return false;
+      removeFromQueue(item);
       start({ feedId: meta.id, meta, episodes, index, trackId: item.trackId }, true);
       return true;
     };
 
     const p = playing();
-    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes)) return;
+    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes)) return 'done';
     const s = session();
-    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered)) return;
+    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered)) return 'done';
 
     const dir = settings().defaultSort;
 
     const cached = await getCachedFeed(item.feedId);
     const cachedAsc = opensOldestFirst(dir, cached?.feed.serial);
     if (cached && fromList(cached.feed.meta, sortEpisodes(cached.feed.episodes, cachedAsc))) {
-      return;
+      return 'done';
     }
 
     const req = requestFromFeedId(item.feedId);
-    if (!req) return;
+    if (!req) return 'gone';
     try {
       const resolved = await resolveFeed(req, {});
       void putCachedFeed(resolved);
       const sortAsc = opensOldestFirst(dir, resolved.serial);
-      if (fromList(resolved.meta, sortEpisodes(resolved.episodes, sortAsc))) return;
+      return fromList(resolved.meta, sortEpisodes(resolved.episodes, sortAsc)) ? 'done' : 'gone';
     } catch {
-      /* reported below */
+      return overtaken() ? 'done' : 'unreachable';
     }
-    toast(t('ep_not_found'), 'error');
   }
 
   // ── downloads ────────────────────────────────────────────────────
@@ -914,6 +1037,12 @@ export function createPlaybackController(): PlaybackController {
     if (outcome === 'no-space') {
       // A browser file download would hit the same limit — say so instead.
       toast(t('dl_no_space'), 'error');
+      bump();
+      return;
+    }
+    if (outcome === 'network') {
+      // The browser would meet the same dead connection in a new tab.
+      toast(t('dl_network'), 'error');
       bump();
       return;
     }
@@ -986,16 +1115,14 @@ export function createPlaybackController(): PlaybackController {
   }
 
   function reset(): void {
+    startSeq++;
     noteUserIntent(false);
-    audio.pause();
-    if (currentBlobUrl) {
-      audio.removeAttribute('src');
-      URL.revokeObjectURL(currentBlobUrl);
-      currentBlobUrl = null;
-    }
+    // Unloaded, not just paused: a headset's play button would otherwise start
+    // audio that no surface in the app shows any more.
+    unload();
     playing.set(null);
+    clearMediaMetadata();
     setPlaybackState('none');
-    document.body.classList.remove('is-playing');
     markPlayingRow();
   }
 
@@ -1007,7 +1134,7 @@ export function createPlaybackController(): PlaybackController {
   // Same `resumeAudioAt` seam as recovery: the handoff to a completed local
   // copy is exactly a source swap that must not disturb anything else.
   initPrefetch({
-    handoff: (url, positionSec) => resumeAudioAt(url, positionSec, userWantsPlayback()),
+    handoff: resumeAudioAt,
     currentTrackId: () => playing()?.trackId ?? null,
     currentFeedId: () => playing()?.feedId ?? null,
     currentPosition: () => audio.currentTime,
@@ -1023,11 +1150,12 @@ export function createPlaybackController(): PlaybackController {
       if (local) return local; // a download landed meanwhile — best possible answer
       return httpsOnly(ep.episodeUrl || '') || null;
     },
-    resume: (url, positionSec) => resumeAudioAt(url, positionSec),
+    resume: resumeAudioAt,
     onGiveUp: () => {
+      // The element may still be waiting to play; paused, the next press on
+      // play is a play.
+      pbPause();
       audioFailed();
-      setPlaybackState('paused');
-      document.body.classList.remove('is-playing');
     },
   });
 
@@ -1049,9 +1177,9 @@ export function createPlaybackController(): PlaybackController {
     const p = playing();
     if (!p) return;
     // Queue wins over plain list order, and may point at another feed.
-    const nextQueued = dequeueNext({ feedId: p.feedId, trackId: p.trackId });
-    if (nextQueued) {
-      void playQueueItem(nextQueued);
+    if (queuePosition(p)) removeFromQueue(p);
+    if (queue().length) {
+      void playFromQueue();
       return;
     }
     if (settings().autoNext && p.index < p.episodes.length - 1) {
@@ -1063,10 +1191,12 @@ export function createPlaybackController(): PlaybackController {
   onEngine((e) => {
     switch (e.type) {
       case 'play':
+        showsPlaying = true;
         document.body.classList.add('is-playing');
         setPlaybackState('playing');
         break;
       case 'pause': {
+        showsPlaying = false;
         document.body.classList.remove('is-playing');
         setPlaybackState('paused');
         // `timeupdate` is throttled, so the last quarter-second before a pause
@@ -1078,9 +1208,17 @@ export function createPlaybackController(): PlaybackController {
         }
         break;
       }
-      case 'ended':
+      case 'ended': {
+        // The old episode can run out during the lookup for the one just
+        // started. It was heard; the new one was not, and still has to play.
+        const p = playing();
+        if (loadedTrackId && p && p.trackId !== loadedTrackId) {
+          notePlaybackEnded(loadedTrackId);
+          break;
+        }
         finishEpisode();
         break;
+      }
       case 'timeupdate': {
         const p = playing();
         const prevTick = lastTick;
@@ -1114,6 +1252,7 @@ export function createPlaybackController(): PlaybackController {
         // Deliberately quiet: the recovery watchdog gets the same event and is
         // already re-resolving. Only `onGiveUp` below surfaces a failure, so a
         // survivable hiccup no longer paints a dead player.
+        showsPlaying = false;
         setPlaybackState('paused');
         document.body.classList.remove('is-playing');
         break;

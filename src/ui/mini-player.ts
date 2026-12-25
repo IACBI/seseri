@@ -3,7 +3,7 @@ import { artAt, artSrcset } from '../lib/art';
 import { dprWidths, MINI_ART_PX } from './art-tile';
 import { fmtTime } from '../lib/format';
 import { scrubFraction, seekDirection } from '../lib/scrub';
-import { onEngine, pbDuration, pbSeekTo, pbSetRate } from '../player/engine';
+import { onEngine, pbScrubLength, pbSeekTo, pbSetRate } from '../player/engine';
 import { initMarquee } from './marquee';
 import { initSleepControl } from './sleep-control';
 import { initVolumeControl } from './volume-control';
@@ -172,14 +172,14 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
   // ── tap/drag-to-seek on the progress hairline ────────────────────
   let scrubbing = false;
   function seekAt(clientX: number): void {
-    const dur = pbDuration();
+    const dur = pbScrubLength();
     if (!dur) return;
     const f = scrubFraction(clientX, scrub.getBoundingClientRect());
     pbSeekTo(f * dur);
     progress.style.transform = `scaleX(${f})`;
   }
   scrub.addEventListener('pointerdown', (e) => {
-    if (!pbDuration()) return;
+    if (!pbScrubLength()) return;
     scrubbing = true;
     try {
       scrub.setPointerCapture(e.pointerId);

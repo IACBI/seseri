@@ -163,6 +163,102 @@ describe('downloadOffline', () => {
   });
 });
 
+/** What a podcast CDN's response looks like from here: a stream and a few headers. */
+function streaming(
+  chunks: number[],
+  { headers = {}, dropsAfter = false }: { headers?: Record<string, string>; dropsAfter?: boolean } = {},
+): Response {
+  let i = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      const n = chunks[i++];
+      if (n !== undefined) c.enqueue(new Uint8Array(n));
+      else if (dropsAfter) c.error(new TypeError('network error'));
+      else c.close();
+    },
+  });
+  return {
+    ok: true,
+    status: 200,
+    body,
+    headers: { get: (k: string) => headers[k] ?? null },
+  } as unknown as Response;
+}
+
+describe('downloading an episode prefetch already stored', () => {
+  it('keeps that copy instead of fetching it again', async () => {
+    await downloadOffline(makeEpisode('p1'), 'feed-1', { ephemeral: true });
+    expect(store.get('p1')).toMatchObject({ ephemeral: true });
+
+    expect(await downloadOffline(makeEpisode('p1'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.get('p1')).toMatchObject({ ephemeral: false });
+  });
+
+  it('fetches when the copy is gone, or is another feed\'s', async () => {
+    await downloadOffline(makeEpisode('p2'), 'feed-1', { ephemeral: true });
+    cachesStore.clear();
+    await downloadOffline(makeEpisode('p2'), 'feed-1');
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await downloadOffline(makeEpisode('p3'), 'feed-1', { ephemeral: true });
+    await downloadOffline(makeEpisode('p3'), 'feed-2');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps a copy stored before its feed was known, and files it under the feed', async () => {
+    await downloadOffline(makeEpisode('p4'), '', { ephemeral: true });
+    expect(await downloadOffline(makeEpisode('p4'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.get('p4')).toMatchObject({ ephemeral: false, feedId: 'feed-1' });
+  });
+});
+
+describe('downloadOffline over a real stream', () => {
+  /** Reads the body like the real Cache API, which is where a transfer fails. */
+  function drainingCaches(reject?: Error): void {
+    vi.stubGlobal('caches', {
+      open: async () => ({
+        put: async (_key: string, res: { blob: () => Promise<unknown> }) => {
+          const reader = ((await res.blob()) as ReadableStream<Uint8Array>).getReader();
+          while (!(await reader.read()).done);
+          if (reject) throw reject;
+        },
+        match: async () => undefined,
+        delete: async () => true,
+      }),
+    });
+  }
+
+  it('records the bytes that arrived when the host declares no length', async () => {
+    drainingCaches();
+    vi.stubGlobal('fetch', async () => streaming([3000, 2000]));
+    expect(await downloadOffline(makeEpisode('n1'), 'feed-1')).toBe('ok');
+    expect(store.get('n1')).toMatchObject({ bytes: 5000 });
+  });
+
+  it('blames the connection, not CORS, for a transfer that drops part-way', async () => {
+    drainingCaches();
+    vi.stubGlobal('fetch', async () => streaming([10], { dropsAfter: true }));
+    expect(await downloadOffline(makeEpisode('n2'), 'feed-1')).toBe('network');
+    expect(store.size).toBe(0);
+  });
+
+  it('blames the connection when the device is offline', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await downloadOffline(makeEpisode('n3'), 'feed-1')).toBe('network');
+  });
+
+  it('says the device is full when storing runs out of quota', async () => {
+    drainingCaches(new DOMException('full', 'QuotaExceededError'));
+    vi.stubGlobal('fetch', async () => streaming([10]));
+    expect(await downloadOffline(makeEpisode('n4'), 'feed-1')).toBe('no-space');
+  });
+});
+
 describe('cacheKey / trackId round-trip', () => {
   it('stores under String(trackId) and reads back by the same episodeId', async () => {
     // trackId is a number here — the store must coerce it so the read key matches.

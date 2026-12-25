@@ -37,7 +37,9 @@ export async function isDownloaded(episodeId: string, feedId?: string): Promise<
   return rec !== undefined && (feedId === undefined || ownedBy(rec, feedId));
 }
 
-export type OfflineOutcome = 'ok' | 'no-url' | 'cors-blocked' | 'failed' | 'no-space' | 'aborted';
+/** `network` is a connection that was missing or dropped; `failed` is a host that answered wrongly. */
+export type OfflineOutcome =
+  'ok' | 'no-url' | 'cors-blocked' | 'failed' | 'network' | 'no-space' | 'aborted';
 
 /** Bytes so far, and the total when the server declared one (0 when it did not). */
 export interface DownloadProgress {
@@ -101,6 +103,30 @@ export function mayBeAudio(contentType: string | null): boolean {
   return !/^application\/(json|xml|xhtml\+xml|javascript)$|[+](xml|json)$/.test(type);
 }
 
+/**
+ * Turn the copy prefetch already made of this episode into the listener's own.
+ * The bytes are the ones a download would fetch, and this works offline too.
+ */
+async function keepOwnCopy(ep: Episode, feedId: string): Promise<boolean> {
+  const id = String(ep.trackId);
+  try {
+    const rec = await getDownload(id);
+    if (!rec?.ephemeral || !ownedBy(rec, feedId)) return false;
+    const cache = await caches.open(AUDIO_CACHE);
+    if (!(await cache.match(cacheKey(id)))) return false;
+    await putDownload({
+      ...rec,
+      feedId,
+      title: ep.trackName || '',
+      addedAt: Date.now(),
+      ephemeral: false,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fetch the episode audio into the offline cache. */
 export async function downloadOffline(
   ep: Episode,
@@ -110,12 +136,15 @@ export async function downloadOffline(
   const src = httpsOnly(ep.episodeUrl || '');
   if (!src) return 'no-url';
   if (opts.signal?.aborted) return 'aborted';
+  if (!opts.ephemeral && (await keepOwnCopy(ep, feedId))) return 'ok';
+  let answered = false;
   try {
     const res = await fetch(src, {
       mode: 'cors',
       credentials: 'omit',
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
+    answered = true;
     if (!res.ok) return 'failed';
     if (!mayBeAudio(res.headers.get('content-type'))) {
       void res.body?.cancel().catch(() => {});
@@ -135,19 +164,22 @@ export async function downloadOffline(
       'content-type': res.headers.get('content-type') || 'audio/mpeg',
     };
     if (declared > 0) headers['content-length'] = String(declared);
+    // Counted even with nobody watching: not every host declares a length, and
+    // a copy recorded as 0 bytes never counts toward the eviction budget.
+    let received = 0;
     const body =
-      res.body && opts.onProgress ? counting(res.body, declared, opts.onProgress) : res.body;
+      res.body &&
+      counting(res.body, declared, (p) => {
+        received = p.received;
+        opts.onProgress?.(p);
+      });
     await cache.put(cacheKey(String(ep.trackId)), new Response(body, { headers }));
-
-    // Trust the stored entry over the declared length for the size record.
-    const stored = await cache.match(cacheKey(String(ep.trackId)));
-    const bytes = Number(stored?.headers.get('content-length') || declared) || 0;
 
     await putDownload({
       id: String(ep.trackId),
       feedId,
       title: ep.trackName || '',
-      bytes,
+      bytes: received || declared || 0,
       addedAt: Date.now(),
       ephemeral: opts.ephemeral === true,
     });
@@ -170,8 +202,11 @@ export async function downloadOffline(
       }
       return 'aborted';
     }
-    // Typical failure: podcast CDN without CORS headers.
-    return e instanceof TypeError ? 'cors-blocked' : 'failed';
+    if ((e as Error)?.name === 'QuotaExceededError') return 'no-space';
+    if (!(e instanceof TypeError)) return 'failed';
+    // A host without CORS headers fails before it answers. Once it has answered,
+    // or with no network at all, the same error is a connection that dropped.
+    return answered || navigator.onLine === false ? 'network' : 'cors-blocked';
   }
 }
 

@@ -132,6 +132,7 @@ const tr: Lang = {
   dl_saved: "Bölüm çevrimdışı kaydedildi ✓",
   dl_removed: "İndirme silindi",
   dl_opened_tab: "Çevrimdışı kaydedilemedi — yeni sekmede açıldı",
+  dl_network: "İndirme başarısız oldu. Bağlantını kontrol edip tekrar dene.",
   confirm_title: "Emin misin?",
   confirm_ok: "Onayla",
   confirm_cancel: "Vazgeç",

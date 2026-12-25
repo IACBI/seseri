@@ -1,6 +1,6 @@
 import { fmtTime } from '../lib/format';
 import { scrubFraction, seekDirection } from '../lib/scrub';
-import { pbCurrent, pbDuration, pbSeekTo } from '../player/engine';
+import { pbCurrent, pbDuration, pbScrubLength, pbSeekTo } from '../player/engine';
 import { PEAK_BARS } from '../player/peaks';
 
 const WAVE_BARS = PEAK_BARS;
@@ -89,7 +89,7 @@ export function initWaveform(
     return scrubFraction(clientX, rect());
   }
   function seekAt(clientX: number): void {
-    const dur = pbDuration();
+    const dur = pbScrubLength();
     if (!dur) return;
     const f = frac(clientX);
     pbSeekTo(f * dur);
@@ -97,7 +97,7 @@ export function initWaveform(
   }
   function showTip(clientX: number): void {
     const f = frac(clientX);
-    const dur = pbDuration();
+    const dur = pbScrubLength();
     // A custom property read by a transform: moving the bubble must not
     // dirty layout on every pointermove.
     tip.style.setProperty('--tip-x', f * rect().width + 'px');
@@ -109,7 +109,7 @@ export function initWaveform(
   }
 
   wrap.addEventListener('pointerdown', (e) => {
-    if (!pbDuration()) return;
+    if (!pbScrubLength()) return;
     scrubbing = true;
     wrap.classList.add('scrubbing');
     try {
@@ -152,7 +152,7 @@ export function initWaveform(
         setProgress(0);
       }
     } else if (e.key === 'End') {
-      const d = pbDuration();
+      const d = pbScrubLength();
       if (d) {
         e.preventDefault();
         pbSeekTo(Math.max(0, d - 1));

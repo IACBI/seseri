@@ -132,6 +132,7 @@ const es: Lang = {
   dl_saved: "Episodio guardado sin conexión ✓",
   dl_removed: "Descarga eliminada",
   dl_opened_tab: "No se pudo guardar sin conexión — abierto en una pestaña nueva",
+  dl_network: "La descarga ha fallado. Comprueba tu conexión e inténtalo de nuevo.",
   confirm_title: "¿Estás seguro?",
   confirm_ok: "Confirmar",
   confirm_cancel: "Cancelar",

@@ -188,6 +188,31 @@ describe('the outro', () => {
     expect(audio.src).toContain(`${first}.mp3`);
   });
 
+  it('starts from the top when an episode finished that way is played again', async () => {
+    setFeedTrim(FEED_ID, 'outro', 60);
+    const ctl = await startFirst();
+    await tick(1739.8);
+    await tick(1740.1);
+    await waitFor(() => audio.src.includes(`${second}.mp3`), 'the next episode to load');
+
+    ctl.playEpisode(0, true);
+    await waitFor(() => audio.src.includes(`${first}.mp3`), 'the first episode again');
+    seeks = [];
+    audio.dispatchEvent(new Event('canplay'));
+
+    expect(seeks).toEqual([]);
+  });
+
+  it('still resumes inside the outro an episode that was not finished', async () => {
+    setFeedTrim(FEED_ID, 'outro', 60);
+    setProgress('t1', 1750);
+    setProgress('t3', 1750);
+    await startFirst();
+    audio.dispatchEvent(new Event('canplay'));
+
+    expect(seeks).toContain(1750);
+  });
+
   it('lets a seek into the outro play on', async () => {
     await startFirst();
     await tick(600);

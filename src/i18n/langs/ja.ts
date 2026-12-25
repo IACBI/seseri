@@ -132,6 +132,7 @@ const ja: Lang = {
   dl_saved: "エピソードをオフラインに保存しました ✓",
   dl_removed: "ダウンロードを削除しました",
   dl_opened_tab: "オフライン保存に失敗しました — 新しいタブで開きました",
+  dl_network: "ダウンロードに失敗しました。接続を確認してもう一度お試しください。",
   confirm_title: "本当によろしいですか？",
   confirm_ok: "OK",
   confirm_cancel: "キャンセル",

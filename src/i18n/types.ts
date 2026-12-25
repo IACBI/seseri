@@ -134,6 +134,7 @@ export interface Lang {
   dl_saved: string;
   dl_removed: string;
   dl_opened_tab: string;
+  dl_network: string;
   confirm_title: string;
   confirm_ok: string;
   confirm_cancel: string;

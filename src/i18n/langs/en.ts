@@ -132,6 +132,7 @@ const en: Lang = {
   dl_saved: "Episode saved for offline ✓",
   dl_removed: "Download removed",
   dl_opened_tab: "Offline save failed — opened in a new tab instead",
+  dl_network: "Download failed. Check your connection and try again.",
   confirm_title: "Are you sure?",
   confirm_ok: "Confirm",
   confirm_cancel: "Cancel",
