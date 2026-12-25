@@ -11,7 +11,7 @@
  *
  * So the derivation stays, and explicit answers override it:
  *
- *   explicitly unplayed  →  not played, whatever the position says
+ *   explicitly unplayed  →  not played, until it is listened to again
  *   explicitly played    →  played, whatever the position says
  *   neither              →  position ≥ 96% of a known duration
  *
@@ -27,12 +27,18 @@
  * every backup file ever exported.
  */
 
-import { clearProgressFor, getProgress } from './progress';
+import { clearProgressFor, getProgress, progressStamp } from './progress';
 import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
 /** Past this much of a known duration, an episode counts as heard. */
 export const LISTENED_PERCENT = 96;
+
+/**
+ * How long after an "unplayed" mark a position counts as a new listen. Marking
+ * an episode during its credits must not be undone by the credits ending.
+ */
+const RELISTEN_AFTER_MS = 60_000;
 
 const PLAYED_KEY = 'pp_played';
 const UNPLAYED_KEY = 'pp_played_rm';
@@ -82,9 +88,16 @@ function persist(): void {
   touch();
 }
 
-/** True when the listener said so by hand, whatever the position is. */
+/**
+ * True when the listener said so by hand and has not gone back to it since.
+ *
+ * Without the second half the mark was permanent: the episode could be heard
+ * to the end again, weeks later, and still read as new with no progress shown.
+ * A position that merely came back from another device keeps its older stamp.
+ */
 export function isExplicitlyUnplayed(episodeId: string): boolean {
-  return unplayed[episodeId] !== undefined;
+  const markedAt = unplayed[episodeId];
+  return markedAt !== undefined && progressStamp(episodeId) <= markedAt + RELISTEN_AFTER_MS;
 }
 
 /**
@@ -93,7 +106,7 @@ export function isExplicitlyUnplayed(episodeId: string): boolean {
  * overrides alone.
  */
 export function isPlayed(episodeId: string, durationMs = 0): boolean {
-  if (unplayed[episodeId] !== undefined) return false;
+  if (isExplicitlyUnplayed(episodeId)) return false;
   if (played[episodeId] !== undefined) return true;
   if (durationMs <= 0) return false;
   const seconds = getProgress(episodeId);
@@ -137,8 +150,9 @@ export function togglePlayed(episodeId: string, durationMs = 0): boolean {
  * to ever be counted as finished.
  */
 export function notePlaybackEnded(episodeId: string): void {
-  if (!episodeId || unplayed[episodeId] !== undefined) return;
+  if (!episodeId || isExplicitlyUnplayed(episodeId)) return;
   if (played[episodeId] !== undefined) return;
+  delete unplayed[episodeId];
   played[episodeId] = Date.now();
   persist();
 }

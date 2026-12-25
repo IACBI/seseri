@@ -99,6 +99,11 @@ export function getProgress(id: string): number {
   return prog[id] ?? 0;
 }
 
+/** When the saved position was written, ms epoch; 0 when unknown or absent. */
+export function progressStamp(id: string): number {
+  return progAt[id] ?? 0;
+}
+
 export function setProgress(id: string, seconds: number): void {
   // A seek on a paused element fires `timeupdate` at the position it already
   // holds — including the seek sync makes to adopt another device's position.

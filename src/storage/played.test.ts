@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearPlayed,
   isExplicitlyUnplayed,
@@ -104,6 +104,37 @@ describe('notePlaybackEnded', () => {
     markUnplayed('e1');
     notePlaybackEnded('e1');
     expect(isPlayed('e1', HOUR_MS)).toBe(false);
+  });
+
+  it('marks it again when it is heard to the end some time after the mark', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      markUnplayed('e1');
+      vi.setSystemTime(1_700_000_000_000 + 30 * 86_400_000);
+      setProgress('e1', 1200);
+      expect(isExplicitlyUnplayed('e1')).toBe(false); // progress shows again
+      expect(isPlayed('e1', HOUR_MS)).toBe(false);
+      notePlaybackEnded('e1');
+      expect(isPlayed('e1', 0)).toBe(true);
+      expect(playedSnapshot().unplayed).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the mark alone when it was set during the credits', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      markUnplayed('e1');
+      vi.setSystemTime(1_700_000_000_000 + 30_000);
+      setProgress('e1', 0.99 * 3600);
+      notePlaybackEnded('e1');
+      expect(isPlayed('e1', HOUR_MS)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not restamp an episode already marked', () => {
