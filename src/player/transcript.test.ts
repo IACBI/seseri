@@ -7,7 +7,7 @@
  * and everything else is something to step over without losing the cue after
  * it.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EpisodeTranscript } from '../feeds/types';
 import { cueAt, cueTime, fetchTranscript, parseCues, pickTranscript } from './transcript';
 
@@ -203,5 +203,46 @@ describe('fetchTranscript', () => {
       ),
     );
     await expect(fetchTranscript('https://x.example/t.vtt')).resolves.toEqual([]);
+  });
+});
+
+describe('fetchTranscript through the Worker', () => {
+  const API = 'https://api.test';
+
+  /** The host refuses the page (no CORS); the Worker answers with `reply`. */
+  async function viaWorker(reply: () => Response) {
+    const asked: string[] = [];
+    vi.stubEnv('VITE_API_BASE', API);
+    vi.resetModules();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (!url.startsWith(API)) throw new TypeError('CORS');
+        asked.push(url);
+        return reply();
+      }),
+    );
+    const { fetchTranscript: load } = await import('./transcript');
+    return { asked, result: await load('https://x.example/t.vtt') };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('asks the route that serves them, which `/v1/feed` does not', async () => {
+    const { asked, result } = await viaWorker(() => new Response(VTT));
+    expect(asked).toEqual([`${API}/v1/sidecar?url=${encodeURIComponent('https://x.example/t.vtt')}`]);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('has none, quietly, on a Worker deployed before that route existed', async () => {
+    const { result } = await viaWorker(() =>
+      Response.json({ error: 'not found' }, { status: 404 }),
+    );
+    expect(result).toEqual([]);
   });
 });

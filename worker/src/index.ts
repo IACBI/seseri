@@ -4,6 +4,8 @@
  *   GET /v1/feed?url=      RSS/Atom proxy (raw text, ≤20 MB, edge-cached 15 min)
  *   GET /v1/parse?url=     the same feed, parsed here and returned as compact
  *                          JSON (edge-cached 15 min, sliceable)
+ *   GET /v1/sidecar?url=   an episode's chapter list or transcript (≤2 MB,
+ *                          edge-cached 15 min)
  *   GET /v1/itunes?url=    iTunes search/lookup proxy (JSON, edge-cached 1 h)
  *   /v1/sync               cross-device blob store (GET/PUT/DELETE, see sync.ts)
  *
@@ -18,6 +20,7 @@ import { carriesCredential } from './credential-url';
 import { edgeCached, fetchWithTimeout, readCapped, safeTarget } from './safe-fetch';
 import { isFeedDocument } from './feed-shape';
 import { scanRss } from './rss-scan';
+import { readSidecar, SIDECAR_MAX_BYTES } from './sidecar';
 import { clientKey, rateLimited } from './ratelimit';
 import { sweepSync, syncRoutes } from './sync';
 
@@ -111,7 +114,7 @@ const NOSNIFF = { 'x-content-type-options': 'nosniff' } as const;
  * CORS is unaffected: the page reads these as fetch responses, which CSP does
  * not govern.
  */
-const PROXY_PATH = /^\/v1\/(feed|itunes|parse)$/;
+const PROXY_PATH = /^\/v1\/(feed|itunes|parse|sidecar)$/;
 app.use('*', async (c, next) => {
   await next();
   if (!PROXY_PATH.test(c.req.path)) return;
@@ -215,6 +218,43 @@ app.get('/v1/feed', async (c) => {
     15 * 60,
     c.executionCtx,
     fetchFeed,
+  );
+});
+
+// ── chapters and transcripts ────────────────────────────────────────
+/**
+ * Hosts that publish these often send no CORS headers, so the page cannot read
+ * them directly. They used to come through `/v1/feed`, until that route began
+ * to refuse anything that is not a feed. This one is as narrow in its own way.
+ */
+app.get('/v1/sidecar', async (c) => {
+  const target = safeTarget(c.req.query('url'));
+  if (!target) return c.json({ error: 'invalid url' }, 400);
+
+  const fetchSidecar = async (): Promise<Response> => {
+    try {
+      const res = await fetchWithTimeout(target.href, 10000);
+      if (!res.ok) return c.json({ error: 'upstream ' + res.status }, 502);
+      const bytes = await readCapped(res, SIDECAR_MAX_BYTES);
+      const found = readSidecar(decodeFeed(bytes, res.headers.get('content-type') || ''));
+      if (!found) return c.json({ error: 'not chapters or a transcript' }, 415);
+      return new Response(found.body, { headers: { 'content-type': found.type, ...NOSNIFF } });
+    } catch (e) {
+      return proxyError(c, e);
+    }
+  };
+
+  // A paid show's files can carry the same subscriber token its feed does.
+  if (carriesCredential(target.href)) {
+    const res = await fetchSidecar();
+    res.headers.set('cache-control', 'no-store');
+    return res;
+  }
+  return edgeCached(
+    'https://cache.seseri/sidecar?u=' + encodeURIComponent(target.href),
+    15 * 60,
+    c.executionCtx,
+    fetchSidecar,
   );
 });
 
