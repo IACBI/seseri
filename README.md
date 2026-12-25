@@ -89,8 +89,9 @@ AES-GCM key — so the backend holds bytes it cannot read.
 - The server drops a stored copy that was never updated after it was created
   once it is 7 days old, and any other after 180 days without a sync.
 - Unlinking stops syncing on that device and keeps everything it already has.
-  **Delete server data** removes the stored copy, but a device that is still
-  syncing uploads its own again, so stop sync there first.
+  **Delete server data** erases the stored copy and ends the code: your other
+  devices stop syncing the next time they try, and keep what they have. The
+  server remembers for 180 days that the code was deleted.
 - **Keep the code.** It is the only credential; lose it and the synced copy is
   gone, though each device keeps its own data.
 
@@ -334,8 +335,9 @@ uç okuyamadığı baytları tutar.
 - Sunucu, oluşturulduktan sonra hiç güncellenmeyen kopyayı 7 gün sonra,
   diğerlerini 180 gün eşitleme olmazsa siler.
 - Bağlantıyı kesmek yalnızca o cihazda eşitlemeyi durdurur, cihazdaki veriye
-  dokunmaz. **Sunucu verisini sil** saklanan kopyayı kaldırır; ama eşitlemesi
-  açık kalan bir cihaz kendi kopyasını yeniden yükler, önce orada durdur.
+  dokunmaz. **Sunucu verisini sil** saklanan kopyayı siler ve kodu geçersiz
+  kılar: öbür cihazların bir sonraki denemede eşitlemeyi bırakır, kendi verisini
+  korur. Sunucu bu kodun silindiğini 180 gün hatırlar.
 - **Kodu sakla.** Tek kimlik bilgisi odur; kaybedersen eşitlenen kopya da gider,
   ama her cihaz kendi verisini korur.
 

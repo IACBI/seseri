@@ -582,6 +582,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       error: 'sync_error',
       unavailable: 'sync_unavailable',
       unreadable: 'sync_unreadable',
+      deleted: 'sync_deleted',
     };
 
     const render = (s: SyncState): void => {
@@ -592,14 +593,19 @@ export function initSettingsView(deps: SettingsViewDeps): View {
         pick(id).hidden = !s.linked;
       }
       if (s.linked) linkRow.hidden = true;
-      const label = s.linked ? t(STATUS_KEY[s.status]) : t('sync_not_linked');
+      const known = s.linked || s.status === 'deleted';
+      const label = known ? t(STATUS_KEY[s.status]) : t('sync_not_linked');
       statusEl.textContent =
         s.linked && s.status === 'ok' && s.lastSyncAt
           ? label + ' · ' + new Date(s.lastSyncAt).toLocaleTimeString(currentLang())
           : label;
     };
     render(syncState());
-    syncState.subscribe(render);
+    syncState.subscribe((s) => {
+      render(s);
+      // Found out by a sync in the background, wherever in the app that was.
+      if (s.status === 'deleted') toast(t('sync_deleted'), 'error');
+    });
     currentLang.subscribe(() => render(syncState()));
 
     pick('btnSyncStart').addEventListener('click', () => {
@@ -617,7 +623,8 @@ export function initSettingsView(deps: SettingsViewDeps): View {
         // reaching the server and coming back as an unexplained 404.
         if (await linkSync(input.value)) {
           input.value = '';
-          toast(t('toast_sync_linked'));
+          // A code whose data was deleted is well-formed and pairs with nothing.
+          if (syncState().status !== 'deleted') toast(t('toast_sync_linked'));
         } else {
           toast(t('toast_sync_bad_code'), 'error');
         }

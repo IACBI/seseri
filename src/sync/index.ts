@@ -19,6 +19,7 @@ import {
   pushBlob,
   setSkewMs,
 } from './transport';
+import type { PushResult } from './transport';
 import type { SyncPayload } from './types';
 
 /**
@@ -65,7 +66,15 @@ const MAX_BACKOFF_MS = 60 * 60 * 1000;
 
 const MAX_CONFLICT_RETRIES = 2;
 
-export type SyncStatus = 'idle' | 'syncing' | 'ok' | 'error' | 'unavailable' | 'unreadable';
+export type SyncStatus =
+  | 'idle'
+  | 'syncing'
+  | 'ok'
+  | 'error'
+  | 'unavailable'
+  | 'unreadable'
+  /** Not linked any more: the server data was deleted from another device. */
+  | 'deleted';
 
 export interface SyncState {
   linked: boolean;
@@ -103,6 +112,8 @@ let running = false;
 let again = false;
 /** True while the server is asked to delete the row, which a sync would write again. */
 let forgetting = false;
+/** Pushes the server has yet to answer. */
+const pushing = new Set<Promise<PushResult>>();
 let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
@@ -230,6 +241,9 @@ export async function forgetRemote(): Promise<boolean> {
   const target = keys;
   if (!target) return false;
   forgetting = true;
+  // The first push creates the row, and would do so after a DELETE that
+  // overtook it. No further one goes out while `forgetting`.
+  await Promise.all(pushing);
   const ok = await deleteBlob(target.syncId);
   forgetting = false;
   const missed = again;
@@ -237,6 +251,35 @@ export async function forgetRemote(): Promise<boolean> {
   if (ok && keys === target) unlinkSync();
   else if (missed) void syncNow();
   return ok;
+}
+
+/**
+ * The server says this pairing's data was deleted. The code is finished on
+ * every device, so stop here too, keeping what is on this one.
+ */
+function endPairing(): void {
+  if (forgetting) {
+    // `forgetRemote` is about to end it, or to fail and sync once more.
+    again = true;
+    return;
+  }
+  const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
+  if (saved?.code && saved.code !== syncState().code) {
+    followOtherTab(); // paired anew over there; that code is not the deleted one
+    return;
+  }
+  unlinkSync();
+  setStatus('deleted');
+}
+
+function push(
+  to: SyncKeys,
+  sealed: Uint8Array<ArrayBuffer>,
+  opts?: { keepalive?: boolean },
+): Promise<PushResult> {
+  const sent = pushBlob(to.syncId, sealed, rev, opts);
+  pushing.add(sent);
+  return sent.finally(() => pushing.delete(sent));
 }
 
 /**
@@ -264,10 +307,6 @@ function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPay
   } finally {
     applying = false;
   }
-}
-
-async function readRemote(blob: Uint8Array<ArrayBuffer>): Promise<SyncPayload | null> {
-  return keys ? openPayload(keys, blob) : null;
 }
 
 /**
@@ -305,15 +344,26 @@ function backOff(retryAfterMs: number): void {
 }
 
 async function pushMerged(merged: SyncPayload): Promise<boolean> {
-  if (!keys) return false;
+  const active = keys;
+  if (!active) return false;
   let payload = merged;
   let attempt = 0;
 
   for (;;) {
     const next = seen + 1;
-    const sealed = await sealFitting(keys, payload, next);
-    const res = await pushBlob(keys.syncId, sealed, rev);
+    const sealed = await sealFitting(active, payload, next);
+    if (keys !== active) return false;
+    if (forgetting) {
+      again = true;
+      return false;
+    }
+    const res = await push(active, sealed);
+    if (keys !== active) return false; // an answer about a pairing since replaced
 
+    if (res.kind === 'deleted') {
+      endPairing();
+      return false;
+    }
     if (res.kind === 'ok') {
       rev = res.rev;
       seen = next;
@@ -323,7 +373,8 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
     if (res.kind === 'conflict' && attempt++ < MAX_CONFLICT_RETRIES) {
       // Somebody wrote between our pull and our push. The 409 carried their
       // blob, so merge into it rather than retrying ours unchanged.
-      const theirs = await readRemote(res.blob);
+      const theirs = await openPayload(active, res.blob);
+      if (keys !== active) return false;
       if (!theirs) {
         setStatus('unreadable');
         return false;
@@ -364,7 +415,8 @@ function withoutSeq(p: SyncPayload): SyncPayload {
 
 /** One full cycle. Safe to call at any time; overlapping calls are serialised. */
 export async function syncNow(): Promise<void> {
-  if (!SYNC_AVAILABLE || !keys) return;
+  const active = keys;
+  if (!SYNC_AVAILABLE || !active) return;
   if (running || forgetting) {
     again = true;
     return;
@@ -379,10 +431,15 @@ export async function syncNow(): Promise<void> {
     // seconds behind what the user just listened to.
     saveProgressNow();
 
-    const pulled = await pullBlob(keys.syncId);
+    const pulled = await pullBlob(active.syncId);
+    if (keys !== active) return;
     if (forgetting) {
       // The answer may already be that nothing is stored.
       again = true;
+      return;
+    }
+    if (pulled.kind === 'deleted') {
+      endPairing();
       return;
     }
     if (pulled.kind === 'unavailable') {
@@ -400,7 +457,8 @@ export async function syncNow(): Promise<void> {
     const windowMs = pulled.kind === 'ok' && pulled.rev === rev ? 0 : SIMULTANEITY_MS;
     let remote = emptyPayload();
     if (pulled.kind === 'ok') {
-      const opened = await readRemote(pulled.blob);
+      const opened = await openPayload(active, pulled.blob);
+      if (keys !== active) return;
       if (!opened) {
         // Wrong code or a clobbered row. Stop — pushing over it would destroy
         // whatever is actually there, and wiping local would destroy this
@@ -422,7 +480,7 @@ export async function syncNow(): Promise<void> {
     } else {
       rev = 0;
       // Typed in from another device, yet nothing is stored: the row was
-      // deleted. Devices still paired remember its count, and one starting
+      // swept. Devices still paired remember its count, and one starting
       // again at 1 would read to them as a replay until it caught up.
       if (joining) seen = Math.max(seen, Math.floor(nowServer() / 1000));
     }
@@ -496,10 +554,14 @@ export function syncFlush(leaving = true): void {
   const snapshot = readLocalPayload(getSkewMs());
   void (async () => {
     const sealed = await sealFitting(active, snapshot, next);
-    let res = await pushBlob(active.syncId, sealed, rev, { keepalive: true });
-    if (res.kind === 'skipped' && !leaving) res = await pushBlob(active.syncId, sealed, rev);
+    if (keys !== active || forgetting) return;
+    let res = await push(active, sealed, { keepalive: true });
+    if (res.kind === 'skipped' && !leaving && keys === active && !forgetting) {
+      res = await push(active, sealed);
+    }
     if (keys !== active) return;
-    if (res.kind === 'ok' && res.rev > rev) {
+    if (res.kind === 'deleted') endPairing();
+    else if (res.kind === 'ok' && res.rev > rev) {
       // The page outlived the push. Unrecorded, the next sync would take this
       // device's own row for somebody else's.
       rev = res.rev;

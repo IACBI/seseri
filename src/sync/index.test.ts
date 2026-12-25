@@ -17,7 +17,17 @@ const transport = vi.hoisted(() => ({
   /** The blob the last push sent. */
   last: null as Uint8Array | null,
   /** Answer the next pull or push with this instead. */
-  nextPull: null as { kind: 'error'; retryAfterMs: number } | null,
+  nextPull: null as
+    | { kind: 'error'; retryAfterMs: number }
+    | { kind: 'deleted' }
+    | Promise<{ kind: 'empty' }>
+    | null,
+  /** Answer every push as a server whose row was deleted. */
+  pushGone: false,
+  /** Holds back the answer to every push sent while it is set. */
+  pushHeld: null as Promise<void> | null,
+  /** The server's side of it, in the order things arrived. */
+  arrived: [] as string[],
   /** Whether each push asked for `keepalive`. */
   keepalive: [] as boolean[],
   skipKeepalive: false,
@@ -44,9 +54,16 @@ vi.mock('./transport', () => ({
     if (o?.keepalive && transport.skipKeepalive) return { kind: 'skipped' };
     transport.pushes++;
     transport.last = blob;
+    const gone = transport.pushGone;
+    await transport.pushHeld;
+    transport.arrived.push('push');
+    if (gone) return { kind: 'deleted' };
     return { kind: 'ok', rev: ++transport.rev };
   },
-  deleteBlob: async () => transport.deletes,
+  deleteBlob: async () => {
+    transport.arrived.push('delete');
+    return transport.deletes;
+  },
 }));
 
 import {
@@ -84,6 +101,16 @@ async function until(pred: () => boolean, label: string, ms = 4000): Promise<voi
   throw new Error('timed out waiting for: ' + label);
 }
 
+/** Holds back push answers until the returned function is called. */
+function holdPushes(): () => void {
+  let release = (): void => undefined;
+  transport.pushHeld = new Promise((r) => (release = r));
+  return () => {
+    transport.pushHeld = null;
+    release();
+  };
+}
+
 /** Let any sync the last step started run to completion. */
 async function idle(): Promise<void> {
   await until(() => syncState().status !== 'syncing', 'the sync to finish');
@@ -106,6 +133,7 @@ beforeEach(async () => {
   transport.pushes = 0;
   transport.remote = null;
   transport.keepalive = [];
+  transport.arrived = [];
   transport.skipKeepalive = false;
   clearProgress();
 });
@@ -116,6 +144,8 @@ afterEach(() => {
   // Sealed with the pairing just dropped; the next test's fresh code could
   // not open it, and its first sync would stop at "unreadable".
   transport.remote = null;
+  transport.pushGone = false;
+  transport.pushHeld = null;
 });
 
 describe('a played mark schedules a sync', () => {
@@ -409,6 +439,39 @@ describe('deleting the server data', () => {
     expect([transport.pulls, transport.pushes]).toEqual([0, 0]);
   });
 
+  it.each([
+    ['a sync', () => void syncNow()],
+    ['the push made on hiding the app', () => syncFlush(false)],
+  ])('waits for %s under way, which could store the row afterwards', async (_label, start) => {
+    const release = holdPushes();
+    setProgress('ep-1', 100);
+    start();
+    await until(() => transport.pushes === 1, 'the push');
+    const gone = forgetRemote();
+    await new Promise((r) => setImmediate(r));
+    expect(transport.arrived).toEqual([]);
+    release();
+    expect(await gone).toBe(true);
+    expect(transport.arrived).toEqual(['push', 'delete']);
+  });
+
+  it.each([
+    ['a sync', () => void syncNow()],
+    ['the push made on hiding the app', () => syncFlush(false)],
+  ])('does not let %s that is still being sealed go out after it', async (_label, start) => {
+    let settle = (_ok: boolean): void => undefined;
+    transport.deletes = new Promise((r) => (settle = r));
+    setProgress('ep-1', 100);
+    start();
+    // Past the pull, and not past the sealing: that takes more than microtasks.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const gone = forgetRemote();
+    for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r));
+    expect(transport.arrived).toEqual(['delete']);
+    settle(true);
+    expect(await gone).toBe(true);
+  });
+
   it('runs the sync it held back when the row is still there', async () => {
     let settle = (_ok: boolean): void => undefined;
     transport.deletes = new Promise((r) => (settle = r));
@@ -418,6 +481,123 @@ describe('deleting the server data', () => {
     expect(await failed).toBe(false);
     await until(() => transport.pulls === 1, 'the held-back sync');
     await idle();
+  });
+});
+
+describe('server data another device deleted', () => {
+  const stopped = { linked: false, code: null, status: 'deleted' };
+
+  it('ends the pairing here and sends nothing', async () => {
+    transport.nextPull = { kind: 'deleted' };
+    setProgress('ep-kept', 100);
+    await syncNow();
+    expect(syncState()).toMatchObject(stopped);
+    expect(localStorage.getItem('pp_sync')).toBeNull();
+    expect(getProgress('ep-kept')).toBe(100);
+
+    await syncNow();
+    expect([transport.pulls, transport.pushes]).toEqual([1, 0]);
+  });
+
+  it('also when it happened between the pull and the push', async () => {
+    transport.pushGone = true;
+    setProgress('ep-kept', 100);
+    await syncNow();
+    expect(syncState()).toMatchObject(stopped);
+    expect(transport.pushes).toBe(1);
+  });
+
+  it('also when the push on hiding the app is the one to find out', async () => {
+    transport.pushGone = true;
+    syncFlush(false);
+    await until(() => !syncState().linked, 'the pairing to end');
+    expect(syncState()).toMatchObject(stopped);
+  });
+
+  it('says the same of a code typed in afterwards', async () => {
+    const code = syncState().code ?? '';
+    unlinkSync();
+    transport.nextPull = { kind: 'deleted' };
+    expect(await linkSync(code)).toBe(true); // the code itself is well-formed
+    expect(syncState()).toMatchObject(stopped);
+  });
+
+  it('is not news to the device that asked for it', async () => {
+    let settle = (_ok: boolean): void => undefined;
+    transport.deletes = new Promise((r) => (settle = r));
+    transport.pushGone = true;
+    const release = holdPushes();
+    syncFlush(false);
+    await until(() => transport.pushes === 1, 'the push');
+    const gone = forgetRemote();
+    release();
+    await until(() => transport.arrived.length === 2, 'the delete');
+    expect(syncState().linked).toBe(true);
+    settle(true);
+    expect(await gone).toBe(true);
+    transport.deletes = true;
+    expect(syncState()).toMatchObject({ linked: false, status: 'idle' });
+  });
+
+  it('leaves a pairing made meanwhile alone', async () => {
+    transport.pushGone = true;
+    const release = holdPushes();
+    syncFlush(false);
+    await until(() => transport.pushes === 1, 'the push');
+    transport.pushGone = false;
+    unlinkSync();
+    await startSync();
+    const code = syncState().code;
+    release();
+    await until(() => syncState().status === 'ok', 'the new pairing to sync');
+    expect(syncState()).toMatchObject({ linked: true, code });
+  });
+
+  it('keeps a pairing another window has just stored', async () => {
+    const code = syncState().code ?? '';
+    unlinkSync();
+    await startSync();
+    await until(() => syncState().status === 'ok', 'the first sync');
+    // Written by the other window; its storage event is still on the way.
+    localStorage.setItem('pp_sync', JSON.stringify({ code, rev: 0, skewMs: 0 }));
+    transport.remote = null;
+    transport.nextPull = { kind: 'deleted' };
+    await syncNow();
+    await until(() => syncState().status === 'ok', 'the pairing to be taken over');
+    expect(syncState()).toMatchObject({ linked: true, code });
+    expect(localStorage.getItem('pp_sync')).toContain(code);
+  });
+});
+
+describe('an answer that arrives after pairing anew', () => {
+  const stored = (): { rev: number; seq: number } =>
+    JSON.parse(localStorage.getItem('pp_sync') ?? '{}');
+
+  it('does not count a push of the old pairing for the new one', async () => {
+    const release = holdPushes();
+    setProgress('ep-1', 100);
+    void syncNow();
+    await until(() => transport.pushes === 1, 'the push');
+    unlinkSync();
+    await startSync();
+    expect(stored()).toMatchObject({ rev: 0, seq: 0 });
+    release();
+    await until(() => syncState().status === 'ok', 'the new pairing to sync');
+    expect(stored().seq).toBe(1);
+  });
+
+  it('does not take "nothing stored" for the new code', async () => {
+    let answer = (_r: { kind: 'empty' }): void => undefined;
+    transport.nextPull = new Promise((r) => (answer = r));
+    void syncNow();
+    const code = syncState().code ?? '';
+    unlinkSync();
+    await linkSync(code);
+    const pushed = transport.pushes;
+    answer({ kind: 'empty' });
+    await until(() => syncState().status === 'ok', 'the new pairing to sync');
+    expect(transport.pulls).toBe(2);
+    expect(transport.pushes).toBe(pushed + 1);
   });
 });
 

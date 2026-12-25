@@ -95,9 +95,12 @@ The threat model, stated plainly:
   and it travels in the `x-sync-id` header.
 - **Losing the code loses the synced copy.** There is no recovery by design.
   Each device keeps its own local data regardless.
-- **Revocation** is `DELETE /v1/sync` plus generating a fresh code. A device
-  still paired with the old code uploads its copy again under it, readable to
-  anyone holding that code, until sync is stopped there.
+- **Revocation** is `DELETE /v1/sync` plus generating a fresh code. The
+  ciphertext leaves the table at once; Cloudflare's own database history (D1
+  Time Travel) can still hold it for up to 30 days. The id stays behind with an
+  empty blob for 180 days and answers 410, so a device still paired with the old
+  code stops syncing instead of uploading its copy again. Only one that has been
+  away longer than that could. An id the server has never stored leaves nothing.
 - **A clobbered row cannot destroy local state.** Anything that fails to
   authenticate is reported and ignored; local is authoritative on every device.
 - **Rate limiting** is per client network prefix and per hashed sync id. Each
