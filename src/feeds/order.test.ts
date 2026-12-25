@@ -38,6 +38,22 @@ describe('chronological', () => {
     expect(ids(list)).toEqual(['a', 'b', 'c']);
   });
 
+  it('reads a season released all at once from its first episode', () => {
+    const day = '2024-01-05';
+    const list = chronological([ep('e3', day), ep('e2', day), ep('e1', day), ep('trailer', '2024-01-01')]);
+    expect(ids(list)).toEqual(['trailer', 'e1', 'e2', 'e3']);
+  });
+
+  it('goes by the feed’s own numbering among equal dates, whatever its order', () => {
+    const at = (id: string, season: number, episode: number): Episode => ({
+      ...ep(id, '2024-01-05'),
+      season,
+      episode,
+    });
+    const list = chronological([at('s1e2', 1, 2), at('s2e1', 2, 1), at('s1e1', 1, 1)]);
+    expect(ids(list)).toEqual(['s1e1', 's1e2', 's2e1']);
+  });
+
   it('does not let one unreadable date scramble the readable ones', () => {
     const list = chronological([
       ep('f', '2024-01-06'),

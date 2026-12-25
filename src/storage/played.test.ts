@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearHistory,
   clearPlayed,
   isExplicitlyUnplayed,
   isPlayed,
@@ -14,6 +15,8 @@ import {
   togglePlayed,
 } from './played';
 import { getProgress, loadProgress, setProgress, saveProgressNow } from './progress';
+import { readLocalPayload } from '../sync/snapshot';
+import { mergePayload } from '../sync/merge';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -106,6 +109,37 @@ describe('notePlaybackEnded', () => {
     expect(isPlayed('e1', HOUR_MS)).toBe(false);
   });
 
+  it('marks it again when it is heard to the end some time after the mark', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      markUnplayed('e1');
+      vi.setSystemTime(1_700_000_000_000 + 30 * 86_400_000);
+      setProgress('e1', 1200);
+      expect(isExplicitlyUnplayed('e1')).toBe(false); // progress shows again
+      expect(isPlayed('e1', HOUR_MS)).toBe(false);
+      notePlaybackEnded('e1');
+      expect(isPlayed('e1', 0)).toBe(true);
+      expect(playedSnapshot().unplayed).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the mark alone when it was set during the credits', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      markUnplayed('e1');
+      vi.setSystemTime(1_700_000_000_000 + 30_000);
+      setProgress('e1', 0.99 * 3600);
+      notePlaybackEnded('e1');
+      expect(isPlayed('e1', HOUR_MS)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not restamp an episode already marked', () => {
     markPlayed('e1');
     const before = playedSnapshot().played['e1'];
@@ -181,5 +215,26 @@ describe('clearPlayed', () => {
     markUnplayed('e2');
     clearPlayed();
     expect(playedSnapshot()).toEqual({ played: {}, unplayed: {} });
+  });
+});
+
+describe('clearing the whole history', () => {
+  it('leaves nothing behind on a device that is not paired', () => {
+    setProgress('e1', 100);
+    markPlayed('e2');
+    clearHistory(false);
+    expect(playedSnapshot()).toEqual({ played: {}, unplayed: {} });
+    expect(getProgress('e1')).toBe(0);
+  });
+
+  it('survives the next sync on a paired one', () => {
+    setProgress('e1', 100);
+    markPlayed('e2');
+    const stored = readLocalPayload(0); // what the server holds
+    clearHistory(true);
+    const merged = mergePayload(readLocalPayload(0), stored, Date.now());
+    expect(merged.progress).toEqual({});
+    expect(Object.values(merged.played ?? {}).every((m) => m.unplayed)).toBe(true);
+    expect(isPlayed('e2', 0)).toBe(false);
   });
 });

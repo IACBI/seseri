@@ -28,21 +28,40 @@
 
 import type { Episode } from './types';
 import { remapDownload } from '../player/offline';
+import { listDownloads } from '../storage/db';
+import { remapPlayedIds } from '../storage/played';
 import { remapLastPlayed, remapProgressIds } from '../storage/progress';
 import { remapQueueIds } from '../state/queue';
 
 /**
  * Enclosure URLs are the join key, but the two sources do not always spell
  * them identically: tracking prefixes and analytics parameters get added and
- * removed over time. Matching drops the query string and keeps the rest, which
- * is the part that names the file.
+ * removed over time. So a match on the whole address is tried first, and one on
+ * the address without its query string second, which is usually the part that
+ * names the file. Not always: `play.php?ep=12` differs from `?ep=13` in nothing
+ * else, so the short form only counts where one file answers to it.
  */
 function audioKey(url: string): string {
-  if (!url) return '';
-  const q = url.indexOf('?');
-  const base = (q === -1 ? url : url.slice(0, q)).toLowerCase();
-  // Protocol-relative and scheme differences are not identity either.
-  return base.replace(/^https?:\/\//, '');
+  // Scheme differences are not identity either.
+  return url.toLowerCase().replace(/^https?:\/\//, '');
+}
+
+function pathKey(audio: string): string {
+  const q = audio.indexOf('?');
+  return q === -1 ? audio : audio.slice(0, q);
+}
+
+/** Path → the one full key that has it, or null when several do. */
+function solePaths(episodes: readonly Episode[]): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const ep of episodes) {
+    const audio = audioKey(ep.episodeUrl || '');
+    if (!audio) continue;
+    const path = pathKey(audio);
+    const cur = out.get(path);
+    out.set(path, cur === undefined || cur === audio ? audio : null);
+  }
+  return out;
 }
 
 export type IdPair = readonly [from: string, to: string];
@@ -61,12 +80,16 @@ export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly E
     if (key && id && !byAudio.has(key)) byAudio.set(key, id);
   }
 
+  const applePaths = solePaths(apple);
+  const archivePaths = solePaths(archive);
   const pairs: IdPair[] = [];
   const seen = new Set<string>();
   for (const ep of archive) {
     const key = audioKey(ep.episodeUrl || '');
     const to = String(ep.trackId ?? '');
-    const from = key ? byAudio.get(key) : undefined;
+    const path = pathKey(key);
+    const short = archivePaths.get(path) ? applePaths.get(path) : undefined;
+    const from = byAudio.get(key) ?? (short ? byAudio.get(short) : undefined);
     if (!from || !to || from === to || seen.has(from)) continue;
     seen.add(from);
     pairs.push([from, to]);
@@ -79,6 +102,17 @@ export interface MigrationReport {
   queued: number;
   downloads: number;
   lastPlayed: boolean;
+}
+
+type RemapListener = (feedId: string, pairs: readonly IdPair[]) => void;
+const remapListeners: RemapListener[] = [];
+
+/**
+ * For stores this module cannot import: the new-episode list sits above
+ * `resolve.ts`, which imports this file.
+ */
+export function onEpisodeRemap(fn: RemapListener): void {
+  remapListeners.push(fn);
 }
 
 /**
@@ -96,14 +130,16 @@ export async function applyEpisodeRemap(
   if (!pairs.length) return report;
 
   report.positions = remapProgressIds(pairs);
+  remapPlayedIds(pairs);
   report.lastPlayed = remapLastPlayed(feedId, pairs);
   report.queued = remapQueueIds(feedId, pairs);
+  for (const fn of remapListeners) fn(feedId, pairs);
 
-  // Downloads touch two stores each, so only the pairs that could possibly
-  // have one are attempted — `remapDownload` returns false for the rest, but
-  // 2700 pointless IndexedDB reads is not the way to find that out.
+  // Listed once: asking `remapDownload` about every pair is an IndexedDB read
+  // each, on every open of a show, to learn that most were never downloaded.
+  const downloaded = new Set((await listDownloads()).map((d) => d.id));
   for (const [from, to] of pairs) {
-    if (await remapDownload(from, to)) report.downloads++;
+    if (downloaded.has(from) && (await remapDownload(from, to))) report.downloads++;
   }
   return report;
 }

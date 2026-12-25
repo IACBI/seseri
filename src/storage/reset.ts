@@ -17,6 +17,7 @@
  */
 
 import { closeDb, DB_NAME } from './db';
+import { stopWrites } from './local';
 
 /** What actually succeeded. Surfaced in the recovery screen's detail block. */
 export interface HardResetReport {
@@ -68,6 +69,7 @@ export async function hardReset(): Promise<HardResetReport> {
     serviceWorker: false,
   };
 
+  stopWrites();
   try {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('pp_')) localStorage.removeItem(key);

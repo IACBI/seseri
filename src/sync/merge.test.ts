@@ -356,6 +356,72 @@ describe('mergePayload — played marks', () => {
   });
 });
 
+describe('mergePayload with a window of 0 — the row is this device’s own last push', () => {
+  const own = (before: SyncPayload, after: SyncPayload) => mergePayload(after, before, NOW, 0);
+
+  it('keeps an undo made seconds after the change it undoes', () => {
+    const out = own(
+      payload({
+        progress: { e: prog(1800, T0) },
+        subs: { f1: { at: T0, meta: meta('f1') } },
+        queue: { list: [qi('f', 'A'), qi('f', 'B')], at: T0 },
+        played: { m: { at: T0, unplayed: true } },
+      }),
+      payload({
+        progress: { e: prog(120, T0 + 40_000) },
+        subs: { f1: { at: T0 + 40_000, removed: true } },
+        queue: { list: [qi('f', 'B')], at: T0 + 40_000 },
+        played: { m: { at: T0 + 40_000 } },
+      }),
+    );
+    expect(out.progress['e']?.t).toBe(120);
+    expect(out.subs['f1']?.removed).toBe(true);
+    expect(out.queue.list).toEqual([qi('f', 'B')]);
+    expect(out.played).toEqual({ m: { at: T0 + 40_000 } });
+  });
+
+  it('still takes what the row has and this device does not', () => {
+    const out = own(payload({ progress: { e: prog(300, T0) } }), payload());
+    expect(out.progress['e']?.t).toBe(300);
+  });
+});
+
+describe('labels filled in after the subscription was made', () => {
+  const bare = { id: 'f1', name: 'Show', artist: '', art: '' };
+  const filled = { ...bare, artist: 'Host', art: 'https://a.example/1.jpg', feedUrl: 'https://f.example/1' };
+
+  it.each([
+    ['at the same stamp', T0, T0],
+    ['when the blank copy is the later one', T0, T0 + 1000],
+  ])('beat a blank copy %s, whichever side holds them', (_label, filledAt, bareAt) => {
+    const a = payload({ subs: { f1: { at: filledAt, meta: filled } } });
+    const b = payload({ subs: { f1: { at: bareAt, meta: bare } } });
+    expect(mergePayload(a, b, NOW).subs['f1']?.meta).toEqual(filled);
+    expect(mergePayload(b, a, NOW).subs['f1']?.meta).toEqual(filled);
+  });
+
+  it('agree on one value when both sides have a different one', () => {
+    const a = payload({ subs: { f1: { at: T0, meta: { ...filled, feedUrl: 'https://f.example/2' } } } });
+    const b = payload({ subs: { f1: { at: T0, meta: { ...filled, art: 'https://a.example/0.jpg' } } } });
+    const ab = mergePayload(a, b, NOW);
+    expect(ab).toEqual(mergePayload(b, a, NOW));
+    expect(mergePayload(ab, b, NOW)).toEqual(ab);
+    expect(mergePayload(ab, a, NOW)).toEqual(ab);
+  });
+});
+
+describe('a replay started right after "mark unplayed"', () => {
+  it('does not inherit the other device’s old position', () => {
+    const here = payload({
+      progress: { e: prog(20, T0 + 25_000) },
+      played: { e: { at: T0, unplayed: true } },
+    });
+    const there = payload({ progress: { e: prog(3000, T0 - 20_000) } });
+    expect(mergePayload(here, there, NOW).progress['e']).toEqual(prog(20, T0 + 25_000));
+    expect(mergePayload(there, here, NOW).progress['e']).toEqual(prog(20, T0 + 25_000));
+  });
+});
+
 describe('mergePayload — properties', () => {
   it.each(PAIRS)('is commutative for %s', (_label, a, b) => {
     expect(mergePayload(a, b, NOW)).toEqual(mergePayload(b, a, NOW));
@@ -391,6 +457,13 @@ describe('capPayload', () => {
     const out = capPayload(payload({ progress }), 4);
 
     expect(Object.keys(out.progress).sort()).toEqual(['e0', 'e1', 'e2', 'e3']);
+  });
+
+  it('caps the marks even when the positions already fit', () => {
+    const played = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`h${i}`, { at: T0 + i }]));
+    const out = capPayload(payload({ progress: { a: prog(1, T0) }, played }), 4);
+    expect(Object.keys(out.played ?? {}).sort()).toEqual(['h6', 'h7', 'h8', 'h9']);
+    expect(Object.keys(out.progress)).toEqual(['a']);
   });
 
   it('leaves a payload under the cap untouched', () => {

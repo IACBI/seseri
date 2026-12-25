@@ -2,14 +2,14 @@ import { onEngine, pbCurrent, pbPaused, pbSeekTo } from '../player/engine';
 import { playing } from '../player/session';
 import { queue } from '../state/queue';
 import { signal } from '../state/signals';
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { playedRevision } from '../storage/played';
 import { saveProgressNow } from '../storage/progress';
 import { subscriptions } from '../storage/subscriptions';
 import { decodeCode, generateCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import type { SyncKeys } from './crypto';
-import { capPayload, emptyPayload, mergePayload } from './merge';
+import { SIMULTANEITY_MS, capPayload, emptyPayload, mergePayload } from './merge';
 import { applyPayload, readLocalPayload } from './snapshot';
 import {
   SYNC_AVAILABLE,
@@ -54,7 +54,14 @@ const PAUSE_DEBOUNCE_MS = 3_000;
 const FOREGROUND_MIN_GAP_MS = 10_000;
 
 /** Beyond this the payload is capped rather than rejected by the server. */
-const MAX_PROGRESS_ENTRIES = 1500;
+const MAX_ENTRIES = 1500;
+
+/** The Worker's `MAX_BLOB_BYTES`. Ids are as long as a feed cares to make them, so
+ * a count alone cannot promise a payload that fits. */
+const MAX_BLOB_BYTES = 128 * 1024;
+
+/** Longest a `retry-after` is believed for. */
+const MAX_BACKOFF_MS = 60 * 60 * 1000;
 
 const MAX_CONFLICT_RETRIES = 2;
 
@@ -98,6 +105,12 @@ let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
 let lastAttemptAt = 0;
+/** Entries per map that fit in one blob, lowered once a payload turned out too big. */
+let entryCap = MAX_ENTRIES;
+/** No automatic sync before this: the server asked for a pause. */
+let notBefore = 0;
+/** Set by `linkSync` until the first pull answers; see its use there. */
+let joining = false;
 
 function store(): void {
   const code = syncState().code;
@@ -164,6 +177,9 @@ async function adopt(codeText: string): Promise<boolean> {
   keys = await deriveKeys(bytes);
   rev = 0;
   seen = 0;
+  entryCap = MAX_ENTRIES;
+  notBefore = 0;
+  joining = false;
   syncState.set({ linked: true, code: codeText, status: 'idle', lastSyncAt: 0 });
   return true;
 }
@@ -182,6 +198,7 @@ export async function startSync(): Promise<string | null> {
 export async function linkSync(typed: string): Promise<boolean> {
   if (!SYNC_AVAILABLE) return false;
   if (!(await adopt(typed))) return false;
+  joining = true;
   store();
   await syncNow();
   return true;
@@ -189,13 +206,17 @@ export async function linkSync(typed: string): Promise<boolean> {
 
 /** Stop syncing on this device. Local listening history is untouched. */
 export function unlinkSync(): void {
+  dropPairing();
+  local.remove(STATE_KEY);
+}
+
+function dropPairing(): void {
   // The pending debounce belongs to the pairing being dropped.
   if (timer) clearTimeout(timer);
   timer = null;
   keys = null;
   rev = 0;
   seen = 0;
-  local.remove(STATE_KEY);
   syncState.set({ linked: false, code: null, status: 'idle', lastSyncAt: 0 });
 }
 
@@ -221,11 +242,11 @@ export async function forgetRemote(): Promise<boolean> {
  * Returning the result also keeps the push honest: what goes to the server is
  * what this device now holds.
  */
-function applyLocally(payload: SyncPayload): SyncPayload {
+function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPayload {
   applying = true;
   try {
     const mine = readLocalPayload(getSkewMs());
-    const fresh = mergePayload(mine, payload, nowServer());
+    const fresh = mergePayload(mine, payload, nowServer(), windowMs);
     applyPayload(fresh, getSkewMs(), excluded());
     adoptHeldPosition(mine, fresh);
     return fresh;
@@ -250,6 +271,24 @@ function rolledBack(p: SyncPayload): boolean {
   return false;
 }
 
+/** Seal a payload, forgetting its oldest entries until the server will take it. */
+async function sealFitting(to: SyncKeys, payload: SyncPayload, seq: number): Promise<Uint8Array> {
+  for (;;) {
+    const sealed = await sealPayload(to, { ...capPayload(payload, entryCap), seq });
+    if (sealed.byteLength <= MAX_BLOB_BYTES || entryCap <= 50) return sealed;
+    entryCap = Math.floor(entryCap * 0.8);
+  }
+}
+
+/** The server named a time to come back: hold automatic syncs, then try again. */
+function backOff(retryAfterMs: number): void {
+  if (retryAfterMs <= 0) return;
+  notBefore = Date.now() + Math.min(retryAfterMs, MAX_BACKOFF_MS);
+  if (timer) clearTimeout(timer); // one already due sooner would jump the pause
+  timer = null;
+  syncSoon(0);
+}
+
 async function pushMerged(merged: SyncPayload): Promise<boolean> {
   if (!keys) return false;
   let payload = merged;
@@ -257,10 +296,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
 
   for (;;) {
     const next = seen + 1;
-    const sealed = await sealPayload(keys, {
-      ...capPayload(payload, MAX_PROGRESS_ENTRIES),
-      seq: next,
-    });
+    const sealed = await sealFitting(keys, payload, next);
     const res = await pushBlob(keys.syncId, sealed, rev);
 
     if (res.kind === 'ok') {
@@ -286,6 +322,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
       continue;
     }
     setStatus(res.kind === 'unavailable' ? 'unavailable' : 'error');
+    if (res.kind === 'error') backOff(res.retryAfterMs);
     return false;
   }
 }
@@ -318,6 +355,7 @@ export async function syncNow(): Promise<void> {
     return;
   }
   running = true;
+  notBefore = 0;
   lastAttemptAt = Date.now();
   setStatus('syncing');
 
@@ -333,9 +371,13 @@ export async function syncNow(): Promise<void> {
     }
     if (pulled.kind === 'error') {
       setStatus('error');
+      backOff(pulled.retryAfterMs);
       return;
     }
 
+    // Nobody has written since this device last did, so the row is an earlier
+    // state of this device and not a second opinion: the later stamp wins.
+    const windowMs = pulled.kind === 'ok' && pulled.rev === rev ? 0 : SIMULTANEITY_MS;
     let remote = emptyPayload();
     if (pulled.kind === 'ok') {
       const opened = await readRemote(pulled.blob);
@@ -359,13 +401,21 @@ export async function syncNow(): Promise<void> {
       store();
     } else {
       rev = 0;
+      // Typed in from another device, yet nothing is stored: the row was
+      // deleted. Devices still paired remember its count, and one starting
+      // again at 1 would read to them as a replay until it caught up.
+      if (joining) seen = Math.max(seen, Math.floor(nowServer() / 1000));
     }
+    joining = false;
 
-    const merged = applyLocally(mergePayload(readLocalPayload(getSkewMs()), remote, nowServer()));
+    const merged = applyLocally(
+      mergePayload(readLocalPayload(getSkewMs()), remote, nowServer(), windowMs),
+      windowMs,
+    );
 
     // Every return to the foreground pulls now; most of those find nothing
     // new, and re-sealing and rewriting an identical row is wasted work.
-    const capped = withoutSeq(capPayload(merged, MAX_PROGRESS_ENTRIES));
+    const capped = withoutSeq(capPayload(merged, entryCap));
     if (pulled.kind === 'ok' && sameContent(capped, withoutSeq(remote))) {
       setStatus('ok', true);
       return;
@@ -375,7 +425,8 @@ export async function syncNow(): Promise<void> {
     running = false;
     if (again) {
       again = false;
-      void syncNow();
+      // A backed-off cycle has already booked its own retry.
+      if (Date.now() >= notBefore) void syncNow();
     }
   }
 }
@@ -385,7 +436,7 @@ let timerDue = 0;
 /** Coalesce bursts of activity into one sync; a sooner request pulls it forward. */
 export function syncSoon(delayMs = DEBOUNCE_MS): void {
   if (!SYNC_AVAILABLE || !keys) return;
-  const due = Date.now() + delayMs;
+  const due = Math.max(Date.now() + delayMs, notBefore);
   if (timer) {
     if (due >= timerDue) return;
     clearTimeout(timer);
@@ -394,12 +445,13 @@ export function syncSoon(delayMs = DEBOUNCE_MS): void {
   timer = setTimeout(() => {
     timer = null;
     void syncNow();
-  }, delayMs);
+  }, due - Date.now());
 }
 
 /** Pull what the other device did while this one was in the background. */
 function syncOnReturn(): void {
-  if (!keys || Date.now() - lastAttemptAt < FOREGROUND_MIN_GAP_MS) return;
+  if (!keys || Date.now() < notBefore) return;
+  if (Date.now() - lastAttemptAt < FOREGROUND_MIN_GAP_MS) return;
   void syncNow();
 }
 
@@ -407,22 +459,36 @@ function syncOnReturn(): void {
  * Last-gasp push on the way out. Deliberately not a full cycle: there is no
  * time to pull and merge at unload, so this sends what we have and lets the
  * next launch resolve any conflict.
+ *
+ * `leaving` is false when the app was only hidden. The page is still running
+ * then, so a payload over the keepalive allowance goes as an ordinary request
+ * rather than not at all, and a conflict is worth resolving straight away.
  */
-export function syncFlush(): void {
-  if (!SYNC_AVAILABLE || !keys) return;
+export function syncFlush(leaving = true): void {
+  if (!SYNC_AVAILABLE || !keys || Date.now() < notBefore) return;
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
   saveProgressNow();
-  const snapshot = {
-    ...capPayload(readLocalPayload(getSkewMs()), MAX_PROGRESS_ENTRIES),
-    seq: seen + 1,
-  };
   const active = keys;
-  void sealPayload(active, snapshot).then((sealed) =>
-    pushBlob(active.syncId, sealed, rev, { keepalive: true }),
-  );
+  const next = seen + 1;
+  const snapshot = readLocalPayload(getSkewMs());
+  void (async () => {
+    const sealed = await sealFitting(active, snapshot, next);
+    let res = await pushBlob(active.syncId, sealed, rev, { keepalive: true });
+    if (res.kind === 'skipped' && !leaving) res = await pushBlob(active.syncId, sealed, rev);
+    if (keys !== active) return;
+    if (res.kind === 'ok' && res.rev > rev) {
+      // The page outlived the push. Unrecorded, the next sync would take this
+      // device's own row for somebody else's.
+      rev = res.rev;
+      seen = Math.max(seen, next);
+      store();
+    } else if (res.kind === 'conflict' && !leaving) {
+      void syncNow();
+    }
+  })();
 }
 
 function wire(): void {
@@ -460,10 +526,30 @@ function wire(): void {
   });
 }
 
+/**
+ * Another tab paired, unpaired or synced. Its unlink matters most: this tab
+ * still holding the keys would write the pairing back with its next sync.
+ */
+function followOtherTab(): void {
+  const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
+  if (!saved || typeof saved.code !== 'string') {
+    if (keys) dropPairing();
+  } else if (saved.code !== syncState().code) {
+    restorePairing();
+  } else {
+    if (typeof saved.rev === 'number') rev = Math.max(rev, saved.rev);
+    if (typeof saved.seq === 'number') seen = Math.max(seen, saved.seq);
+  }
+}
+
 export function initSync(): void {
   if (!SYNC_AVAILABLE) return;
   wire();
+  onOtherTabWrite([STATE_KEY], followOtherTab);
+  restorePairing();
+}
 
+function restorePairing(): void {
   const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
   if (!saved || typeof saved.code !== 'string') return;
   const code = saved.code;
