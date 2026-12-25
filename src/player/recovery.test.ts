@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { audio } from './engine';
 import {
   __resetRecoveryForTests,
   checkPlaybackHealth,
   initRecovery,
   noteUserIntent,
+  requestPlay,
   resetRecovery,
+  userWantsPlayback,
 } from './recovery';
 
 /**
@@ -58,7 +60,7 @@ describe('playback recovery', () => {
     expect(onGiveUp).not.toHaveBeenCalled();
   });
 
-  it('does not retry a decode error', async () => {
+  it('reports a decode error at once instead of retrying it', async () => {
     const { resume, onGiveUp } = arm(async () => 'https://x/fresh.m4a');
     noteUserIntent(true);
     // The engine reads `audio.error`; jsdom never populates it, so the constant
@@ -67,7 +69,7 @@ describe('playback recovery', () => {
     fire('error');
     await vi.advanceTimersByTimeAsync(60000);
     expect(resume).not.toHaveBeenCalled();
-    expect(onGiveUp).not.toHaveBeenCalled();
+    expect(onGiveUp).toHaveBeenCalledTimes(1);
     Object.defineProperty(audio, 'error', { value: null, configurable: true });
   });
 
@@ -108,6 +110,86 @@ describe('playback recovery', () => {
     await vi.advanceTimersByTimeAsync(60000);
     expect(resume).not.toHaveBeenCalled();
     expect(onGiveUp).toHaveBeenCalled();
+  });
+
+  it('forgets the intent it gave up on, so nothing starts by itself later', async () => {
+    const { resume, onGiveUp } = arm(async () => null);
+    noteUserIntent(true);
+    fire('error');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(onGiveUp).toHaveBeenCalledTimes(1);
+    expect(userWantsPlayback()).toBe(false);
+
+    checkPlaybackHealth();
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(resume).not.toHaveBeenCalled();
+    expect(onGiveUp).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pressing play on a dead element', () => {
+    const fail = (code: number | null): void => {
+      const value = code === null ? null : { code };
+      Object.defineProperty(audio, 'error', { value, configurable: true });
+    };
+    afterEach(() => fail(null));
+
+    it('loads it again, from where it stopped, with a full budget', async () => {
+      const { resume, onGiveUp } = arm(async () => 'https://x/fresh.m4a');
+      resume.mockImplementation(() => {
+        audio.currentTime = 0;
+      });
+      noteUserIntent(true);
+      audio.currentTime = 600;
+      fail(4);
+      fire('error');
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(onGiveUp).toHaveBeenCalledTimes(1);
+      resume.mockClear();
+
+      requestPlay();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledWith('https://x/fresh.m4a', 600);
+
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(resume).toHaveBeenCalledTimes(5);
+      expect(onGiveUp).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not start over a reload that is still loading', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      resume.mockImplementation(() => fail(null)); // `load()` clears the error
+      fail(4);
+      requestPlay();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+
+      requestPlay();
+      noteUserIntent(false);
+      requestPlay();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+
+      // One that hangs is still tried again, even after a pause.
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers straight away when offline, and still plays a local copy', async () => {
+      let answer = 'https://x/fresh.m4a';
+      const { resume, onGiveUp } = arm(async () => answer);
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      fail(4);
+      requestPlay();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onGiveUp).toHaveBeenCalledTimes(1);
+      expect(resume).not.toHaveBeenCalled();
+
+      answer = 'blob:local';
+      requestPlay();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledWith('blob:local', expect.any(Number));
+    });
   });
 
   it('does not spend an attempt while the device is offline', async () => {

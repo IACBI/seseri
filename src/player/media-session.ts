@@ -1,6 +1,6 @@
 import { artAt } from '../lib/art';
-import { pbPause, pbPlay } from './engine';
-import { noteUserIntent } from './recovery';
+import { audio, pbPause } from './engine';
+import { noteUserIntent, requestPlay } from './recovery';
 
 export interface MediaSessionActions {
   /** `offset` is the platform's own suggestion; fall back to the setting. */
@@ -34,8 +34,7 @@ export function initMediaSession(actions: MediaSessionActions): void {
   // Lock-screen and headset buttons are real user intent, so they tell the
   // recovery watchdog what the user wants; a pause the network imposed does not.
   on('play', () => {
-    noteUserIntent(true);
-    pbPlay();
+    if (audio.src) requestPlay(); // nothing is loaded after a stop
   });
   on('pause', () => {
     noteUserIntent(false);

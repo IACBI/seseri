@@ -227,3 +227,50 @@ describe('while the stream is being loaded again', () => {
     expect(play).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('when the episode could not be loaded', () => {
+  /** Every address fails. */
+  async function giveUp(): Promise<void> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      setError(4);
+      audio.dispatchEvent(new Event('error'));
+      await vi.advanceTimersByTimeAsync(120_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(toast).toHaveBeenCalledTimes(1);
+    setError(4); // the last reload failed as well
+    play.mockClear();
+  }
+
+  it('shows paused, and pressing play loads it again where it stopped', async () => {
+    await listenTo(0);
+    await giveUp();
+    expect(audio.paused).toBe(true);
+    expect(document.body.classList.contains('is-playing')).toBe(false);
+
+    ctl.togglePlay();
+    await settle();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(audio.paused).toBe(false);
+    expect(audio.currentTime).toBe(300);
+  });
+
+  it('answers the lock screen the same way', async () => {
+    await listenTo(0);
+    await giveUp();
+    lockScreen.play?.();
+    await settle();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.paused).toBe(false);
+  });
+
+  it('says so at once for audio the browser cannot decode', async () => {
+    await listenTo(0);
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+});

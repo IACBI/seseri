@@ -32,10 +32,15 @@ import {
   pbDuration,
   pbPause,
   pbPaused,
-  pbPlay,
   pbSeekTo,
 } from '../player/engine';
-import { initRecovery, noteUserIntent, resetRecovery, userWantsPlayback } from '../player/recovery';
+import {
+  initRecovery,
+  noteUserIntent,
+  requestPlay,
+  resetRecovery,
+  userWantsPlayback,
+} from '../player/recovery';
 import { initPrefetch, prefetchEpisode } from '../player/prefetch';
 import { downloadEpisode } from '../player/downloads';
 import { isDownloaded, offlineAudioUrl, removeDownload } from '../player/offline';
@@ -733,17 +738,16 @@ export function createPlaybackController(): PlaybackController {
    * while a reload is loading, which is not a pause anyone asked for.
    */
   function underWay(): boolean {
-    return !pbPaused() || (reload !== null && userWantsPlayback());
+    return !pbPaused() || ((reload !== null || !!audio.error) && userWantsPlayback());
   }
 
   function togglePlay(): void {
     if (!playing() || !audio.src) return;
-    if (reload ? showsPlaying : !pbPaused()) {
+    if (reload || audio.error ? showsPlaying : !pbPaused()) {
       noteUserIntent(false);
       pbPause();
     } else {
-      noteUserIntent(true);
-      pbPlay();
+      requestPlay();
     }
   }
 
@@ -1040,9 +1044,10 @@ export function createPlaybackController(): PlaybackController {
     },
     resume: resumeAudioAt,
     onGiveUp: () => {
+      // The element may still be waiting to play; paused, the next press on
+      // play is a play.
+      pbPause();
       audioFailed();
-      setPlaybackState('paused');
-      document.body.classList.remove('is-playing');
     },
   });
 
