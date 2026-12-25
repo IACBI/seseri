@@ -91,6 +91,14 @@ time, .mono {
   text-align: -webkit-match-parent;
   text-align: match-parent;
 }
+/* A Latin title clamped in an Arabic page, or the reverse: the browser puts the
+   "…" after the last word without moving the line, so it was cut off at the
+   box's edge. The box grows by that much and its text stays where it was. */
+[dir="rtl"] :is(.ep-name, .home-sub-name, .p-title, .p-about-text):dir(ltr),
+[dir="ltr"] :is(.ep-name, .home-sub-name, .p-title, .p-about-text):dir(rtl) {
+  padding-inline-end: 0.9em;
+  margin-inline-end: -0.9em;
+}
 
 a { color: var(--accent-ink); }
 
