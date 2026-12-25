@@ -516,6 +516,11 @@ function analyze(cfg) {
       why: 'queue count badge pinned to the corner of its own icon',
     },
     {
+      a: '.ep-item > .ep-open',
+      b: '.ep-act, .ep-act *',
+      why: 'on a phone the row-wide play button runs under the row\'s actions, which are painted over its empty corner and take their own taps; its text there is still checked',
+    },
+    {
       a: '.signal-scrub',
       b: '.np-times *',
       why: 'time labels tuck into the scrubber\'s own bottom padding (explicit negative margin); the bars end 12px above them',
