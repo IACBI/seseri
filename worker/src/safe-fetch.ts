@@ -187,11 +187,32 @@ export async function fetchWithTimeout(
  */
 export const DRAIN_BUDGET_BYTES = 48 * 1024 * 1024;
 
-let inflightBytes = 0;
+/**
+ * What one drain holds, and when that stops being believable.
+ *
+ * A plain counter leaked. When a client disconnects the runtime cancels the
+ * whole request, and a cancelled request's promises never settle: no `finally`,
+ * no timer, so its bytes were never given back. A few closed tabs in the middle
+ * of a large feed left the gauge at its ceiling, and every feed answered `busy`
+ * until the isolate was replaced. A drain cannot outlive its own deadline, so
+ * past it (plus some slack for a late timer) its lease counts for nothing.
+ */
+interface Lease {
+  bytes: number;
+  expiresAt: number;
+}
+const LEASE_GRACE_MS = 5_000;
+const leases = new Set<Lease>();
 
 /** Bytes currently held by drains in this isolate. Exported for testing. */
 export function inflightDrainBytes(): number {
-  return inflightBytes;
+  const now = Date.now();
+  let sum = 0;
+  for (const lease of leases) {
+    if (lease.expiresAt <= now) leases.delete(lease);
+    else sum += lease.bytes;
+  }
+  return sum;
 }
 
 const EMPTY = new Uint8Array(0);
@@ -222,7 +243,8 @@ export async function readCapped(
   if (!reader) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let total = 0;
-  let held = 0;
+  const lease: Lease = { bytes: 0, expiresAt: Date.now() + timeoutMs + LEASE_GRACE_MS };
+  leases.add(lease);
   let expired = false;
   // Cancelling resolves the pending read as done, so the loop below unwinds
   // through the `expired` check rather than waiting for the upstream.
@@ -235,10 +257,9 @@ export async function readCapped(
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      held += value.byteLength;
-      inflightBytes += value.byteLength;
+      lease.bytes = total;
       if (total > maxBytes) throw new Error('too large');
-      if (inflightBytes > budget) throw new Error('busy');
+      if (inflightDrainBytes() > budget) throw new Error('busy');
       chunks.push(value);
     }
     if (expired) throw new Error('read timeout');
@@ -255,7 +276,7 @@ export async function readCapped(
     return out;
   } finally {
     clearTimeout(timer);
-    inflightBytes -= held;
+    leases.delete(lease);
     void reader.cancel().catch(() => {});
   }
 }

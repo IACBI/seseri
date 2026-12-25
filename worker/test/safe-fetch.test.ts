@@ -1,5 +1,5 @@
 import { fetchMock } from './upstream';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   fetchWithTimeout,
   inflightDrainBytes,
@@ -244,6 +244,34 @@ describe('readCapped', () => {
     const parked = readCapped(streamed([bytes(8)], true), 1024, { timeoutMs: 100, budget: 10 });
     await expect(readCapped(streamed([bytes(8)]), 1024, { budget: 10 })).rejects.toThrow('busy');
     await expect(parked).rejects.toThrow('read timeout');
+  });
+
+  it('forgets the bytes of a drain whose request was cancelled', async () => {
+    // A client that disconnects gets its whole request cancelled: the drain's
+    // promise never settles, so neither its timer nor its `finally` runs. A
+    // drain left hanging past its own deadline is what that looks like here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let upstream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        upstream = controller;
+        controller.enqueue(bytes(8));
+      },
+    });
+    const cancelled = readCapped(new Response(body), 1024, { timeoutMs: 30_000 });
+    try {
+      await vi.waitFor(() => expect(inflightDrainBytes()).toBe(8));
+      await expect(readCapped(streamed([bytes(8)]), 1024, { budget: 10 })).rejects.toThrow('busy');
+
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(inflightDrainBytes()).toBe(0);
+      const next = await readCapped(streamed([bytes(8)]), 1024, { budget: 10 });
+      expect(next.byteLength).toBe(8);
+    } finally {
+      vi.useRealTimers();
+      upstream?.close();
+      await cancelled;
+    }
   });
 });
 
