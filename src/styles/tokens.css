@@ -16,7 +16,6 @@
   /* ─ Signature accent — amber dial glow (JS-overridable) ─ */
   --accent: #f2a33c;
   --accent-dim: #bd7f2f;
-  --accent-2: #ffc46b;
   --accent-glow: rgba(242,163,60,0.18);
   --accent-soft: rgba(242,163,60,0.10);
   --accent-text: #1a1510;
