@@ -356,6 +356,30 @@ describe('mergePayload — played marks', () => {
   });
 });
 
+describe('labels filled in after the subscription was made', () => {
+  const bare = { id: 'f1', name: 'Show', artist: '', art: '' };
+  const filled = { ...bare, artist: 'Host', art: 'https://a.example/1.jpg', feedUrl: 'https://f.example/1' };
+
+  it.each([
+    ['at the same stamp', T0, T0],
+    ['when the blank copy is the later one', T0, T0 + 1000],
+  ])('beat a blank copy %s, whichever side holds them', (_label, filledAt, bareAt) => {
+    const a = payload({ subs: { f1: { at: filledAt, meta: filled } } });
+    const b = payload({ subs: { f1: { at: bareAt, meta: bare } } });
+    expect(mergePayload(a, b, NOW).subs['f1']?.meta).toEqual(filled);
+    expect(mergePayload(b, a, NOW).subs['f1']?.meta).toEqual(filled);
+  });
+
+  it('agree on one value when both sides have a different one', () => {
+    const a = payload({ subs: { f1: { at: T0, meta: { ...filled, feedUrl: 'https://f.example/2' } } } });
+    const b = payload({ subs: { f1: { at: T0, meta: { ...filled, art: 'https://a.example/0.jpg' } } } });
+    const ab = mergePayload(a, b, NOW);
+    expect(ab).toEqual(mergePayload(b, a, NOW));
+    expect(mergePayload(ab, b, NOW)).toEqual(ab);
+    expect(mergePayload(ab, a, NOW)).toEqual(ab);
+  });
+});
+
 describe('mergePayload — properties', () => {
   it.each(PAIRS)('is commutative for %s', (_label, a, b) => {
     expect(mergePayload(a, b, NOW)).toEqual(mergePayload(b, a, NOW));

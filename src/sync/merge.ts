@@ -1,3 +1,4 @@
+import type { FeedMeta } from '../feeds/types';
 import type {
   LastPlayedEntry,
   PlayedEntry,
@@ -108,9 +109,27 @@ function subWithAt(e: SubEntry, at: number): SubEntry {
   return out;
 }
 
-function metaKey(e: SubEntry): string {
-  const m = e.meta;
-  return m ? [m.id, m.name, m.artist, m.art].join('\u0000') : '';
+/**
+ * Field by field, because the labels are filled in after the fact: an OPML
+ * import carries a name and an address, and the artwork arrives with the first
+ * sweep, without a new stamp. A filled field therefore beats a blank one.
+ * `first` wins a field both have; null when neither side is the later one, and
+ * the smaller string decides, so argument order cannot.
+ */
+function mergeMeta(a: FeedMeta, b: FeedMeta, first: FeedMeta | null): FeedMeta {
+  const pick = (x = '', y = ''): string => {
+    if (!x || !y || x === y) return x || y;
+    if (first) return first === a ? x : y;
+    return x < y ? x : y;
+  };
+  const feedUrl = pick(a.feedUrl, b.feedUrl);
+  return {
+    id: pick(a.id, b.id),
+    name: pick(a.name, b.name),
+    artist: pick(a.artist, b.artist),
+    art: pick(a.art, b.art),
+    ...(feedUrl ? { feedUrl } : {}),
+  };
 }
 
 function mergeSubEntry(a: SubEntry, b: SubEntry): SubEntry {
@@ -122,8 +141,9 @@ function mergeSubEntry(a: SubEntry, b: SubEntry): SubEntry {
   // having to unsubscribe twice.
   if (a.removed) return subWithAt(b, at);
   if (b.removed) return subWithAt(a, at);
-  if (a.at !== b.at) return subWithAt(a.at > b.at ? a : b, at);
-  return subWithAt(metaKey(a) <= metaKey(b) ? a : b, at);
+  if (!a.meta || !b.meta) return subWithAt(a.meta ? a : b, at);
+  const later = a.at === b.at ? null : a.at > b.at ? a.meta : b.meta;
+  return { at, meta: mergeMeta(a.meta, b.meta, later) };
 }
 
 /** `exactOptionalPropertyTypes` forbids writing `unplayed: undefined`. */
@@ -156,7 +176,7 @@ function normPlayed(
 }
 
 function queueKey(list: QueueSnapshot['list']): string {
-  return list.map((i) => i.feedId + '\u0000' + i.trackId).join('\u0001');
+  return list.map((i) => [i.feedId, i.trackId, i.title, i.feedName].join('\u0000')).join('\u0001');
 }
 
 function mergeQueue(a: QueueSnapshot, b: QueueSnapshot): QueueSnapshot {
