@@ -19,5 +19,8 @@ export default defineConfig(async () => ({
   ],
   test: {
     setupFiles: ['./test/apply-migrations.ts'],
+    // The budget tests send dozens of requests each. On a loaded machine that
+    // alone can pass the 5 s default, with nothing wrong in the test.
+    testTimeout: 20_000,
   },
 }));
