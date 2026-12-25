@@ -305,7 +305,10 @@ async function checkFeed(sub: Subscription, now: number): Promise<InboxItem[] | 
   }
   if (!episodes.length) return [];
 
-  const ordered = chronological(episodes);
+  // An episode dated ahead of now (a typo in the year, a scheduled release)
+  // would stay "the newest" and hide everything published until that day. It
+  // counts from its date on.
+  const ordered = chronological(episodes).filter((e) => !(Date.parse(e.releaseDate) > now));
   const newest = String(ordered[ordered.length - 1]?.trackId ?? '');
   const mark = seen[feedId];
 

@@ -45,6 +45,7 @@ import { DEFAULT_SETTINGS, settings } from '../state/settings';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
+const MINUTE = 60_000;
 
 function sub(id: string, name = 'Show ' + id): Subscription {
   return { id, name, artist: 'Host', art: 'https://img.example/' + id + '.jpg' };
@@ -103,14 +104,14 @@ describe('the first sight of a feed', () => {
       {
         trackId: 'e3',
         trackName: 'Episode 3',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e3.mp3',
         trackTimeMillis: 600_000,
       },
       {
         trackId: 'e4',
         trackName: 'Episode 4',
-        releaseDate: new Date(NOW + 2 * DAY).toUTCString(),
+        releaseDate: new Date(NOW + 2 * MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e4.mp3',
         trackTimeMillis: 600_000,
       },
@@ -165,7 +166,7 @@ describe('the sweep does not repeat itself', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -250,7 +251,7 @@ describe('what the rail shows', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -275,7 +276,7 @@ describe('what the rail shows', () => {
         {
           trackId: 'e1',
           trackName: 'Episode 1',
-          releaseDate: new Date(NOW + DAY).toUTCString(),
+          releaseDate: new Date(NOW + MINUTE).toUTCString(),
           episodeUrl: 'https://cdn.example.com/e1.mp3',
           trackTimeMillis: 600_000,
         },
@@ -299,7 +300,7 @@ describe('what the rail shows', () => {
         {
           trackId: 'e1',
           trackName: 'Fresh',
-          releaseDate: new Date(NOW + DAY).toUTCString(),
+          releaseDate: new Date(NOW + MINUTE).toUTCString(),
           episodeUrl: 'https://cdn.example.com/e1.mp3',
           trackTimeMillis: 600_000,
         },
@@ -330,7 +331,7 @@ describe('auto-download', () => {
       ...Array.from({ length: n }, (_, i) => ({
         trackId: `new${i}`,
         trackName: `New ${i}`,
-        releaseDate: new Date(NOW + (i + 1) * DAY).toUTCString(),
+        releaseDate: new Date(NOW + (i + 1) * MINUTE).toUTCString(),
         episodeUrl: `https://cdn.example.com/new${i}.mp3`,
         trackTimeMillis: 600_000,
       })),
@@ -510,7 +511,7 @@ describe('a sweep that is already running', () => {
       {
         trackId: 'e2',
         trackName: 'Episode 2',
-        releaseDate: new Date(NOW + DAY).toUTCString(),
+        releaseDate: new Date(NOW + MINUTE).toUTCString(),
         episodeUrl: 'https://cdn.example.com/e2.mp3',
         trackTimeMillis: 600_000,
       },
@@ -582,6 +583,28 @@ describe('a sweep that is already running', () => {
     resolveFeed.mockClear();
     await sweepSubscriptions([sub('f1')], { now: later + 1000, force: true });
     expect(resolveFeed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an episode dated in the future', () => {
+  it('does not hide what is published before that date, and is announced on it', async () => {
+    const typo: Episode = {
+      ...(episodes(1, 'typo')[0] as Episode),
+      releaseDate: new Date(NOW + 300 * DAY).toUTCString(),
+    };
+    const ids = () => inbox().map((i) => i.trackId).sort();
+    const sweepAt = async (eps: Episode[], now: number) => {
+      resolveFeed.mockResolvedValue(feed('f1', eps));
+      await sweepSubscriptions([sub('f1')], { now, force: true });
+    };
+    const four = [...episodes(3), { ...(episodes(1, 'n')[0] as Episode), releaseDate: new Date(NOW + MINUTE).toUTCString() }];
+
+    await sweepAt([...episodes(3), typo], NOW);
+    expect(ids()).toEqual([]);
+    await sweepAt([...four, typo], NOW + DAY);
+    expect(ids()).toEqual(['n0']);
+    await sweepAt([...four, typo], NOW + 301 * DAY);
+    expect(ids()).toEqual(['n0', 'typo0']);
   });
 });
 
