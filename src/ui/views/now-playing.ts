@@ -586,7 +586,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
      */
     if (s && ep && !ep.description) {
       const wanted = s.trackId;
-      void loadEpisodeNotes(s.feedId, ep).then((notes) => {
+      void loadEpisodeNotes(s.feedId, ep, s.meta.feedUrl).then((notes) => {
         // The listener may be two episodes further on by the time this lands.
         if (notes && playing()?.trackId === wanted) applyNotes(notes);
       });
