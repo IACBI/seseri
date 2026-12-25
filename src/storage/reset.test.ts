@@ -19,19 +19,22 @@ interface FakeRequest {
   onerror: (() => void) | null;
 }
 
+/** The app is served from a sub-path of an origin it shares. */
+const APP_SCOPE = new URL('/seseri/', location.href).href;
+
 /** Records every deleted cache name so the assertions can be about behaviour. */
 let deletedCaches: string[];
 let cacheKeys: string[];
 let deleteMode: DeleteMode;
 let deletedDbs: string[];
-let unregistered: number;
+let unregistered: string[];
 
 function installFakes(): void {
   deletedCaches = [];
   cacheKeys = ['seseri-shell-abc', 'seseri-audio'];
   deleteMode = 'success';
   deletedDbs = [];
-  unregistered = 0;
+  unregistered = [];
 
   vi.stubGlobal('caches', {
     keys: () => Promise.resolve([...cacheKeys]),
@@ -61,19 +64,24 @@ function installFakes(): void {
     userAgent: 'test',
     serviceWorker: {
       getRegistrations: () =>
-        Promise.resolve([
-          {
-            unregister: () => {
-              unregistered++;
-              return Promise.resolve(true);
-            },
-          },
-        ]),
+        Promise.resolve(
+          // The first is this app's; the others belong to the same origin only.
+          [APP_SCOPE, new URL('/memory-palace/', location.href).href, new URL('/', location.href).href].map(
+            (scope) => ({
+              scope,
+              unregister: () => {
+                unregistered.push(scope);
+                return Promise.resolve(true);
+              },
+            }),
+          ),
+        ),
     },
   });
 }
 
 beforeEach(() => {
+  history.replaceState(null, '', '/seseri/?view=settings');
   installFakes();
   localStorage.clear();
   closeDb.mockClear();
@@ -94,13 +102,31 @@ describe('hardReset', () => {
     expect(localStorage.length).toBe(0);
     expect(deletedCaches.sort()).toEqual(['seseri-audio', 'seseri-shell-abc']);
     expect(deletedDbs).toEqual(['seseri']);
-    expect(unregistered).toBe(1);
+    expect(unregistered).toEqual([APP_SCOPE]);
     expect(report).toEqual({
       localStorage: true,
       caches: true,
       indexedDB: true,
       serviceWorker: true,
     });
+  });
+
+  /**
+   * `iacbi.github.io` serves several unrelated apps, and every kind of browser
+   * storage belongs to the origin rather than to the path.
+   */
+  it("does not touch what other apps on the same origin have stored", async () => {
+    localStorage.setItem('pp_last_rss:https://a.example/feed', '"ep1"');
+    localStorage.setItem('mp-theme', 'dark');
+    localStorage.setItem('flutter.portfolio', '{}');
+    cacheKeys = ['memory-palace-abc', 'flutter-app-cache', 'seseri-shell-abc', 'seseri-audio'];
+
+    await hardReset();
+
+    expect(Object.keys(localStorage).sort()).toEqual(['flutter.portfolio', 'mp-theme']);
+    expect(deletedCaches.sort()).toEqual(['seseri-audio', 'seseri-shell-abc']);
+    expect(deletedDbs).toEqual(['seseri']);
+    expect(unregistered).toEqual([APP_SCOPE]);
   });
 
   it('closes our own connection before deleting, or the delete would block', async () => {
