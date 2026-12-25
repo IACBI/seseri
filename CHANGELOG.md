@@ -4,6 +4,54 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
+## 4.2.24 — 2026-12-25
+
+An independent review of the code, and the fixes it led to. The website, and with
+it the Windows app, already runs them.
+
+### Fixed: playback
+
+- **What plays next no longer changes when you go back to the show.** Opening the
+  page of the show that is playing put its list back in the default order, with
+  any filter typed for another show still applied, and next followed that list.
+- **An episode the system paused stays paused.** After unplugged headphones or a
+  call it could start out loud by itself: on returning to the app, when a copy
+  made in the background was ready, or when the stream stalled.
+- Changing the order of a list while its stored copy is being refreshed is no
+  longer undone.
+
+### Fixed: downloads
+
+- **Deleting a download deletes the one you chose.** If the list changed while the
+  question was open, another episode's file was deleted.
+
+### Fixed: sync
+
+- **Deleted server data stays deleted.** Another device still paired used to upload
+  its own copy again. Now it stops syncing, says why, and keeps what it has; the
+  old code pairs with nothing. The server remembers the deletion for 180 days, so
+  a device away for longer can still upload its copy.
+- **"Delete server data" says so when it fails,** and keeps the code for another
+  try. It used to report success either way.
+- Deleting waits for an upload under way, which could store the data again
+  afterwards.
+- An answer that arrives after pairing with a new code no longer counts for the new
+  pairing, which could leave it on "Sync failed".
+
+### Interface
+
+- The blur behind the tab bar and the dock is back in Chrome. The site had lost it
+  with the move to Vite 8.
+
+### Release tooling
+
+- **The site is published only after every check has passed.** It used to go out
+  beside them, and twice did so with failing tests.
+- The app is built with Vite 8, for the same browsers as before, and linted with
+  ESLint 10. The Worker runs on Hono 5. The patched `glob` and `minimatch` close
+  the two open advisories in the build tools.
+- The Worker change needs no D1 migration.
+
 ## 4.2.23 — 2026-12-25
 
 A review of the whole app: security, stored data, playback, the Worker and the
