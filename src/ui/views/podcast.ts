@@ -518,42 +518,51 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     ensureRendered(s.currentIndex);
     const window = s.filtered.slice(0, renderLimit);
     const ids = window.map((ep) => String(ep.trackId));
-    const sameList =
-      ids.length === renderedIds.length && ids.every((id, i) => renderedIds[i] === id);
+    // The rows already there are the start of this list. Growing the window
+    // then adds to them: rebuilding made each batch cost as much as all the
+    // batches before it, while the reader was scrolling.
+    const keeps =
+      renderedIds.length > 0 &&
+      renderedIds.length <= ids.length &&
+      renderedIds.every((id, i) => ids[i] === id);
+    const kept = keeps ? renderedIds.length : 0;
 
-    if (!sameList) {
-      // Order, filter, feed or window changed — rebuild once.
-      resetRowCache();
+    if (!keeps) resetRowCache();
+    window.slice(0, kept).forEach((ep, i) => {
+      const id = ids[i] as string;
+      const sig = rowSignature(ep, i, s, S, qPos);
+      if (rowSigs.get(id) === sig) {
+        const row = rowEls.get(id);
+        if (row) paintProgress(row, id);
+        return;
+      }
+      const next = episodeRow(ep, i, s, S, qPos);
+      rowEls.get(id)?.replaceWith(next);
+      rowEls.set(id, next);
+      rowSigs.set(id, sig);
+    });
+    if (kept < ids.length) {
       const frag = document.createDocumentFragment();
-      window.forEach((ep, i) => {
+      for (let i = kept; i < window.length; i++) {
+        const ep = window[i] as Episode;
         const id = ids[i] as string;
         const row = episodeRow(ep, i, s, S, qPos);
         rowEls.set(id, row);
         rowSigs.set(id, rowSignature(ep, i, s, S, qPos));
         frag.append(row);
-      });
+      }
       const remaining = s.filtered.length - window.length;
       if (remaining > 0) frag.append(growButton(remaining));
       else growObserver?.disconnect();
       renderedIds = ids;
-      epList.replaceChildren(frag);
-      applyRovingTabindex();
-    } else {
-      window.forEach((ep, i) => {
-        const id = ids[i] as string;
-        const sig = rowSignature(ep, i, s, S, qPos);
-        if (rowSigs.get(id) === sig) {
-          const row = rowEls.get(id);
-          if (row) paintProgress(row, id);
-          return;
-        }
-        const next = episodeRow(ep, i, s, S, qPos);
-        rowEls.get(id)?.replaceWith(next);
-        rowEls.set(id, next);
-        rowSigs.set(id, sig);
-      });
-      applyRovingTabindex();
+      if (keeps) {
+        epList.querySelector('.ep-more')?.remove();
+        epList.append(frag);
+      } else {
+        epList.replaceChildren(frag);
+      }
     }
+    applyRovingTabindex();
     epList.setAttribute('aria-busy', 'false');
 
     // Only follow the playing episode when it actually changes. Doing it on

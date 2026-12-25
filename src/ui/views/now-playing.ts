@@ -154,6 +154,8 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   const art = must<HTMLImageElement>('npArt');
   const artWebp = must<HTMLSourceElement>('npArtWebp');
   const feedLine = initMarquee(must('npFeed'));
+  // The closed sheet still has layout, so its label would drift unseen.
+  feedLine.setActive(false);
   const titleEl = must('nowTitle');
   const elTCur = must('tCur');
   const elTTot = must('tTot');
@@ -864,6 +866,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     el.inert = false;
     el.setAttribute('aria-modal', 'true');
     el.classList.add('open');
+    feedLine.setActive(true);
     must('npClose').focus({ preventScroll: true });
     hist.opened();
     // Inerting .app-frame restyles and re-walks the accessibility tree of the
@@ -880,6 +883,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   function hide(): boolean {
     if (!isOpen()) return false;
     el.classList.remove('open');
+    feedLine.setActive(false);
     setBackgroundInert(false);
     lastFocus?.focus({ preventScroll: true });
     lastFocus = null;

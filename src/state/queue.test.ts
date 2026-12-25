@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearQueue,
-  dequeueNext,
   enqueue,
   loadQueue,
   moveInQueue,
@@ -78,6 +77,18 @@ describe('removeFromQueue', () => {
     removeFromQueue({ feedId: 'other', trackId: 'a' });
     expect(ids()).toEqual(['f1/a']);
   });
+
+  it('does not restamp a queue it changes nothing in, which would wipe the other device’s on sync', () => {
+    const before = queueSnapshot().at;
+    vi.useFakeTimers();
+    vi.setSystemTime(before + 60_000);
+    try {
+      removeFromQueue({ feedId: 'f1', trackId: 'x' });
+      expect(queueSnapshot().at).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('queuePosition', () => {
@@ -106,63 +117,6 @@ describe('queuePositions', () => {
       ['b', 3],
     ]);
     expect([...queuePositions('f2')]).toEqual([['x', 2]]);
-  });
-});
-
-describe('dequeueNext', () => {
-  it('pops and returns the head, shrinking the queue', () => {
-    enqueue(item('f1', 'a'));
-    enqueue(item('f1', 'b'));
-    expect(dequeueNext()?.trackId).toBe('a');
-    expect(ids()).toEqual(['f1/b']);
-  });
-
-  it('returns undefined on an empty queue', () => {
-    expect(dequeueNext()).toBeUndefined();
-    expect(ids()).toEqual([]);
-  });
-
-  it('does not restamp an empty queue, which would wipe the other device’s on sync', () => {
-    const before = queueSnapshot().at;
-    vi.useFakeTimers();
-    vi.setSystemTime(before + 60_000);
-    try {
-      expect(dequeueNext({ feedId: 'f1', trackId: 'x' })).toBeUndefined();
-      expect(queueSnapshot().at).toBe(before);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('skips the just-ended episode before popping the next', () => {
-    enqueue(item('f1', 'a'));
-    enqueue(item('f1', 'b'));
-    enqueue(item('f1', 'c'));
-    expect(dequeueNext({ feedId: 'f1', trackId: 'a' })?.trackId).toBe('b');
-    expect(ids()).toEqual(['f1/c']);
-  });
-
-  it('removes the ended episode even when it is not at the head', () => {
-    enqueue(item('f1', 'a'));
-    enqueue(item('f1', 'b'));
-    enqueue(item('f1', 'c'));
-    expect(dequeueNext({ feedId: 'f1', trackId: 'b' })?.trackId).toBe('a');
-    expect(ids()).toEqual(['f1/c']);
-  });
-
-  it('returns undefined when the only queued episode is the one that ended', () => {
-    enqueue(item('f1', 'a'));
-    expect(dequeueNext({ feedId: 'f1', trackId: 'a' })).toBeUndefined();
-    expect(ids()).toEqual([]);
-  });
-
-  it('hands back the next episode even when it belongs to another feed', () => {
-    // Cross-feed auto-next is the whole point of carrying feedId on the entry.
-    enqueue(item('f2', 'x'));
-    expect(dequeueNext({ feedId: 'f1', trackId: 'a' })).toMatchObject({
-      feedId: 'f2',
-      trackId: 'x',
-    });
   });
 });
 

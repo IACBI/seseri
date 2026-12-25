@@ -1177,7 +1177,7 @@ export function createPlaybackController(): PlaybackController {
     const p = playing();
     if (!p) return;
     // Queue wins over plain list order, and may point at another feed.
-    if (queuePosition(p)) removeFromQueue(p);
+    removeFromQueue(p);
     if (queue().length) {
       void playFromQueue();
       return;
