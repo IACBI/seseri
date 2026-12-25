@@ -285,7 +285,7 @@ The full sequence, with the traps, is in `CLAUDE.md` (Releasing); the manual
 checks are in [TESTPLAN.md](TESTPLAN.md).
 
 - [ ] `npm run verify` green (lint, typecheck, app and Worker unit tests, build).
-- [ ] `npm run smoke` green (nine headless browser smokes, @@SMOKES@@ assertions).
+- [ ] `npm run smoke` green (nine headless browser smokes, 118 assertions).
 - [ ] The version raised in all seven places — `version-sync.test.ts` checks.
 - [ ] `CHANGELOG.md`, `README.md` (both languages) and `docs/TESTPLAN.md` updated
       for anything that changed behaviour; screenshots regenerated if the UI
