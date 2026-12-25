@@ -463,7 +463,8 @@ opened from Apple move from Apple's ids to the feed's.
       the row does not show "downloaded".
 - [ ] Press the same episode again → it downloads from the start.
 - [ ] Settings → **Download new episodes** on: new episodes of followed shows
-      download in the background, at most five per check.
+      download in the background, at most five per check: the newest ones, or
+      of a serial the earliest.
 - [ ] Settings → **Delete the download once heard** on: a finished episode's
       copy is deleted; **one left half-way is not.**
 - [ ] On mobile data with "Wi-Fi only" chosen, automatic downloads stop (where

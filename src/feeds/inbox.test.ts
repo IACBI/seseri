@@ -325,24 +325,82 @@ describe('what the rail shows', () => {
   });
 });
 
+/** `n` episodes out after `NOW`, oldest first, `every` minutes apart. */
+function published(n: number, prefix = 'new', every = 1): Episode[] {
+  return Array.from({ length: n }, (_, i) => ({
+    trackId: `${prefix}${i}`,
+    trackName: `New ${i}`,
+    releaseDate: new Date(NOW + (i + 1) * every * MINUTE).toUTCString(),
+    episodeUrl: `https://cdn.example.com/${prefix}${i}.mp3`,
+    trackTimeMillis: 600_000,
+  }));
+}
+
+/** Follow every show at two episodes, then sweep again once `fresh` are out. */
+async function publishAll(fresh: Record<string, Episode[]>): Promise<void> {
+  const subs = Object.keys(fresh).map((id) => sub(id));
+  let out = false;
+  resolveFeed.mockImplementation(async (req: { id?: string; url?: string }) => {
+    const id = Object.keys(fresh).find((k) => JSON.stringify(req).includes(k)) ?? '';
+    return feed(id, [...episodes(2, id + '-'), ...(out ? (fresh[id] ?? []) : [])]);
+  });
+  await sweepSubscriptions(subs, { now: NOW });
+  out = true;
+  await sweepSubscriptions(subs, { now: NOW + CHECK_EVERY_MS + 1 });
+}
+
+describe('the newest come first', () => {
+  const ids = (): string[] => pendingInbox().map((i) => i.trackId);
+
+  it('in the list on Home, across shows, whatever the ids look like', async () => {
+    await publishAll({
+      f1: published(3, 'a', 4), // out at 4, 8 and 12 minutes
+      f2: published(2, 'z', 5), // out at 5 and 10
+    });
+    expect(ids()).toEqual(['a2', 'z1', 'a1', 'z0', 'a0']);
+  });
+
+  it('when the list overflows, so the oldest are the ones dropped', async () => {
+    const many = published(210).map((e, i) => ({
+      ...e,
+      releaseDate: new Date(NOW + (i + 1) * 1000).toUTCString(),
+    }));
+    await publishAll({ f1: many });
+    expect(inbox()).toHaveLength(200);
+    expect(ids()[0]).toBe('new209');
+    expect(ids().at(-1)).toBe('new10');
+  });
+
+  it('by the show’s own numbering when a season is out on one date', async () => {
+    const at = new Date(NOW + MINUTE).toUTCString();
+    const season = published(3).map((e, i) => ({ ...e, releaseDate: at, season: 1, episode: i + 1 }));
+    await publishAll({ f1: [season[2]!, season[0]!, season[1]!] });
+    expect(ids()).toEqual(['new2', 'new1', 'new0']);
+  });
+
+  it('and a show without dates after those that have them, in its own order', async () => {
+    const undated = (n: number): Episode[] =>
+      published(n, 'u').map((e) => ({ ...e, releaseDate: '' })).reverse(); // as such feeds are
+    let out = false;
+    resolveFeed.mockImplementation(async (req: unknown) =>
+      JSON.stringify(req).includes('f1')
+        ? feed('f1', undated(out ? 3 : 1))
+        : feed('f2', [...episodes(2), ...(out ? published(1, 'z') : [])]),
+    );
+    const subs = [sub('f1'), sub('f2')];
+    await sweepSubscriptions(subs, { now: NOW });
+    out = true;
+    await sweepSubscriptions(subs, { now: NOW + CHECK_EVERY_MS + 1 });
+    expect(ids()).toEqual(['z0', 'u2', 'u1']);
+  });
+});
+
 describe('auto-download', () => {
-  /** Grow `f1` by `n` episodes past the two it starts with. */
-  async function publish(n: number): Promise<void> {
-    resolveFeed.mockResolvedValue(feed('f1', episodes(2)));
-    await sweepSubscriptions([sub('f1')], { now: NOW });
-    const grown = [
-      ...episodes(2),
-      ...Array.from({ length: n }, (_, i) => ({
-        trackId: `new${i}`,
-        trackName: `New ${i}`,
-        releaseDate: new Date(NOW + (i + 1) * MINUTE).toUTCString(),
-        episodeUrl: `https://cdn.example.com/new${i}.mp3`,
-        trackTimeMillis: 600_000,
-      })),
-    ];
-    resolveFeed.mockResolvedValue(feed('f1', grown));
-    await sweepSubscriptions([sub('f1')], { now: NOW + CHECK_EVERY_MS + 1 });
-  }
+  const publish = (n: number): Promise<void> => publishAll({ f1: published(n) });
+  const downloaded = (): string[] =>
+    (startDownload.mock.calls as unknown as Array<[Episode, string]>).map((c) =>
+      String(c[0].trackId),
+    );
 
   it('downloads nothing while the setting is off — which is the default', async () => {
     await publish(3);
@@ -353,12 +411,8 @@ describe('auto-download', () => {
     settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
     await publish(3);
     expect(startDownload).toHaveBeenCalledTimes(3);
-    const started = startDownload.mock.calls as unknown as Array<[Episode, string]>;
-    expect(started.map((c) => c[0].trackId)).toEqual([
-      'new0',
-      'new1',
-      'new2',
-    ]);
+    // Newest first: if the connection goes, that is the one to have.
+    expect(downloaded()).toEqual(['new2', 'new1', 'new0']);
   });
 
   it('caps how many it starts at once', async () => {
@@ -367,6 +421,28 @@ describe('auto-download', () => {
     settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
     await publish(12);
     expect(startDownload).toHaveBeenCalledTimes(5);
+  });
+
+  it('spends the cap on the newest, not on the oldest', async () => {
+    settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
+    await publish(12);
+    expect(downloaded()).toEqual(['new11', 'new10', 'new9', 'new8', 'new7']);
+  });
+
+  it('picks the newest across all shows, not show by show', async () => {
+    settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
+    await publishAll({ f1: published(8, 'daily'), f2: published(1, 'weekly', 20) });
+    expect(downloaded()).toEqual(['weekly0', 'daily7', 'daily6', 'daily5', 'daily4']);
+  });
+
+  it('takes a serial from its earliest new episode, as it is heard', async () => {
+    settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
+    getCachedFeed.mockImplementation(async (id: string) => ({
+      feed: { ...feed(id, []), serial: id === 'f1' },
+    }));
+    // A season at once, and one newer episode of an ordinary show.
+    await publishAll({ f1: published(8, 's'), f2: published(1, 'talk', 20) });
+    expect(downloaded()).toEqual(['talk0', 's0', 's1', 's2', 's3']);
   });
 
   it('respects the connection, not just the setting', async () => {

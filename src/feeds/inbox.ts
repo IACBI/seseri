@@ -171,7 +171,8 @@ function persistSeen(): void {
 }
 
 /**
- * What the badge and the Home rail show: unheard finds, newest first.
+ * What the badge and the Home rail show: unheard finds, newest first. Within
+ * one sweep that is the order they are stored in, so the sort leaves ties alone.
  *
  * Filtered through `isPlayed` rather than pruned on play, which is what makes
  * this work across devices without syncing the inbox itself — the played marks
@@ -180,7 +181,7 @@ function persistSeen(): void {
 export function pendingInbox(): InboxItem[] {
   return inbox()
     .filter((i) => !isPlayed(i.trackId, i.trackTimeMillis))
-    .sort((a, b) => b.foundAt - a.foundAt || (a.trackId < b.trackId ? -1 : 1));
+    .sort((a, b) => b.foundAt - a.foundAt);
 }
 
 export function dismissInboxItem(feedId: string, trackId: string): void {
@@ -210,6 +211,28 @@ export function newSince(list: readonly Episode[], mark: SeenMark): Episode[] {
   });
 }
 
+/**
+ * Newest first across shows, from finds listed oldest first within each show.
+ * Equal dates keep the order of the shows, and within one its own order; an
+ * undated episode comes last.
+ */
+function newestFirst<T extends { feedId: string }>(
+  finds: readonly T[],
+  released: (find: T) => string,
+): T[] {
+  const shows = new Map<string, T[]>();
+  for (const find of finds) {
+    const show = shows.get(find.feedId);
+    if (show) show.push(find);
+    else shows.set(find.feedId, [find]);
+  }
+  return [...shows.values()]
+    .flatMap((show) => show.reverse())
+    .map((find) => ({ find, at: Date.parse(released(find)) || 0 }))
+    .sort((a, b) => b.at - a.at)
+    .map((k) => k.find);
+}
+
 export interface SweepResult {
   checked: number;
   skipped: number;
@@ -235,8 +258,8 @@ export function sweepMessage(r: SweepResult): [string, 'info' | 'error'] {
  *
  * Capped per sweep: a show that publishes daily and has not been opened for a
  * month would otherwise start thirty transfers at once on the first launch
- * after a holiday. The newest are the ones a listener wants first, and the rest
- * are one tap away in the list.
+ * after a holiday. The newest are the ones a listener wants first (of a serial,
+ * the earliest), and the rest are one tap away in the list.
  */
 const AUTO_DOWNLOAD_PER_SWEEP = 5;
 
@@ -244,7 +267,18 @@ async function autoDownload(found: ReadonlyArray<{ ep: Episode; feedId: string }
   const policy = settings().autoDownload;
   if (policy === 'never' || !found.length) return;
   if (!transferAllowed(policy)) return;
-  for (const { ep, feedId } of found.slice(0, AUTO_DOWNLOAD_PER_SWEEP)) {
+  const wanted = newestFirst(found, (f) => f.ep.releaseDate).slice(0, AUTO_DOWNLOAD_PER_SWEEP);
+  for (const show of new Set(wanted.map((f) => f.feedId))) {
+    // A serial is heard from the start: its share of the five is its earliest
+    // finds. The sweep itself does not ask for the show type, the cache has it.
+    const cached = await getCachedFeed(show).catch(() => undefined);
+    if (!cached?.feed.serial) continue;
+    const inOrder = found.filter((f) => f.feedId === show).values();
+    wanted.forEach((f, i) => {
+      if (f.feedId === show) wanted[i] = inOrder.next().value ?? f;
+    });
+  }
+  for (const { ep, feedId } of wanted) {
     // Sequential on purpose: these are tens of megabytes each, and the point is
     // to have them by the time the listener looks, not to saturate the radio.
     await startDownload(ep, feedId).catch(() => undefined);
@@ -425,7 +459,8 @@ async function runSweep(
       if (added.length) {
         // Newest first, then trimmed: an overflowing list should lose the
         // oldest news rather than refuse the newest.
-        const next = [...added, ...inbox()].slice(0, MAX_INBOX);
+        const news = newestFirst(added, (i) => i.releaseDate);
+        const next = [...news, ...inbox()].slice(0, MAX_INBOX);
         persistInbox(next);
       }
     }
