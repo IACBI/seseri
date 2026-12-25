@@ -134,7 +134,8 @@ img { max-width: 100%; }
 
 /* ─ Brand: wordmark sheen — a soft signal sweeps through "Seseri" ─
    The 0% frame parks the shine off-canvas, so the resting/reduced-motion
-   state reads as plain text. */
+   state reads as plain text. Twice, then it rests: clipped to text it is
+   repainted on every frame, for as long as the page is open. */
 .wm {
   background: linear-gradient(
     100deg,
@@ -149,7 +150,7 @@ img { max-width: 100%; }
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: wm-sweep 7s var(--ease-smooth) infinite;
+  animation: wm-sweep 7s var(--ease-smooth) 2;
 }
 @keyframes wm-sweep {
   0%, 46% { background-position: 100% 0; }
