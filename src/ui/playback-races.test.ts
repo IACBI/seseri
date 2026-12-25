@@ -34,6 +34,7 @@ import { playing } from '../player/session';
 import { clearQueue, enqueue, queue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { clearPlayed, isPlayed } from '../storage/played';
+import { getProgress } from '../storage/progress';
 
 const FEED = 'https://feeds.example.com/races';
 const ITUNES = 'itunes.apple.com';
@@ -384,5 +385,27 @@ describe('the queue at the end of an episode', () => {
 
     await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
     expect(queue()).toEqual([]);
+  });
+});
+
+describe('the archive giving a playing episode a new id', () => {
+  it('keeps following it, so its position is saved where the show now looks', async () => {
+    const other = 'https://feeds.example.com/other';
+    feeds.set(other, () => new Response(feedXml(['o1'])));
+    await listenTo(0);
+    const source = audio.src;
+    ctl.openFeed({ kind: 'rss', url: other });
+    await waitFor(() => ctl.session().filtered.length === 1, 'the other show');
+
+    const renamed = feedXml(['s2', 's1', 's3']).replace('<guid>s1</guid>', '<guid>new</guid>');
+    feeds.set(FEED, () => new Response(renamed));
+    ctl.openFeed({ kind: 'rss', url: FEED });
+    await waitFor(() => ctl.session().episodes[1]?.trackId === 'new', 'the refreshed list');
+
+    expect(playing()).toMatchObject({ trackId: 'new', index: 1 });
+    expect(audio.src).toBe(source);
+    at = 320;
+    audio.dispatchEvent(new Event('seeked'));
+    expect(getProgress('new')).toBe(320);
   });
 });

@@ -22,6 +22,7 @@ import type { Episode, FeedMeta, FeedRequest, ResolvedFeed } from '../feeds/type
 import { signal, type Signal } from '../state/signals';
 import { resolveFeed } from '../feeds/resolve';
 import { feedIdOf, requestFromFeedId } from '../feeds/feed-id';
+import { buildEpisodeRemap } from '../feeds/archive';
 import { chronological } from '../feeds/order';
 import { t, currentLang } from '../i18n';
 import { httpsOnly } from '../lib/safe';
@@ -507,9 +508,20 @@ export function createPlaybackController(): PlaybackController {
   function adoptRefreshedEpisodes(meta: FeedMeta, episodes: Episode[]): void {
     const p = playing();
     if (!p || p.feedId !== meta.id) return;
-    const index = episodes.findIndex((e) => String(e.trackId) === p.trackId);
-    if (index < 0) return;
-    playing.set({ ...p, meta, episodes, index });
+    let index = episodes.findIndex((e) => String(e.trackId) === p.trackId);
+    let trackId = p.trackId;
+    if (index < 0) {
+      // The archive switch gives the same audio a new id. Its saved position has
+      // moved there, so what is playing has to be saved there as well.
+      const now = p.episodes[p.index];
+      const id = now && buildEpisodeRemap([now], episodes)[0]?.[1];
+      if (!id) return;
+      index = episodes.findIndex((e) => String(e.trackId) === id);
+      trackId = id;
+      if (loadedTrackId === p.trackId) loadedTrackId = id;
+    }
+    playing.set({ ...p, meta, episodes, index, trackId });
+    markPlayingRow();
   }
 
   // ── playback ─────────────────────────────────────────────────────
