@@ -67,8 +67,9 @@ app.use(
     // worker would advertise whatever the caller asked for. Pin the list.
     allowHeaders: ['content-type', 'x-sync-id', 'if-match'],
     // A cross-origin response hides these from the page unless they are named,
-    // and the client cannot follow compare-and-set without reading ETag.
-    exposeHeaders: ['etag', 'x-sync-time', 'x-sync-conflict'],
+    // and the client cannot follow compare-and-set without reading ETag, or wait as
+    // long as a refusal asks without reading Retry-After.
+    exposeHeaders: ['etag', 'x-sync-time', 'x-sync-conflict', 'retry-after'],
     maxAge: 86400,
   }),
 );

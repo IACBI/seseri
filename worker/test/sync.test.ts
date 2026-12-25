@@ -426,6 +426,11 @@ describe('CORS', () => {
     expect(exposed).toContain('x-sync-time');
   });
 
+  it('exposes retry-after, so a refused page knows how long to stay away', async () => {
+    const exposed = (await syncCall('GET')).headers.get('access-control-expose-headers') ?? '';
+    expect(exposed.toLowerCase()).toContain('retry-after');
+  });
+
   it.each([
     ['a foreign origin', 'https://evil.example'],
     ['no origin at all', null],
