@@ -31,7 +31,7 @@ import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
 import { userWantsPlayback } from '../player/recovery';
 import { playing } from '../player/session';
-import { clearQueue } from '../state/queue';
+import { clearQueue, enqueue, queue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { clearPlayed, isPlayed } from '../storage/played';
 
@@ -340,5 +340,49 @@ describe('an episode that ends while the next one is being looked up', () => {
     await waitFor(() => audio.src.includes('s2.mp3'), 'the new episode to load');
     expect(playing()?.trackId).toBe('s2');
     expect(userWantsPlayback()).toBe(true);
+  });
+});
+
+describe('the queue at the end of an episode', () => {
+  const QUEUED = 'https://feeds.example.com/queued';
+  const fromQueued = { feedId: 'rss:' + QUEUED, trackId: 'q1', title: 'q1', feedName: 'Queued' };
+  const s3 = { feedId: 'rss:' + FEED, trackId: 's3', title: 's3', feedName: 'Show' };
+
+  it('gives way to an episode the listener starts while it is looking', async () => {
+    let answer!: (res: Response) => void;
+    feeds.set(QUEUED, () => new Promise((resolve) => (answer = resolve)));
+    await listenTo(0);
+    enqueue(fromQueued);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => answer !== undefined, 'the queued show to be requested');
+
+    await listenTo(2);
+    answer(new Response(feedXml(['q1']), { status: 200 }));
+    await settle(100);
+
+    expect(playing()?.trackId).toBe('s3');
+    expect(queue().map((q) => q.trackId)).toEqual(['q1']);
+  });
+
+  it('passes over an episode it cannot reach and keeps it', async () => {
+    feeds.set(QUEUED, () => new Response('', { status: 500 }));
+    await listenTo(0);
+    enqueue({ ...fromQueued, trackId: 'q9' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the reachable episode to load');
+    expect(queue().map((q) => q.trackId)).toEqual(['q9']);
+    expect(toast).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it('drops an episode its show no longer lists', async () => {
+    feeds.set(QUEUED, () => new Response(feedXml(['q2']), { status: 200 }));
+    await listenTo(0);
+    enqueue({ ...fromQueued, trackId: 'gone' });
+    audio.dispatchEvent(new Event('ended'));
+
+    await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
+    expect(queue()).toEqual([]);
   });
 });

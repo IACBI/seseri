@@ -66,8 +66,8 @@ import {
 import { getLastPlayed, getProgress, setLastPlayed, setProgress } from '../storage/progress';
 import { playing, nowPlayingLabel, type PlayingSession } from '../player/session';
 import {
-  dequeueNext,
   enqueue,
+  queue,
   queuePosition,
   removeFromQueue,
   type QueueItem,
@@ -272,6 +272,8 @@ export function createPlaybackController(): PlaybackController {
    * its `timeupdate` would save the old episode's position under the new id.
    */
   let loadedTrackId: string | null = null;
+  /** Counts starts and stops, so work that awaited can tell it was overtaken. */
+  let startSeq = 0;
   /** Set while a source swapped in by `resumeAudioAt` has yet to load. */
   let reload: object | null = null;
   /** What the play buttons show, which is what pressing one has to undo. */
@@ -524,6 +526,7 @@ export function createPlaybackController(): PlaybackController {
     const ep = next.episodes[next.index];
     if (!ep || !next.trackId) return;
 
+    startSeq++;
     noteUserIntent(autoplay);
     playing.set(next);
     markPlayingRow();
@@ -553,8 +556,9 @@ export function createPlaybackController(): PlaybackController {
   ): Promise<void> {
     // Asks storage directly rather than the browsed feed's `downloadedIds`,
     // which is the wrong set for a queued episode from another feed.
+    const seq = startSeq;
     const local = await offlineAudioUrl(id);
-    if (playing()?.trackId !== id) {
+    if (seq !== startSeq) {
       if (local) URL.revokeObjectURL(local); // user moved on during the lookup
       return;
     }
@@ -870,42 +874,71 @@ export function createPlaybackController(): PlaybackController {
   }
 
   /**
+   * Play the first queued episode that can be played. One whose show cannot be
+   * reached right now is passed over and stays queued; one its show no longer
+   * lists is dropped.
+   */
+  async function playFromQueue(): Promise<void> {
+    // Finding an episode can take a network request, and whatever the listener
+    // starts meanwhile wins over it.
+    const seq = startSeq;
+    const overtaken = (): boolean => seq !== startSeq || userWantsPlayback();
+    let unreachable = false;
+    let gone = false;
+    for (const item of queue().slice()) {
+      if (!queuePosition(item)) continue; // removed while an earlier one was tried
+      const outcome = await playQueueItem(item, overtaken);
+      if (outcome === 'done') return;
+      if (outcome === 'gone') {
+        removeFromQueue(item);
+        gone = true;
+      } else unreachable = true;
+    }
+    if (unreachable) toast(t('audio_err'), 'error');
+    else if (gone) toast(t('ep_not_found'), 'error');
+  }
+
+  /**
    * Play a queued episode, which may belong to a feed that is neither playing
    * nor on screen: the playing session is rebuilt from the cached feed, or from
-   * the network when it was never cached.
+   * the network when it was never cached. `done` also covers being overtaken.
    */
-  async function playQueueItem(item: QueueItem): Promise<void> {
+  async function playQueueItem(
+    item: QueueItem,
+    overtaken: () => boolean,
+  ): Promise<'done' | 'gone' | 'unreachable'> {
     const fromList = (meta: FeedMeta, episodes: Episode[]): boolean => {
+      if (overtaken()) return true;
       const index = episodes.findIndex((e) => String(e.trackId) === item.trackId);
       if (index < 0) return false;
+      removeFromQueue(item);
       start({ feedId: meta.id, meta, episodes, index, trackId: item.trackId }, true);
       return true;
     };
 
     const p = playing();
-    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes)) return;
+    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes)) return 'done';
     const s = session();
-    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered)) return;
+    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered)) return 'done';
 
     const dir = settings().defaultSort;
 
     const cached = await getCachedFeed(item.feedId);
     const cachedAsc = opensOldestFirst(dir, cached?.feed.serial);
     if (cached && fromList(cached.feed.meta, sortEpisodes(cached.feed.episodes, cachedAsc))) {
-      return;
+      return 'done';
     }
 
     const req = requestFromFeedId(item.feedId);
-    if (!req) return;
+    if (!req) return 'gone';
     try {
       const resolved = await resolveFeed(req, {});
       void putCachedFeed(resolved);
       const sortAsc = opensOldestFirst(dir, resolved.serial);
-      if (fromList(resolved.meta, sortEpisodes(resolved.episodes, sortAsc))) return;
+      return fromList(resolved.meta, sortEpisodes(resolved.episodes, sortAsc)) ? 'done' : 'gone';
     } catch {
-      /* reported below */
+      return overtaken() ? 'done' : 'unreachable';
     }
-    toast(t('ep_not_found'), 'error');
   }
 
   // ── downloads ────────────────────────────────────────────────────
@@ -1034,6 +1067,7 @@ export function createPlaybackController(): PlaybackController {
   }
 
   function reset(): void {
+    startSeq++;
     noteUserIntent(false);
     // Unloaded, not just paused: a headset's play button would otherwise start
     // audio that no surface in the app shows any more.
@@ -1094,9 +1128,9 @@ export function createPlaybackController(): PlaybackController {
     const p = playing();
     if (!p) return;
     // Queue wins over plain list order, and may point at another feed.
-    const nextQueued = dequeueNext({ feedId: p.feedId, trackId: p.trackId });
-    if (nextQueued) {
-      void playQueueItem(nextQueued);
+    if (queuePosition(p)) removeFromQueue(p);
+    if (queue().length) {
+      void playFromQueue();
       return;
     }
     if (settings().autoNext && p.index < p.episodes.length - 1) {
