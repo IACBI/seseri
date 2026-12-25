@@ -27,8 +27,8 @@ interface.
   the way out and put it back. The question now names all that is deleted:
   subscriptions, queue, downloads, progress and settings.
 - **"Clear all progress" stays cleared,** and reaches your paired devices instead
-  of coming back from them. A history of more than 1,500 episodes can still
-  partly return.
+  of coming back from them; the question says so. A history of more than 1,500
+  episodes can still partly return.
 - **Two open windows no longer overwrite each other.** Subscriptions, queue,
   marks, settings and pairing follow a change made in the other one. A new
   theme or language shows there after a reload.
@@ -93,6 +93,15 @@ interface.
   have translated names.
 - A custom sleep time left empty is marked as invalid; it used to stop playback
   a minute later.
+
+### Performance
+
+- **Less work while something plays.** A title drifting across the dock no longer
+  repaints on every frame. The wordmark shines twice and then rests, instead of
+  for as long as the page is open. Nothing drifts on a closed Now Playing sheet
+  or in a hidden tab.
+- **Scrolling a long show does less work.** The list adds rows as you go; each batch
+  used to rebuild every row before it.
 
 ### Accessibility
 
