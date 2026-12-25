@@ -57,13 +57,18 @@ export function loadProgress(): void {
 function stampPointers(): void {
   // Pointers written before the sidecar existed report 0 rather than going
   // missing, so a first sync merges them instead of ignoring them.
-  for (const key of local.keys(LAST_PREFIX)) {
-    // `pp_last_at` (the stamp map) and `pp_last_feed` share the prefix but are
-    // not per-feed pointers; counting them made a phantom feed "at"/"feed".
-    if (key === 'pp_last_at' || key === 'pp_last_feed') continue;
-    const feedId = key.slice(LAST_PREFIX.length);
+  for (const feedId of pointerFeeds()) {
     if (!(feedId in lastAt)) lastAt[feedId] = 0;
   }
+}
+
+function pointerFeeds(): string[] {
+  return local
+    .keys(LAST_PREFIX)
+    // `pp_last_at` (the stamp map) and `pp_last_feed` share the prefix but are
+    // not per-feed pointers; counting them made a phantom feed "at"/"feed".
+    .filter((key) => key !== 'pp_last_at' && key !== 'pp_last_feed')
+    .map((key) => key.slice(LAST_PREFIX.length));
 }
 
 /**
@@ -201,6 +206,25 @@ export function setLastPlayed(feedId: string, episodeId: string): void {
   local.rawSet(LAST_PREFIX + feedId, episodeId);
   lastAt[feedId] = Date.now();
   local.set('pp_last_at', lastAt);
+}
+
+/** Every per-feed pointer, for the backup file. */
+export function lastPlayedPointers(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const feedId of pointerFeeds()) {
+    const ep = getLastPlayed(feedId);
+    if (ep) out[feedId] = ep;
+  }
+  return out;
+}
+
+/** Replace the stored pointers with a backup's, dropping whatever does not fit. */
+export function restoreLastPlayed(pointers: object): void {
+  for (const feedId of pointerFeeds()) local.remove(LAST_PREFIX + feedId);
+  for (const [feedId, ep] of Object.entries(pointers)) {
+    if (!feedId || feedId === 'at' || feedId === 'feed') continue;
+    if (typeof ep === 'string' && ep) local.rawSet(LAST_PREFIX + feedId, ep);
+  }
 }
 
 /**

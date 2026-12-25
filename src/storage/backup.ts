@@ -1,6 +1,6 @@
 import { loadSettings } from '../state/settings';
 import { local } from './local';
-import { loadProgress } from './progress';
+import { lastPlayedPointers, loadProgress, restoreLastPlayed } from './progress';
 
 /**
  * The JSON backup: which keys it carries, and how a file is written back.
@@ -35,6 +35,12 @@ export const BACKUP_KEYS = [
 ] as const;
 
 /**
+ * Where the file keeps the last-played pointers. In storage they are one
+ * `pp_last_<feedId>` key per feed, so they cannot be listed above.
+ */
+const POINTERS_FIELD = 'lastPlayed';
+
+/**
  * Sidecars that carry a timestamp for the value they sit beside. If a restored
  * file supplies the value but not its stamp, the stamp on disk belongs to data
  * that no longer exists and has to go with it.
@@ -54,6 +60,7 @@ const SIDECARS: ReadonlyArray<readonly [value: string, stamp: string]> = [
 export function exportBackup(): string {
   const dump: Record<string, unknown> = { exportedAt: new Date().toISOString() };
   for (const key of BACKUP_KEYS) dump[key] = local.get(key, null);
+  dump[POINTERS_FIELD] = lastPlayedPointers();
   return JSON.stringify(dump, null, 2);
 }
 
@@ -79,11 +86,18 @@ export function restoreBackup(text: string): boolean {
   // A file with none of the keys is somebody else's JSON, not a backup.
   if (!BACKUP_KEYS.some((k) => dump[k] !== undefined && dump[k] !== null)) return false;
 
+  const pointers = dump[POINTERS_FIELD];
+  const hasPointers = !!pointers && typeof pointers === 'object' && !Array.isArray(pointers);
+  // Files from before the pointers travelled still carry their stamps, which
+  // would then sit beside whatever this device last played.
+  if (!hasPointers) delete dump['pp_last_at'];
+
   for (const key of BACKUP_KEYS) {
     const value = dump[key];
     if (value === undefined || value === null) continue;
     local.set(key, value);
   }
+  if (hasPointers) restoreLastPlayed(pointers);
 
   /**
    * A backup taken before sync existed has no sidecars, and the loop above
@@ -92,10 +106,9 @@ export function restoreBackup(text: string): boolean {
    * would beat the genuinely newer data on the *other* device — where nobody
    * restored anything and nothing looks wrong.
    */
+  // An export writes `null` for a key it did not have, which means the same.
   for (const [value, stamp] of SIDECARS) {
-    if (dump[value] !== undefined && dump[value] !== null && dump[stamp] === undefined) {
-      local.remove(stamp);
-    }
+    if (dump[value] != null && dump[stamp] == null) local.remove(stamp);
   }
 
   /**
