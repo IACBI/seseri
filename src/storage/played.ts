@@ -210,3 +210,27 @@ export function clearHistory(paired: boolean): void {
   unplayed = Object.fromEntries(known.map((id) => [id, now]));
   persist();
 }
+
+/**
+ * Move marks from one episode id to another, for the Apple→RSS archive switch
+ * (see `remapProgressIds`). When both ids carry one, the later answer stays.
+ */
+export function remapPlayedIds(pairs: ReadonlyArray<readonly [string, string]>): number {
+  let moved = 0;
+  for (const [from, to] of pairs) {
+    if (from === to) continue;
+    const heard = played[from];
+    const at = heard ?? unplayed[from];
+    if (at === undefined) continue;
+    if (at > Math.max(played[to] ?? 0, unplayed[to] ?? 0)) {
+      delete played[to];
+      delete unplayed[to];
+      (heard !== undefined ? played : unplayed)[to] = at;
+    }
+    delete played[from];
+    delete unplayed[from];
+    moved++;
+  }
+  if (moved) persist();
+  return moved;
+}

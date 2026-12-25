@@ -23,6 +23,7 @@
  */
 
 import type { Episode, FeedRequest, ResolvedFeed, Subscription } from './types';
+import { onEpisodeRemap } from './archive';
 import { requestFromFeedId } from './feed-id';
 import { t } from '../i18n';
 import { chronological } from './order';
@@ -137,6 +138,26 @@ onOtherTabWrite([SEEN_KEY], () => {
   if (local.rawGet(SEEN_KEY) === null) seen = {}; // wiped there
   for (const [id, mark] of Object.entries(asSeen(local.get<unknown>(SEEN_KEY, {})))) {
     if (mark.at > (seen[id]?.at ?? 0)) seen[id] = mark;
+  }
+});
+
+/** The archive switch renames a show's episodes; what was found moves with them. */
+onEpisodeRemap((feedId, pairs) => {
+  const to = new Map(pairs);
+  const mark = seen[feedId];
+  const newest = mark && to.get(mark.newest);
+  if (mark && newest) {
+    seen[feedId] = { ...mark, newest };
+    persistSeen();
+  }
+  if (inbox().some((i) => i.feedId === feedId && to.has(i.trackId))) {
+    persistInbox(
+      asItems(
+        inbox().map((i) =>
+          i.feedId === feedId ? { ...i, trackId: to.get(i.trackId) ?? i.trackId } : i,
+        ),
+      ),
+    );
   }
 });
 

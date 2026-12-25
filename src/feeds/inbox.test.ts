@@ -37,6 +37,7 @@ import {
   sweepMessage,
   sweepSubscriptions,
 } from './inbox';
+import { applyEpisodeRemap } from './archive';
 import { applyLang } from '../i18n';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { loadProgress } from '../storage/progress';
@@ -581,6 +582,23 @@ describe('a sweep that is already running', () => {
     resolveFeed.mockClear();
     await sweepSubscriptions([sub('f1')], { now: later + 1000, force: true });
     expect(resolveFeed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('when a show switches to its own feed’s ids', () => {
+  it('keeps listing what was found, and does not announce it again', async () => {
+    resolveFeed.mockResolvedValue(feed('1', episodes(3)));
+    await sweepSubscriptions([sub('1')], { now: NOW });
+    resolveFeed.mockResolvedValue(feed('1', episodes(4)));
+    await sweepSubscriptions([sub('1')], { now: NOW + CHECK_EVERY_MS + 1 });
+    expect(inbox().map((i) => i.trackId)).toEqual(['e3']);
+
+    await applyEpisodeRemap('1', [['e3', 'g3']]);
+    expect(inbox().map((i) => i.trackId)).toEqual(['g3']);
+
+    resolveFeed.mockResolvedValue(feed('1', episodes(4, 'g')));
+    await sweepSubscriptions([sub('1')], { now: NOW + 2 * CHECK_EVERY_MS + 2 });
+    expect(inbox().map((i) => i.trackId)).toEqual(['g3']);
   });
 });
 

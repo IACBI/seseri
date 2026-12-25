@@ -28,6 +28,7 @@
 
 import type { Episode } from './types';
 import { remapDownload } from '../player/offline';
+import { remapPlayedIds } from '../storage/played';
 import { remapLastPlayed, remapProgressIds } from '../storage/progress';
 import { remapQueueIds } from '../state/queue';
 
@@ -81,6 +82,17 @@ export interface MigrationReport {
   lastPlayed: boolean;
 }
 
+type RemapListener = (feedId: string, pairs: readonly IdPair[]) => void;
+const remapListeners: RemapListener[] = [];
+
+/**
+ * For stores this module cannot import: the new-episode list sits above
+ * `resolve.ts`, which imports this file.
+ */
+export function onEpisodeRemap(fn: RemapListener): void {
+  remapListeners.push(fn);
+}
+
 /**
  * Move everything keyed on an episode id onto the archive's ids.
  *
@@ -96,8 +108,10 @@ export async function applyEpisodeRemap(
   if (!pairs.length) return report;
 
   report.positions = remapProgressIds(pairs);
+  remapPlayedIds(pairs);
   report.lastPlayed = remapLastPlayed(feedId, pairs);
   report.queued = remapQueueIds(feedId, pairs);
+  for (const fn of remapListeners) fn(feedId, pairs);
 
   // Downloads touch two stores each, so only the pairs that could possibly
   // have one are attempted — `remapDownload` returns false for the rest, but

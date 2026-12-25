@@ -9,7 +9,7 @@
  * short Apple list, working.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Episode } from './types';
+import type { Episode, ResolvedFeed } from './types';
 
 const lookupPodcast = vi.hoisted(() => vi.fn());
 const fetchParsedFeed = vi.hoisted(() => vi.fn());
@@ -18,7 +18,12 @@ const applyEpisodeRemap = vi.hoisted(() =>
   vi.fn(async () => ({ positions: 0, queued: 0, downloads: 0, lastPlayed: false })),
 );
 
+const getCachedFeed = vi.hoisted(() =>
+  vi.fn(async (_id: string): Promise<{ feed: ResolvedFeed } | undefined> => undefined),
+);
+
 vi.mock('./itunes', () => ({ lookupPodcast }));
+vi.mock('../storage/db', () => ({ getCachedFeed }));
 vi.mock('./proxy-chain', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./proxy-chain')>();
   return { ...actual, fetchParsedFeed, fetchTextProxied };
@@ -73,6 +78,8 @@ beforeEach(() => {
   fetchParsedFeed.mockReset();
   fetchTextProxied.mockReset();
   applyEpisodeRemap.mockClear();
+  getCachedFeed.mockReset();
+  getCachedFeed.mockResolvedValue(undefined);
 });
 
 describe('resolveFeed — the Apple archive switch', () => {
@@ -244,6 +251,36 @@ describe('resolveFeed — the Apple archive switch', () => {
     expect(feed.limited).toBe(true);
     expect(feed.total).toBe(2676);
     expect(applyEpisodeRemap).not.toHaveBeenCalled();
+  });
+
+  it('stays on the stored archive when the feed host is down', async () => {
+    const day = (n: number) => new Date(Date.UTC(2024, 0, n)).toISOString();
+    const stored = archive(100).episodes.map((e, i) => ({ ...e, releaseDate: day(100 - i) }));
+    getCachedFeed.mockResolvedValue({
+      feed: {
+        meta: { id: ID, name: 'The Show', artist: '', art: '' },
+        episodes: stored,
+        limited: false,
+        total: 100,
+        notesDeferred: true,
+      },
+    });
+    const apple = appleLookup(41, 101);
+    // Released since the archive was stored.
+    apple.episodes.unshift({ ...ep('2000', 'https://cdn.example.com/new.mp3'), releaseDate: day(120) });
+    // One Apple still lists and the feed has since dropped: not news.
+    apple.episodes.push({ ...ep('900', 'https://cdn.example.com/gone.mp3'), releaseDate: day(5) });
+    lookupPodcast.mockResolvedValue(apple);
+    fetchParsedFeed.mockResolvedValue(null);
+    fetchTextProxied.mockRejectedValue(new Error('fetch failed'));
+
+    const feed = await resolveFeed({ kind: 'itunes', id: ID }, {});
+
+    expect(feed.episodes.map((e) => e.trackId)).toEqual(['2000', ...stored.map((e) => e.trackId)]);
+    expect(feed.limited).toBe(false);
+    expect(feed.notesDeferred).toBe(true);
+    // Whatever was heard under Apple's ids meanwhile still moves over.
+    expect(applyEpisodeRemap).toHaveBeenCalledWith(ID, expect.arrayContaining([['1000', 'guid-0']]));
   });
 
   it('keeps the short list when the user has not opted into the public proxies', async () => {

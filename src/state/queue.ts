@@ -164,9 +164,11 @@ export function remapQueueIds(
     changed++;
     return { ...qi, trackId: to };
   });
+  // The same episode may have been queued under both names.
+  const unique = next.filter((x, i) => next.findIndex((y) => sameItem(x, y)) === i);
   // Not `persist`: the queue's own order and stamp are unchanged, and
   // restamping it would make this device win every subsequent sync conflict.
-  if (changed) setQueueStamped(next, queueAt);
+  if (changed) setQueueStamped(unique, queueAt);
   return changed;
 }
 

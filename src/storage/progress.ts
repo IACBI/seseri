@@ -211,25 +211,28 @@ export function setLastPlayed(feedId: string, episodeId: string): void {
  * every position a listener had saved would be orphaned the moment the full
  * archive replaced the truncated listing. Returns how many moved.
  *
- * A destination that already has a position is left alone: it was written
- * against the new id, so it is the newer of the two by construction.
+ * When both ids hold a position the later one stays. The destination is not
+ * always it: a show whose archive could not be read falls back to Apple's ids
+ * for a while, and what was heard then is newer than the feed-id entry.
  */
 export function remapProgressIds(pairs: ReadonlyArray<readonly [string, string]>): number {
   let moved = 0;
+  let changed = false;
   for (const [from, to] of pairs) {
     if (from === to) continue;
     const value = prog[from];
     if (value === undefined) continue;
-    if (prog[to] === undefined) {
+    const at = progAt[from];
+    if (prog[to] === undefined || (at ?? 0) > (progAt[to] ?? 0)) {
       prog[to] = value;
-      const at = progAt[from];
       if (at !== undefined) progAt[to] = at;
       moved++;
     }
     delete prog[from];
     delete progAt[from];
+    changed = true;
   }
-  if (moved) saveProgressNow();
+  if (changed) saveProgressNow();
   return moved;
 }
 
