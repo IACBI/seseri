@@ -54,7 +54,11 @@ const PAUSE_DEBOUNCE_MS = 3_000;
 const FOREGROUND_MIN_GAP_MS = 10_000;
 
 /** Beyond this the payload is capped rather than rejected by the server. */
-const MAX_PROGRESS_ENTRIES = 1500;
+const MAX_ENTRIES = 1500;
+
+/** The Worker's `MAX_BLOB_BYTES`. Ids are as long as a feed cares to make them, so
+ * a count alone cannot promise a payload that fits. */
+const MAX_BLOB_BYTES = 128 * 1024;
 
 const MAX_CONFLICT_RETRIES = 2;
 
@@ -98,6 +102,8 @@ let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
 let lastAttemptAt = 0;
+/** Entries per map that fit in one blob, lowered once a payload turned out too big. */
+let entryCap = MAX_ENTRIES;
 
 function store(): void {
   const code = syncState().code;
@@ -164,6 +170,7 @@ async function adopt(codeText: string): Promise<boolean> {
   keys = await deriveKeys(bytes);
   rev = 0;
   seen = 0;
+  entryCap = MAX_ENTRIES;
   syncState.set({ linked: true, code: codeText, status: 'idle', lastSyncAt: 0 });
   return true;
 }
@@ -250,6 +257,15 @@ function rolledBack(p: SyncPayload): boolean {
   return false;
 }
 
+/** Seal a payload, forgetting its oldest entries until the server will take it. */
+async function sealFitting(to: SyncKeys, payload: SyncPayload, seq: number): Promise<Uint8Array> {
+  for (;;) {
+    const sealed = await sealPayload(to, { ...capPayload(payload, entryCap), seq });
+    if (sealed.byteLength <= MAX_BLOB_BYTES || entryCap <= 50) return sealed;
+    entryCap = Math.floor(entryCap * 0.8);
+  }
+}
+
 async function pushMerged(merged: SyncPayload): Promise<boolean> {
   if (!keys) return false;
   let payload = merged;
@@ -257,10 +273,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
 
   for (;;) {
     const next = seen + 1;
-    const sealed = await sealPayload(keys, {
-      ...capPayload(payload, MAX_PROGRESS_ENTRIES),
-      seq: next,
-    });
+    const sealed = await sealFitting(keys, payload, next);
     const res = await pushBlob(keys.syncId, sealed, rev);
 
     if (res.kind === 'ok') {
@@ -365,7 +378,7 @@ export async function syncNow(): Promise<void> {
 
     // Every return to the foreground pulls now; most of those find nothing
     // new, and re-sealing and rewriting an identical row is wasted work.
-    const capped = withoutSeq(capPayload(merged, MAX_PROGRESS_ENTRIES));
+    const capped = withoutSeq(capPayload(merged, entryCap));
     if (pulled.kind === 'ok' && sameContent(capped, withoutSeq(remote))) {
       setStatus('ok', true);
       return;
@@ -415,12 +428,8 @@ export function syncFlush(): void {
     timer = null;
   }
   saveProgressNow();
-  const snapshot = {
-    ...capPayload(readLocalPayload(getSkewMs()), MAX_PROGRESS_ENTRIES),
-    seq: seen + 1,
-  };
   const active = keys;
-  void sealPayload(active, snapshot).then((sealed) =>
+  void sealFitting(active, readLocalPayload(getSkewMs()), seen + 1).then((sealed) =>
     pushBlob(active.syncId, sealed, rev, { keepalive: true }),
   );
 }
@@ -463,7 +472,6 @@ function wire(): void {
 export function initSync(): void {
   if (!SYNC_AVAILABLE) return;
   wire();
-
   const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
   if (!saved || typeof saved.code !== 'string') return;
   const code = saved.code;

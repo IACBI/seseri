@@ -417,6 +417,13 @@ describe('capPayload', () => {
     expect(Object.keys(out.progress).sort()).toEqual(['e0', 'e1', 'e2', 'e3']);
   });
 
+  it('caps the marks even when the positions already fit', () => {
+    const played = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`h${i}`, { at: T0 + i }]));
+    const out = capPayload(payload({ progress: { a: prog(1, T0) }, played }), 4);
+    expect(Object.keys(out.played ?? {}).sort()).toEqual(['h6', 'h7', 'h8', 'h9']);
+    expect(Object.keys(out.progress)).toEqual(['a']);
+  });
+
   it('leaves a payload under the cap untouched', () => {
     const p = payload({ progress: { a: prog(1, T0) } });
 

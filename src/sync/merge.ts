@@ -294,44 +294,27 @@ export function mergePayload(local: SyncPayload, remote: SyncPayload, now: numbe
   return { v: PAYLOAD_VERSION, progress, lastPlayed, subs, queue, played };
 }
 
+/** The `max` most recently stamped entries. Ties break on the key, so two
+ * devices that cap the same payload produce the same result. */
+function newest<T extends { at: number }>(src: Record<string, T>, max: number): Record<string, T> {
+  const all = Object.entries(src);
+  if (all.length <= max) return src;
+  all.sort(([x, a], [y, b]) => b.at - a.at || (x < y ? -1 : x > y ? 1 : 0));
+  return Object.fromEntries(all.slice(0, max));
+}
+
 /**
- * Shrink an over-large payload by forgetting the oldest positions.
+ * Shrink an over-large payload by forgetting the oldest positions and marks.
  *
- * Last resort before the server's size cap. Ties break on the key so two
- * devices that cap the same payload produce the same result.
+ * Last resort before the server's size cap. Each map is capped on its own: they
+ * grow at different rates, and a listener who finishes everything has far more
+ * marks than positions in progress.
  */
-export function capPayload(p: SyncPayload, maxProgressEntries: number): SyncPayload {
-  const keys = Object.keys(p.progress);
-  if (keys.length <= maxProgressEntries) return p;
-  const keep = keys
-    .sort((x, y) => {
-      const ax = p.progress[x]?.at ?? 0;
-      const ay = p.progress[y]?.at ?? 0;
-      return ay - ax || (x < y ? -1 : x > y ? 1 : 0);
-    })
-    .slice(0, maxProgressEntries);
-  const progress: Record<string, ProgressEntry> = {};
-  for (const k of keep) {
-    const v = p.progress[k];
-    if (v) progress[k] = v;
-  }
-  // `played` grows at the same rate — one entry per episode finished — so
-  // trimming only the positions would leave the payload just as oversized.
-  const playedKeys = Object.keys(p.played ?? {});
-  if (playedKeys.length <= maxProgressEntries) return { ...p, progress };
-  const playedKeep = playedKeys
-    .sort((x, y) => {
-      const ax = p.played?.[x]?.at ?? 0;
-      const ay = p.played?.[y]?.at ?? 0;
-      return ay - ax || (x < y ? -1 : x > y ? 1 : 0);
-    })
-    .slice(0, maxProgressEntries);
-  const played: Record<string, PlayedEntry> = {};
-  for (const k of playedKeep) {
-    const v = p.played?.[k];
-    if (v) played[k] = v;
-  }
-  return { ...p, progress, played };
+export function capPayload(p: SyncPayload, maxEntries: number): SyncPayload {
+  const progress = newest(p.progress, maxEntries);
+  const played = p.played && newest(p.played, maxEntries);
+  if (progress === p.progress && played === p.played) return p;
+  return { ...p, progress, ...(played ? { played } : {}) };
 }
 
 function isRecord(x: unknown): x is Record<string, unknown> {

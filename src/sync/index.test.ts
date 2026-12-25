@@ -16,6 +16,11 @@ const transport = vi.hoisted(() => ({
   remote: null as Uint8Array | null,
   /** The blob the last push sent. */
   last: null as Uint8Array | null,
+  /** Answer the next pull or push with this instead. */
+  nextPull: null as { kind: 'error'; retryAfterMs: number } | null,
+  /** Whether each push asked for `keepalive`. */
+  keepalive: [] as boolean[],
+  skipKeepalive: false,
 }));
 vi.mock('./transport', () => ({
   SYNC_AVAILABLE: true,
@@ -23,11 +28,18 @@ vi.mock('./transport', () => ({
   setSkewMs: () => undefined,
   pullBlob: async () => {
     transport.pulls++;
+    if (transport.nextPull) {
+      const res = transport.nextPull;
+      transport.nextPull = null;
+      return res;
+    }
     return transport.remote
       ? { kind: 'ok', blob: transport.remote, rev: transport.rev }
       : { kind: 'empty' };
   },
-  pushBlob: async (_id: string, blob: Uint8Array) => {
+  pushBlob: async (_id: string, blob: Uint8Array, _rev: number, o?: { keepalive?: boolean }) => {
+    transport.keepalive.push(o?.keepalive === true);
+    if (o?.keepalive && transport.skipKeepalive) return { kind: 'skipped' };
     transport.pushes++;
     transport.last = blob;
     return { kind: 'ok', rev: ++transport.rev };
@@ -35,11 +47,19 @@ vi.mock('./transport', () => ({
   deleteBlob: async () => true,
 }));
 
-import { initSync, startSync, syncNow, syncState, unlinkSync } from './index';
+import {
+  initSync,
+  startSync,
+  syncNow,
+  syncState,
+  unlinkSync,
+} from './index';
 import { decodeCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import { emptyPayload } from './merge';
-import { isPlayed, loadPlayed, markPlayed } from '../storage/played';
+import type { SyncPayload } from './types';
+import { isPlayed, loadPlayed, markPlayed, setPlayedStamped } from '../storage/played';
+import { clearProgress, loadProgress } from '../storage/progress';
 
 /** The debounce in index.ts. */
 const DEBOUNCE_MS = 30_000;
@@ -68,6 +88,7 @@ beforeAll(() => {
   vi.stubGlobal('Blob', NodeBlob);
   localStorage.clear();
   loadPlayed();
+  loadProgress();
   initSync(); // wires the listeners; nothing stored yet, so nothing to adopt
 });
 
@@ -78,6 +99,9 @@ beforeEach(async () => {
   transport.pulls = 0;
   transport.pushes = 0;
   transport.remote = null;
+  transport.keepalive = [];
+  transport.skipKeepalive = false;
+  clearProgress();
 });
 
 afterEach(() => {
@@ -217,4 +241,29 @@ describe('a cycle that changes nothing', () => {
     expect(transport.pulls).toBe(1);
     expect(transport.pushes).toBe(0);
   });
+});
+
+async function opened(): Promise<SyncPayload | null> {
+  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array);
+  return openPayload(keys, transport.last as Uint8Array);
+}
+
+describe('a history too big for one row', () => {
+  it('is trimmed to what the server takes, newest kept', async () => {
+    // Signed addresses as guids: long, and nothing for gzip to find.
+    const id = () => Array.from({ length: 6 }, () => crypto.randomUUID()).join('');
+    const at = Date.now();
+    const ids = Array.from({ length: 1400 }, id);
+    setPlayedStamped(Object.fromEntries(ids.map((x, i) => [x, at - (1400 - i) * 1000])), {});
+
+    await syncNow();
+    await idle();
+
+    expect(syncState().status).toBe('ok');
+    expect(transport.last?.byteLength).toBeLessThanOrEqual(128 * 1024);
+    const kept = (await opened())?.played ?? {};
+    expect(kept[ids[1399] as string]).toBeDefined();
+    expect(kept[ids[0] as string]).toBeUndefined();
+    setPlayedStamped({}, {});
+  }, 20_000);
 });
