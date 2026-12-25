@@ -377,13 +377,14 @@ body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
 .mini-play:hover { filter: brightness(1.06); }
 .mini-play:active { transform: scale(0.92); }
 
-/* ─ Marquee edge fade (ui/marquee.ts animates --fade-s / --fade-e) ─
+/* ─ Marquee edge fade (ui/marquee.ts switches --fade-s / --fade-e) ─
    Only the edge that is cutting text off fades: --fade-s is the inline-start
    edge, so RTL flips the gradient and nothing else. Registered so the
-   Web Animation can interpolate them. */
+   transition can interpolate them. */
 @property --fade-s { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --fade-e { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .marquee.marquee-on {
+  transition: --fade-s var(--d-slow) var(--ease-smooth), --fade-e var(--d-slow) var(--ease-smooth);
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
 }
