@@ -202,6 +202,7 @@ export interface Lang {
   toast_sync_copied: string;
   toast_sync_copy_failed: string;
   toast_sync_forgotten: string;
+  toast_sync_forget_failed: string;
   confirm_sync_forget: string;
   /* crash recovery (ui/fatal.ts) */
   fatal_title: string;

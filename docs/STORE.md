@@ -88,7 +88,8 @@ real browser. For the Origin check, drive a page with
 
 ## 2) Deploy the website (GitHub Pages)
 
-`.github/workflows/pages.yml` builds and deploys on every push to `main`.
+`.github/workflows/pages.yml` builds and deploys every push to `main` that
+passes CI (`ci.yml` calls it after the checks).
 Set it up once:
 
 1. **Settings → Pages → Source: GitHub Actions.**

@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# One run per branch at a time, so a slow run on main cannot publish over a newer
+# one. A newer push replaces a run still waiting; only a pull request's run is
+# cut short once it has started.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -155,3 +162,13 @@ jobs:
           cache: npm
       - run: npm audit --omit=dev --audit-level=high
       - run: npm audit --omit=dev --audit-level=high --prefix worker
+
+  # Publishes main, and only what passed everything above.
+  pages:
+    needs: [verify, smoke, audit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

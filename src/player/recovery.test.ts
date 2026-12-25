@@ -234,6 +234,76 @@ describe('playback recovery', () => {
     expect(resume).toHaveBeenCalled();
   });
 
+  describe('coming back to an episode the system paused', () => {
+    const element = (paused: boolean, readyState: number): void => {
+      Object.defineProperty(audio, 'paused', { value: paused, configurable: true });
+      Object.defineProperty(audio, 'readyState', { value: readyState, configurable: true });
+    };
+    afterEach(() => {
+      Reflect.deleteProperty(audio, 'paused');
+      Reflect.deleteProperty(audio, 'readyState');
+    });
+
+    it('leaves it paused, however long ago that was', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_ENOUGH_DATA); // headphones unplugged, a call
+      fire('pause');
+      expect(userWantsPlayback()).toBe(false); // what a background copy landing asks
+
+      fire('stalled'); // buffering ahead can still run dry
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(resume).not.toHaveBeenCalled();
+    });
+
+    it('watches it again once the system plays it again', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_ENOUGH_DATA);
+      fire('pause');
+      element(false, HTMLMediaElement.HAVE_ENOUGH_DATA); // the call is over
+      fire('play');
+      fire('stalled');
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('still starts one the OS refused to play in the background', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_ENOUGH_DATA); // loaded, and never played
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('still repairs one that ran out of data', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_CURRENT_DATA);
+      fire('pause');
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('still repairs one that claims to play and gets nowhere', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(false, HTMLMediaElement.HAVE_ENOUGH_DATA);
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).not.toHaveBeenCalled(); // progress was a moment ago
+
+      await vi.advanceTimersByTimeAsync(31000);
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('stays quiet when nothing is meant to be playing', async () => {
     const { resume } = arm(async () => 'https://x/fresh.m4a');
     noteUserIntent(false);

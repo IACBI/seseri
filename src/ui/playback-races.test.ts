@@ -25,6 +25,7 @@ vi.mock('../player/prefetch', () => ({
 }));
 vi.mock('./toast', () => ({ toast: vi.fn(), initToast: () => undefined }));
 
+import type { Episode } from '../feeds/types';
 import { createPlaybackController } from './playback-controller';
 import { toast } from './toast';
 import { t } from '../i18n';
@@ -417,7 +418,7 @@ describe('a download with no connection', () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
 
-    await ctl.downloadToggle(0);
+    await ctl.downloadToggle(ctl.session().filtered[0] as Episode);
 
     expect(opened).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(t('dl_network'), 'error');

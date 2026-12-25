@@ -128,6 +128,18 @@ function breakBootScript() {
       `expanded=${geometry.expanded} rail=${geometry.rail} peek=${geometry.peek}`,
     );
 
+    // ── 1c. the bars blur what scrolls under them ───────────────────
+    // Read from the built stylesheet: the minifier dropped the property for a
+    // hand-written -webkit- twin, and list text showed through both bars.
+    await page.setViewport({ width: 420, height: 800 });
+    const blur = await page.evaluate(() =>
+      ['.app-nav', '.mini-player'].map(
+        (sel) => getComputedStyle(document.querySelector(sel)).backdropFilter,
+      ),
+    );
+    await page.setViewport({ width: 900, height: 800 });
+    ok('the tab bar and the dock blur the list behind them', blur.every((b) => /blur/.test(b)), blur.join(' | '));
+
     // Seed every store the reset is supposed to empty.
     await page.evaluate(async () => {
       localStorage.setItem('pp_settings', JSON.stringify({ theme: 'oled' }));

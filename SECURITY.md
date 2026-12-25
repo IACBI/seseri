@@ -95,7 +95,9 @@ The threat model, stated plainly:
   and it travels in the `x-sync-id` header.
 - **Losing the code loses the synced copy.** There is no recovery by design.
   Each device keeps its own local data regardless.
-- **Revocation** is `DELETE /v1/sync` plus generating a fresh code.
+- **Revocation** is `DELETE /v1/sync` plus generating a fresh code. A device
+  still paired with the old code uploads its copy again under it, readable to
+  anyone holding that code, until sync is stopped there.
 - **A clobbered row cannot destroy local state.** Anything that fails to
   authenticate is reported and ignored; local is authoritative on every device.
 - **Rate limiting** is per client network prefix and per hashed sync id. Each

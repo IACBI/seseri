@@ -645,8 +645,8 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     pick('btnSyncForget').addEventListener('click', () => {
       void (async () => {
         if (!(await confirmDialog('confirm_sync_forget'))) return;
-        await forgetRemote();
-        toast(t('toast_sync_forgotten'));
+        if (await forgetRemote()) toast(t('toast_sync_forgotten'));
+        else toast(t('toast_sync_forget_failed'), 'error');
       })();
     });
   }
