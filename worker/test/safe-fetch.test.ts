@@ -87,6 +87,35 @@ describe('safeTarget', () => {
   });
 });
 
+describe('safeTarget and other spellings of a refused host', () => {
+  it.each([
+    'https://localhost./x',
+    'https://foo.internal./x',
+    'https://printer.local./x',
+    'https://seseri-api.example.workers.dev./x',
+  ])('refuses the fully qualified form %s', (url) => {
+    expect(safeTarget(url)).toBeNull();
+  });
+
+  it.each([
+    ['https://[2002:7f00:1::]/x', '6to4 carrying a loopback address'],
+    ['https://[2002:a9fe:a9fe::1]/x', '6to4 carrying the metadata address'],
+    ['https://[64:ff9b:1::7f00:1]/x', 'the local-use NAT64 prefix'],
+    ['https://198.18.0.1/x', 'the benchmarking range'],
+    ['https://198.19.255.1/x', 'the end of the benchmarking range'],
+  ])('refuses %s (%s)', (url) => {
+    expect(safeTarget(url)).toBeNull();
+  });
+
+  it.each([
+    'https://feeds.example.com./pod.xml',
+    'https://198.20.0.1/x',
+    'https://[2002:808:808::1]/x',
+  ])('still accepts %s', (url) => {
+    expect(safeTarget(url)).not.toBeNull();
+  });
+});
+
 describe('safeTarget ports and platform hosts', () => {
   it.each([
     'https://example.com:8443/x',

@@ -11,6 +11,7 @@ function privateIpv4(o: readonly number[]): boolean {
   if (a === 169 && b === 254) return true; // link-local, incl. cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64/10
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking 198.18/15
   if (a >= 224) return true; // multicast and reserved
   return false;
 }
@@ -56,6 +57,13 @@ function privateIpv6(g: readonly number[]): boolean {
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
   if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
   if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if (first === 0x64 && g[1] === 0xff9b && g[2] === 1) return true; // local-use NAT64 /48
+  if (first === 0x2002) {
+    // 6to4 routes to the IPv4 address in its second and third groups.
+    const hi = g[1] ?? 0;
+    const lo = g[2] ?? 0;
+    return privateIpv4([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]);
+  }
 
   // Forms that carry an IPv4 address: mapped, compatible, and the NAT64
   // well-known prefix. All three reach the embedded address, so apply v4 rules.
@@ -71,6 +79,9 @@ function privateIpv6(g: readonly number[]): boolean {
   return false;
 }
 
+/** `localhost.` is the same host as `localhost`; the URL parser keeps the dot. */
+const withoutRootDot = (hostname: string): string => hostname.replace(/\.$/, '');
+
 /**
  * True for hosts that must never be proxied. Exported for direct testing.
  *
@@ -79,7 +90,7 @@ function privateIpv6(g: readonly number[]): boolean {
  * refused rather than allowed.
  */
 export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
+  const h = withoutRootDot(hostname.toLowerCase());
   if (!h) return true;
   if (PRIVATE_NAME.test(h)) return true;
 
@@ -111,7 +122,7 @@ export function safeTarget(raw: string | undefined): URL | null {
   if (u.port !== '' && u.port !== '80' && u.port !== '443') return null;
   // This worker's own platform: proxying it back to itself (or to another
   // worker that proxies here) is a loop that multiplies every request.
-  if (/(^|\.)workers\.dev$/i.test(u.hostname)) return null;
+  if (/(^|\.)workers\.dev$/i.test(withoutRootDot(u.hostname))) return null;
   return u;
 }
 
