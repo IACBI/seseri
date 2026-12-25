@@ -262,6 +262,10 @@ export function createPlaybackController(): PlaybackController {
    * its `timeupdate` would save the old episode's position under the new id.
    */
   let loadedTrackId: string | null = null;
+  /** Set while a source swapped in by `resumeAudioAt` has yet to load. */
+  let reload: object | null = null;
+  /** What the play buttons show, which is what pressing one has to undo. */
+  let showsPlaying = false;
   /** The previous `timeupdate` position, so the outro check can tell a tick from a seek. */
   let lastTick = 0;
   /** One-shot: consumed by the next feed that paints. See resumeLastPlayed. */
@@ -585,6 +589,7 @@ export function createPlaybackController(): PlaybackController {
     }
     if (isBlob) currentBlobUrl = safe;
     resetRecovery(); // a new source starts with a clean failure budget
+    reload = null;
     audio.src = safe;
     audio.load();
     loadedTrackId = id;
@@ -685,12 +690,12 @@ export function createPlaybackController(): PlaybackController {
    * the Media Session notification: same track, same position, same rate. Used
    * by the recovery watchdog and by the prefetch handoff.
    *
-   * `resume` is whether to play once the new source is ready. Recovery only
-   * runs while the listener wants playback, so it always does; a prefetch can
-   * land minutes after they paused, and restarting the episode then would be
-   * the app making noise nobody asked for.
+   * Whether to play is decided when the new source is ready, not when the swap
+   * starts: loading can take seconds and the listener may pause or stop
+   * meanwhile. A prefetch can also land minutes after they paused, and
+   * restarting the episode then would be the app making noise nobody asked for.
    */
-  function resumeAudioAt(url: string, positionSec: number, resume = true): void {
+  function resumeAudioAt(url: string, positionSec: number): void {
     const safe = safeMediaSrc(url);
     if (!safe) return;
     // `reresolve` may hand back a blob: URL when a download landed mid-episode,
@@ -700,18 +705,21 @@ export function createPlaybackController(): PlaybackController {
       currentBlobUrl = null;
     }
     if (safe.startsWith('blob:')) currentBlobUrl = safe;
-    const rate = audio.playbackRate;
     audio.src = safe;
     audio.load();
-    const loadedSrc = audio.src;
+    const mine = {};
+    reload = mine;
     audio.addEventListener(
       'loadedmetadata',
       () => {
-        // Another episode was started before this source got that far.
-        if (audio.src !== loadedSrc) return;
+        // Another episode, or another attempt, was started before this source
+        // got that far.
+        if (reload !== mine) return;
+        reload = null;
         if (Number.isFinite(positionSec) && positionSec > 0) audio.currentTime = positionSec;
-        audio.playbackRate = rate;
-        if (!resume) return;
+        // Not read off the element: `load()` puts its rate back to 1.
+        audio.playbackRate = speedFor(playing()?.feedId);
+        if (!userWantsPlayback()) return;
         audio.play()?.catch(() => {
           /* the OS may refuse while backgrounded; the next attempt retries */
         });
@@ -720,14 +728,22 @@ export function createPlaybackController(): PlaybackController {
     );
   }
 
+  /**
+   * Playing as far as the listener is concerned. The element reads as paused
+   * while a reload is loading, which is not a pause anyone asked for.
+   */
+  function underWay(): boolean {
+    return !pbPaused() || (reload !== null && userWantsPlayback());
+  }
+
   function togglePlay(): void {
     if (!playing() || !audio.src) return;
-    if (pbPaused()) {
-      noteUserIntent(true);
-      pbPlay();
-    } else {
+    if (reload ? showsPlaying : !pbPaused()) {
       noteUserIntent(false);
       pbPause();
+    } else {
+      noteUserIntent(true);
+      pbPlay();
     }
   }
 
@@ -740,11 +756,11 @@ export function createPlaybackController(): PlaybackController {
 
   function prev(): void {
     const p = playing();
-    if (p && p.index > 0) playAt(p, p.index - 1, !pbPaused());
+    if (p && p.index > 0) playAt(p, p.index - 1, underWay());
   }
   function next(): void {
     const p = playing();
-    if (p && p.index < p.episodes.length - 1) playAt(p, p.index + 1, !pbPaused());
+    if (p && p.index < p.episodes.length - 1) playAt(p, p.index + 1, underWay());
   }
 
   // ── sort & filter ────────────────────────────────────────────────
@@ -1007,7 +1023,7 @@ export function createPlaybackController(): PlaybackController {
   // Same `resumeAudioAt` seam as recovery: the handoff to a completed local
   // copy is exactly a source swap that must not disturb anything else.
   initPrefetch({
-    handoff: (url, positionSec) => resumeAudioAt(url, positionSec, userWantsPlayback()),
+    handoff: resumeAudioAt,
     currentTrackId: () => playing()?.trackId ?? null,
     currentPosition: () => audio.currentTime,
   });
@@ -1022,7 +1038,7 @@ export function createPlaybackController(): PlaybackController {
       if (local) return local; // a download landed meanwhile — best possible answer
       return httpsOnly(ep.episodeUrl || '') || null;
     },
-    resume: (url, positionSec) => resumeAudioAt(url, positionSec),
+    resume: resumeAudioAt,
     onGiveUp: () => {
       audioFailed();
       setPlaybackState('paused');
@@ -1062,10 +1078,12 @@ export function createPlaybackController(): PlaybackController {
   onEngine((e) => {
     switch (e.type) {
       case 'play':
+        showsPlaying = true;
         document.body.classList.add('is-playing');
         setPlaybackState('playing');
         break;
       case 'pause': {
+        showsPlaying = false;
         document.body.classList.remove('is-playing');
         setPlaybackState('paused');
         // `timeupdate` is throttled, so the last quarter-second before a pause
@@ -1113,6 +1131,7 @@ export function createPlaybackController(): PlaybackController {
         // Deliberately quiet: the recovery watchdog gets the same event and is
         // already re-resolving. Only `onGiveUp` below surfaces a failure, so a
         // survivable hiccup no longer paints a dead player.
+        showsPlaying = false;
         setPlaybackState('paused');
         document.body.classList.remove('is-playing');
         break;

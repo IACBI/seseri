@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+/**
+ * Playback being interrupted half-way through something.
+ *
+ * Loading a source is not instant, and for as long as it takes the element is
+ * paused, at zero, at normal speed, and says none of that with an event. A
+ * button pressed in that window, an episode that ends, a lookup that comes back
+ * late: each one used to be answered from the element, and each got it wrong.
+ *
+ * One controller serves the whole file. Its engine listeners last as long as
+ * the page, so a second one would answer the same events as the first.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const lookup = vi.hoisted(() => ({
+  impl: (_id: string): Promise<string | null> => Promise.resolve(null),
+}));
+vi.mock('../player/offline', async (original) => ({
+  ...(await original<typeof import('../player/offline')>()),
+  offlineAudioUrl: (id: string) => lookup.impl(id),
+}));
+vi.mock('../player/prefetch', () => ({
+  initPrefetch: () => undefined,
+  prefetchEpisode: () => undefined,
+}));
+vi.mock('./toast', () => ({ toast: vi.fn(), initToast: () => undefined }));
+
+import { createPlaybackController } from './playback-controller';
+import { toast } from './toast';
+import { audio } from '../player/engine';
+import { initMediaSession } from '../player/media-session';
+import { clearQueue } from '../state/queue';
+import { DEFAULT_SETTINGS, settings } from '../state/settings';
+import { clearPlayed } from '../storage/played';
+
+const FEED = 'https://feeds.example.com/races';
+
+function feedXml(ids: string[]): string {
+  const items = ids
+    .map(
+      (id, i) => `<item><title>ep ${id}</title><guid>${id}</guid>
+        <pubDate>Mon, 0${i + 1} Jan 2024 00:00:00 GMT</pubDate>
+        <enclosure url="https://cdn.example.com/${id}.mp3" type="audio/mpeg"/></item>`,
+    )
+    .join('');
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>Show</title>${items}</channel></rss>`;
+}
+
+/** What the network answers, by feed address. */
+const feeds = new Map<string, () => Response | Promise<Response>>();
+
+async function waitFor(pred: () => boolean, label: string): Promise<void> {
+  for (let i = 0; i < 2000; i++) {
+    if (pred()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error('timed out waiting for: ' + label);
+}
+const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The lock screen's buttons, as the browser would call them. */
+const lockScreen: Partial<Record<MediaSessionAction, () => void>> = {};
+const mediaSession = {
+  playbackState: 'none',
+  metadata: null as unknown,
+  setActionHandler: (name: MediaSessionAction, fn: () => void) => {
+    lockScreen[name] = fn;
+  },
+};
+vi.stubGlobal('MediaMetadata', class {});
+Object.defineProperty(navigator, 'mediaSession', { configurable: true, value: mediaSession });
+
+const ctl = createPlaybackController();
+initMediaSession({
+  seekBack: () => undefined,
+  seekForward: () => undefined,
+  prevTrack: () => ctl.prev(),
+  nextTrack: () => ctl.next(),
+  seekTo: () => undefined,
+  stop: () => ctl.reset(),
+});
+
+// An element that behaves as the HTML standard says, which jsdom's does not.
+let at = 0;
+let rate = 1;
+let paused = true;
+const play = vi.fn(() => {
+  if (audio.error) return Promise.reject(new DOMException('', 'NotSupportedError'));
+  if (paused) {
+    paused = false;
+    audio.dispatchEvent(new Event('play'));
+  }
+  return Promise.resolve();
+});
+function prop(name: string, descriptor: PropertyDescriptor): void {
+  Object.defineProperty(audio, name, { configurable: true, ...descriptor });
+}
+function setError(code: number | null): void {
+  prop('error', { value: code === null ? null : { code } });
+}
+prop('currentTime', {
+  get: () => at,
+  set: (v: number) => {
+    at = v;
+  },
+});
+prop('playbackRate', {
+  get: () => rate,
+  set: (v: number) => {
+    rate = v;
+  },
+});
+prop('paused', { get: () => paused });
+prop('duration', { get: () => 600 });
+prop('seekable', { get: () => ({ length: 1, start: () => 0, end: () => 600 }) });
+audio.play = play;
+audio.pause = () => {
+  if (paused) return;
+  paused = true;
+  audio.dispatchEvent(new Event('pause'));
+};
+audio.load = () => {
+  paused = true;
+  at = 0;
+  rate = 1;
+  setError(null);
+};
+URL.revokeObjectURL = vi.fn();
+
+beforeEach(async () => {
+  feeds.clear();
+  feeds.set(FEED, () => new Response(feedXml(['s1', 's2', 's3']), { status: 200 }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: RequestInfo | URL) => {
+      for (const [feed, answer] of feeds) {
+        if (String(url).includes(encodeURIComponent(feed))) return answer();
+      }
+      return new Response('', { status: 404 });
+    }),
+  );
+  settings.set({
+    ...DEFAULT_SETTINGS,
+    allowPublicProxies: true,
+    defaultSort: 'asc',
+    autoNext: false,
+  });
+  clearQueue();
+  clearPlayed();
+  ctl.openFeed({ kind: 'rss', url: FEED });
+  await waitFor(() => ctl.session().filtered.length === 3, 'the feed to list');
+  vi.mocked(toast).mockClear();
+  play.mockClear();
+});
+
+afterEach(() => {
+  ctl.reset();
+  lookup.impl = () => Promise.resolve(null);
+  setError(null);
+});
+
+/** Start an episode and play into it. */
+async function listenTo(idx: number, position = 300): Promise<void> {
+  ctl.playEpisode(idx, true);
+  await waitFor(() => audio.src.includes(`s${idx + 1}.mp3`), 'the episode to load');
+  audio.dispatchEvent(new Event('canplay'));
+  at = position;
+}
+
+/** The stream dies and the watchdog starts loading it again. */
+async function reloading(): Promise<void> {
+  setError(2);
+  audio.dispatchEvent(new Event('error'));
+  await settle();
+  expect(audio.paused).toBe(true);
+  play.mockClear();
+}
+
+describe('while the stream is being loaded again', () => {
+  it('stays paused when pause is pressed on the lock screen', async () => {
+    await listenTo(0);
+    await reloading();
+    lockScreen.pause?.();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(play).not.toHaveBeenCalled();
+    expect(mediaSession.playbackState).toBe('paused');
+  });
+
+  it('stays stopped when playback is stopped', async () => {
+    await listenTo(0);
+    await reloading();
+    ctl.reset();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('pauses when the button shows it playing', async () => {
+    await listenTo(0);
+    audio.dispatchEvent(new Event('stalled'));
+    window.dispatchEvent(new Event('online')); // reloads without an error event
+    await settle();
+    expect(audio.paused).toBe(true);
+    expect(document.body.classList.contains('is-playing')).toBe(true);
+    play.mockClear();
+
+    ctl.togglePlay();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(play).not.toHaveBeenCalled();
+    expect(document.body.classList.contains('is-playing')).toBe(false);
+  });
+
+  it('keeps playing when moving to the next episode', async () => {
+    await listenTo(0);
+    await reloading();
+    ctl.next();
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the next episode to load');
+    expect(play).toHaveBeenCalled();
+  });
+
+  it('comes back at the speed the listener chose', async () => {
+    settings.set({ ...settings(), defaultSpeed: 1.5 });
+    await listenTo(0);
+    await reloading();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.playbackRate).toBe(1.5);
+    expect(audio.currentTime).toBe(300);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+});

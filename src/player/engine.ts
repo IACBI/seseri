@@ -59,6 +59,12 @@ export function pbPlay(): void {
   });
 }
 export function pbPause(): void {
+  if (audio.paused) {
+    // `load()` pauses the element without an event, so while a source is being
+    // reloaded every surface still shows it playing and has to be told.
+    emit({ type: 'pause' });
+    return;
+  }
   audio.pause();
 }
 
