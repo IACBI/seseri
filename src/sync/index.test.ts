@@ -21,6 +21,8 @@ const transport = vi.hoisted(() => ({
   /** Whether each push asked for `keepalive`. */
   keepalive: [] as boolean[],
   skipKeepalive: false,
+  /** Whether the server carries out the next DELETE. */
+  deletes: true,
 }));
 vi.mock('./transport', () => ({
   SYNC_AVAILABLE: true,
@@ -44,10 +46,11 @@ vi.mock('./transport', () => ({
     transport.last = blob;
     return { kind: 'ok', rev: ++transport.rev };
   },
-  deleteBlob: async () => true,
+  deleteBlob: async () => transport.deletes,
 }));
 
 import {
+  forgetRemote,
   initSync,
   linkSync,
   startSync,
@@ -374,6 +377,25 @@ describe('pairing with a code whose row was deleted', () => {
     await linkSync(code);
     await until(() => syncState().status === 'ok', 'the first sync');
     expect((await opened())?.seq).toBeGreaterThan(1_000_000_000);
+  });
+});
+
+describe('deleting the server data', () => {
+  afterEach(() => {
+    transport.deletes = true;
+  });
+
+  it('unlinks once the server has done it', async () => {
+    expect(await forgetRemote()).toBe(true);
+    expect(syncState().linked).toBe(false);
+  });
+
+  it('keeps the code when it failed, which is what a second try needs', async () => {
+    const code = syncState().code;
+    transport.deletes = false;
+    expect(await forgetRemote()).toBe(false);
+    expect(syncState()).toMatchObject({ linked: true, code });
+    expect(localStorage.getItem('pp_sync')).not.toBeNull();
   });
 });
 

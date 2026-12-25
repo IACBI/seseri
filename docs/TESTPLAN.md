@@ -26,6 +26,8 @@ same control.
 - [ ] Dragging on the waveform seeks; the time labels update.
 - [ ] The skip back/forward buttons skip by the configured number of seconds.
 - [ ] The previous/next buttons move through the list.
+- [ ] While streaming, unplug the headphones, leave the app for a minute and come
+      back → it stays paused until play is pressed.
 - [ ] Speed changes between 0.5× and 2.5× and is audible.
 - [ ] At the end of an episode the next one starts (with the setting on).
 - [ ] Reload the page → the same episode resumes from where it was.
@@ -341,8 +343,10 @@ backend. What follows can only be checked by hand.
       the sidecar write fails on quota (a stale stamp loses the conflict, which
       is the safe direction).
 - [ ] Battery and mobile-data cost over a 2-hour listen is acceptable.
-- [ ] "Delete server data" on one device: the other reports it and **does not
-      delete its local data**.
+- [ ] "Delete server data" on one device: the other **does not delete its local
+      data**, and uploads its copy again if it is still syncing.
+- [ ] "Delete server data" in airplane mode → it says it failed, and the pairing
+      code is still there to try again with.
 - [ ] Restore **a JSON backup from before sync existed**, then sync: the old
       positions do not get fresh stamps and do not roll the other device back.
 - [ ] **A device left open:** pause on the PC, listen on the phone, come back to

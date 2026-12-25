@@ -220,11 +220,15 @@ function dropPairing(): void {
   syncState.set({ linked: false, code: null, status: 'idle', lastSyncAt: 0 });
 }
 
-/** Delete the stored blob for everyone, then unlink here. */
+/**
+ * Delete the stored blob, then unlink here. The pairing is kept when the server
+ * could not be told: its code is the only way to name the row on a second try.
+ */
 export async function forgetRemote(): Promise<boolean> {
-  if (!keys) return false;
-  const ok = await deleteBlob(keys.syncId);
-  unlinkSync();
+  const target = keys;
+  if (!target) return false;
+  const ok = await deleteBlob(target.syncId);
+  if (ok && keys === target) unlinkSync();
   return ok;
 }
 
