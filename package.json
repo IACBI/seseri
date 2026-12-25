@@ -45,5 +45,10 @@
   },
   "dependencies": {
     "idb": "^8.0.4"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^14.0.9"
+    }
   }
 }
