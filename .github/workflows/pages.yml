@@ -1,8 +1,10 @@
+# Called by ci.yml once every check on main has passed. It used to run on the
+# push itself, beside CI, and published two commits whose tests had failed.
+# Running it by hand skips the checks: a way out, not the usual way.
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 # Workflow-level token is read-only. Write scopes are granted per job below.
