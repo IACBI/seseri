@@ -23,7 +23,7 @@ export interface Lang {
   status_err: string;
   searching: string;
   no_results: string;
-  ep_count_unit: string;
+  ep_count_unit: LangFn;
   ep_not_found: string;
   retry: string;
   btn_retry: string;
@@ -302,6 +302,15 @@ export interface Lang {
   filter_label: string;
   sync_code_label: string;
   wave_label: string;
+  toast_progress_cleared: string;
+  search_count: LangFn;
+  color_amber: string;
+  color_copper: string;
+  color_red: string;
+  color_moss: string;
+  color_teal: string;
+  color_sky: string;
+  color_lilac: string;
 }
 
 export type LangKey = keyof Lang;

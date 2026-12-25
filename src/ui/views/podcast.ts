@@ -61,7 +61,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         <div class="p-meta">
           <h1 class="p-title" id="pTitle" tabindex="-1">—</h1>
           <div class="p-author" id="pAuthor"></div>
-          <div class="p-count" id="pCount" hidden><span id="pEpCount">0</span> <span data-i18n="ep_count_unit">bölüm</span></div>
+          <div class="p-count" id="pCount" hidden><span id="pEpCount">0</span> <span id="pEpUnit"></span></div>
         </div>
         <div class="p-header-actions">
           <button class="btn p-fav" id="favBtn" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#ic-star"/></svg><span id="favLabel">Abone ol</span></button>
@@ -96,6 +96,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   const authorEl = q('pAuthor');
   const thumbEl = q<HTMLImageElement>('pThumb');
   const countEl = q('pEpCount');
+  const countUnitEl = q('pEpUnit');
   const countWrap = q('pCount');
   const favBtn = q<HTMLButtonElement>('favBtn');
   const favLabel = q('favLabel');
@@ -555,6 +556,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     thumbEl.classList.toggle('has-art', !!art);
     const count = s.episodes.length || (loading ? (preview?.count ?? 0) : 0);
     countEl.textContent = String(count);
+    countUnitEl.textContent = t('ep_count_unit', count);
     countWrap.hidden = count === 0;
     syncFav(!!(meta && isSubscribed(meta.id)));
     // Nothing to subscribe to, skip in or share until the feed is known.

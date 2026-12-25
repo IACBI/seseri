@@ -54,10 +54,18 @@ export function fmtDur(ms: number): string {
   return h > 0 ? `${h}${t('dur_h')} ${String(m).padStart(2, '0')}${t('dur_m')}` : `${m}${t('dur_m')}`;
 }
 
+/** `n` with a fixed number of decimals, in the app's language: "1,5" in Turkish. */
+function decimal(n: number, digits: number): string {
+  return n.toLocaleString(currentLang(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
 export function fmtBytes(n: number): string {
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
-  if (n >= 1e3) return (n / 1e3).toFixed(0) + ' KB';
+  if (n >= 1e9) return decimal(n / 1e9, 1) + ' GB';
+  if (n >= 1e6) return decimal(n / 1e6, 1) + ' MB';
+  if (n >= 1e3) return decimal(n / 1e3, 0) + ' KB';
   return n + ' B';
 }
 

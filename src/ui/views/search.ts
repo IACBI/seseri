@@ -160,7 +160,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
             art: p.artworkUrl100,
             name: p.collectionName,
             author: p.artistName,
-            count: `${p.trackCount ?? '?'} ${t('ep_count_unit')}`,
+            count: `${p.trackCount ?? '?'} ${t('ep_count_unit', p.trackCount ?? 0)}`,
             onOpen: () => openResult(p),
           }),
         );
@@ -290,7 +290,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
                 art: p.artworkUrl100,
                 name: p.collectionName,
                 author: p.artistName,
-                count: `${p.trackCount ?? '?'} ${t('ep_count_unit')}`,
+                count: `${p.trackCount ?? '?'} ${t('ep_count_unit', p.trackCount ?? 0)}`,
                 onOpen: () => openResult(p),
               }),
             );
