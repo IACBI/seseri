@@ -19,6 +19,13 @@ updates:
       npm-root:
         patterns: ['*']
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint does not support a newer major yet (peer: below 6.1).
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Follows the Node version CI runs, not the newest one.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /worker
@@ -28,6 +35,13 @@ updates:
       npm-worker:
         patterns: ['*']
         update-types: [minor, patch]
+    ignore:
+      # Kept on the version the app uses.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # @cloudflare/vitest-pool-workers supports Vitest 4 only (peer: ^4.1).
+      - dependency-name: vitest
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /desktop

@@ -394,6 +394,8 @@ async function scrubSeconds(page, minSeconds = 0) {
     await a.evaluate(() => document.getElementById('btnClearProgress').click());
     await a.waitForSelector('.confirm-ok', { timeout: 8000 });
     await a.click('.confirm-ok');
+    // It covers the page until it has faded out, and would take the next click.
+    await a.waitForFunction(() => !document.querySelector('.confirm-dialog[open]'), { timeout: 8000 });
     await syncNow(a);
     await syncNow(a);
     const afterClear = await progOf(a, '111');
