@@ -56,6 +56,32 @@ function preloadFonts(faces: string[]): Plugin {
   };
 }
 
+/** `Features.DirSelector` of lightningcss, which minifies the CSS. */
+const DIR_SELECTOR = 4;
+
+/**
+ * lightningcss rewrites `:dir()` as a list of `:lang()` for browsers that lack
+ * it. That is a different question: `dir="auto"` text takes its direction from
+ * its own letters, so a Latin title in an Arabic page would be drawn as Arabic.
+ * No test sees it, because only the built stylesheet changes.
+ */
+function keepDirSelector(): Plugin {
+  return {
+    name: 'keep-dir-selector',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const css = Object.values(bundle)
+          .filter((f) => f.type === 'asset' && f.fileName.endsWith('.css'))
+          .map((f) => (f.type === 'asset' ? String(f.source) : ''))
+          .join('');
+        if (!css.includes(':dir(')) throw new Error('keep-dir-selector: no :dir() in the built CSS');
+      },
+    },
+  };
+}
+
 const pkgVersion: string = (
   JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
     version: string;
@@ -70,8 +96,15 @@ export default defineConfig({
   // the build path-independent like the legacy app.
   base: './',
   server: { port: 5199 },
+  build: {
+    // What Vite 7 built for. The default moves up with each major, and from
+    // Safari 16.4 on the media queries use a syntax older iPhones ignore.
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+  },
+  css: { lightningcss: { exclude: DIR_SELECTOR } },
   plugins: [
     stripDevCsp(),
+    keepDirSelector(),
     preloadFonts(['schibsted-grotesk-latin', 'bricolage-grotesque-latin']),
     VitePWA({
       strategies: 'injectManifest',
