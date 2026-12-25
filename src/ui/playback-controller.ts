@@ -325,6 +325,10 @@ export function createPlaybackController(): PlaybackController {
     return { kind: 'ok', message: t('status_ok', count) + (note ? ' · ' + note : '') };
   }
 
+  function rowOf(list: readonly Episode[], trackId: string | null): number {
+    return trackId ? list.findIndex((e) => String(e.trackId) === trackId) : -1;
+  }
+
   /**
    * Re-derive where the playing episode sits in the browsed list. -1 whenever
    * the user is looking at a different feed than the one playing.
@@ -334,9 +338,7 @@ export function createPlaybackController(): PlaybackController {
     const p = playing();
     const onThisFeed = !!p && !!s.meta && p.feedId === s.meta.id;
     const currentTrackId = onThisFeed ? (p as PlayingSession).trackId : null;
-    const currentIndex = currentTrackId
-      ? s.filtered.findIndex((e) => String(e.trackId) === currentTrackId)
-      : -1;
+    const currentIndex = rowOf(s.filtered, currentTrackId);
     if (s.currentTrackId === currentTrackId && s.currentIndex === currentIndex) return;
     patch({ currentIndex, currentTrackId });
   }
@@ -837,37 +839,41 @@ export function createPlaybackController(): PlaybackController {
   }
 
   // ── sort & filter ────────────────────────────────────────────────
+  /**
+   * Publish a new list together with the playing row's place in it. Published
+   * after it, the list renders once with the row's old place, and the view
+   * grows its window to that.
+   */
+  function patchList(filtered: Episode[], rest: Partial<PlaybackSession>): void {
+    patch({ ...rest, filtered, currentIndex: rowOf(filtered, session().currentTrackId) });
+  }
+
   function toggleSort(): void {
     const s = session();
-    patch({
+    patchList(s.filtered.slice().reverse(), {
       sortAsc: !s.sortAsc,
       episodes: s.episodes.slice().reverse(),
-      filtered: s.filtered.slice().reverse(),
     });
-    markPlayingRow();
   }
 
   function setFilter(q: string): void {
     const s = session();
     const { filtered, hiddenByMode } = applyFilters(s.episodes, q, s.mode, s.downloadedIds);
-    patch({ filter: q, filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { filter: q, hiddenByMode });
   }
 
   function setFilterMode(mode: EpisodeFilter): void {
     const s = session();
     if (s.mode === mode) return;
     const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, mode, s.downloadedIds);
-    patch({ mode, filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { mode, hiddenByMode });
   }
 
   /** Recompute the visible list from whatever the filters currently are. */
   function refilter(): void {
     const s = session();
     const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, s.mode, s.downloadedIds);
-    patch({ filtered, hiddenByMode });
-    markPlayingRow();
+    patchList(filtered, { hiddenByMode });
   }
 
   /** `playedRevision` drives the re-render, so there is nothing else to do. */
