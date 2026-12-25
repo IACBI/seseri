@@ -402,15 +402,19 @@ async function runSweep(
     });
 
     const found: InboxItem[] = [];
-    for (let i = 0; i < due.length; i += CONCURRENCY) {
-      const batch = due.slice(i, i + CONCURRENCY);
-      const settled = await Promise.all(batch.map((sub) => checkFeed(sub, now)));
-      for (const items of settled) {
-        if (items === null) result.failed++;
-        else {
-          result.checked++;
-          found.push(...items);
-        }
+    // Lanes over one queue rather than batches: a batch waits for its slowest
+    // feed. Results keep the subscription order whichever finishes first.
+    const settled: Array<InboxItem[] | null> = [];
+    const queue = due.entries();
+    const lane = async (): Promise<void> => {
+      for (const [i, sub] of queue) settled[i] = await checkFeed(sub, now);
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, lane));
+    for (const items of settled) {
+      if (items === null) result.failed++;
+      else {
+        result.checked++;
+        found.push(...items);
       }
     }
 

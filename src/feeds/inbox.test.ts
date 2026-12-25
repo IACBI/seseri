@@ -590,6 +590,45 @@ describe('a sweep that is already running', () => {
   });
 });
 
+describe('one slow host', () => {
+  it('holds up one of the three lanes, not the shows behind it', async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((r) => (release = r));
+    let active = 0;
+    let most = 0;
+    const asked: string[] = [];
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      asked.push(req.id);
+      most = Math.max(most, ++active);
+      await (req.id === '1' ? slow : new Promise((r) => setTimeout(r, 1)));
+      active--;
+      return feed(req.id, episodes(1, 'e' + req.id + '-'));
+    });
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    const sweep = sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    try {
+      await vi.waitFor(() => expect(asked).toEqual(ids));
+    } finally {
+      release();
+    }
+    expect((await sweep).checked).toBe(7);
+    expect(most).toBe(3);
+  });
+
+  it('does not change the order the new episodes are listed in', async () => {
+    const ids = ['1', '2', '3', '4'];
+    const answer = (n: number) => async (req: { id: string }) => {
+      await new Promise((r) => setTimeout(r, req.id === '1' ? 20 : 0));
+      return feed(req.id, episodes(n, `s${req.id}-`));
+    };
+    resolveFeed.mockImplementation(answer(1));
+    await sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    resolveFeed.mockImplementation(answer(2));
+    await sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW + 1, force: true });
+    expect(inbox().map((i) => i.feedId)).toEqual(ids);
+  });
+});
+
 describe('an episode dated in the future', () => {
   it('does not hide what is published before that date, and is announced on it', async () => {
     const typo: Episode = {
