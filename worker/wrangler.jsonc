@@ -5,9 +5,15 @@
   "compatibility_date": "2025-09-06",
   "compatibility_flags": ["nodejs_compat"],
   // Every feed request carries its feed URL in `?url=`, and a private (paid)
-  // feed's URL carries the subscriber's token. Logs keep the path and status,
-  // never the query, so no token outlives the request in Cloudflare's logs.
-  "observability": { "enabled": true, "redact_query_string": true },
+  // feed's URL carries the subscriber's token; no log keeps the query.
+  //
+  // Invocation logs are off (their default is on) because they record request
+  // headers: the sync id, which is the bearer token for its row, and the
+  // listener's IP address. What the Worker itself reports is still kept.
+  "observability": {
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   // Sync blobs. D1 rather than KV for two reasons: KV's free-tier ceiling is
   // 1000 writes/day across the whole account, below a single heavy listening
   // day; and KV is eventually consistent, so a push on the PC followed by a
