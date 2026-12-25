@@ -5,7 +5,7 @@
 <!-- GitHub Pages SPA fallback — redirect all 404s to index.html so PWA routes work -->
 <script>
   // Redirect to the app root, keeping the query (deep links live in ?podcast=,
-  // ?rss=, ?yt=, ?view=). Derive the base from the first path segment (the
+  // ?rss=, ?view=). Derive the base from the first path segment (the
   // GitHub Pages project name) so this works whatever the repo is called.
   var seg = location.pathname.split('/')[1] || '';
   var base = seg ? '/' + seg + '/' : '/';

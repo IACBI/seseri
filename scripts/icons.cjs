@@ -1,4 +1,5 @@
-/* Renders public/icons/seseri.svg into every PNG the stores need.
+/* Renders the mark into every PNG the stores need. The shapes below are a copy
+ * of public/icons/seseri.svg, which this does not read: change both.
  * Uses the headless browser the smokes already need — no sharp/imagemagick. */
 const path = require('path');
 const fs = require('fs');
