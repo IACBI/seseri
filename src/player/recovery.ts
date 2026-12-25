@@ -31,7 +31,7 @@ const STALL_GRACE_MS = 8000;
 const STALE_PROGRESS_MS = 30000;
 
 let hooks: RecoveryHooks | null = null;
-/** The user's last explicit transport intent, not the element's `paused`. */
+/** Whether the episode is meant to be playing, which the element's `paused` does not say. */
 let wantsPlayback = false;
 let attempt = 0;
 let stallTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,8 +71,9 @@ export function resetRecovery(): void {
 
 /**
  * Record what the user asked for. Called from every transport entry point
- * (play/pause button, keyboard, Media Session, queue advance) — an OS- or
- * network-induced `pause` never reaches this, which is the whole point.
+ * (play/pause button, keyboard, Media Session, queue advance). A pause the
+ * network imposed never reaches it; one the system made is told apart by
+ * `pausedBySystem`.
  */
 export function noteUserIntent(playing: boolean): void {
   wantsPlayback = playing;
@@ -82,7 +83,7 @@ export function noteUserIntent(playing: boolean): void {
   else if (recovering && !inFlight && !stallTimer && !retryTimer) armStallGrace();
 }
 
-/** The intent `noteUserIntent` last recorded — not whether the element is paused. */
+/** Whether the episode is meant to be playing — not whether the element is paused. */
 export function userWantsPlayback(): boolean {
   return wantsPlayback;
 }
@@ -175,26 +176,37 @@ async function attemptRecovery(asked = false): Promise<void> {
   retryTimer = setTimeout(() => void attemptRecovery(), BACKOFF_MS[n] ?? 15000);
 }
 
-/** A repair is due or under way, or the element has given up on its source. */
+/** A repair is due, or the element has given up on its source. */
 function inTrouble(): boolean {
   return waitingForNetwork || !!stallTimer || !!retryTimer || !!audio.error;
+}
+
+/**
+ * Whether the `pause` just reported was the system's doing: headphones
+ * unplugged, a call, another app taking the audio. That one is to be left
+ * alone, or the episode plays out loud when the app is opened or a background
+ * copy lands. Audio that was sound until then is the sign of it. A `play()` the
+ * OS refused, and a reload, leave the element paused without any `pause`.
+ */
+function pausedBySystem(): boolean {
+  return (
+    audio.paused &&
+    !recovering &&
+    !inFlight &&
+    !inTrouble() &&
+    audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
+  );
 }
 
 /**
  * Verify that something which is supposed to be playing actually is. Cheap
  * enough to call on every foreground transition — on iOS that is the only
  * moment the page is running again after WebKit suspended it.
- *
- * Paused is not a fault by itself. The system pauses an episode too (headphones
- * unplugged, a call, another app taking the audio), and restarting that one
- * would play out loud because the app was opened. Paused for want of data is.
  */
 export function checkPlaybackHealth(): void {
   if (!hooks || !wantsPlayback || inFlight) return;
-  const dead = audio.paused
-    ? inTrouble() || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
-    : Date.now() - lastProgressAt > STALE_PROGRESS_MS;
-  if (dead) void attemptRecovery();
+  const stale = Date.now() - lastProgressAt > STALE_PROGRESS_MS;
+  if (audio.paused || stale) void attemptRecovery();
 }
 
 /**
@@ -225,6 +237,13 @@ export function initRecovery(h: RecoveryHooks): () => void {
           stallTimer = null;
         }
         attempt = 0;
+        break;
+      case 'pause':
+        if (wantsPlayback && pausedBySystem()) noteUserIntent(false);
+        break;
+      case 'play':
+        // The system gives the audio back after a call by playing it itself.
+        if (!audio.paused) wantsPlayback = true;
         break;
       case 'stalled':
         if (!wantsPlayback || stallTimer || inFlight) break;

@@ -248,16 +248,42 @@ describe('playback recovery', () => {
       const { resume } = arm(async () => 'https://x/fresh.m4a');
       noteUserIntent(true);
       element(true, HTMLMediaElement.HAVE_ENOUGH_DATA); // headphones unplugged, a call
+      fire('pause');
+      expect(userWantsPlayback()).toBe(false); // what a background copy landing asks
+
+      fire('stalled'); // buffering ahead can still run dry
       await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
       checkPlaybackHealth();
       await vi.advanceTimersByTimeAsync(60000);
       expect(resume).not.toHaveBeenCalled();
     });
 
+    it('watches it again once the system plays it again', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_ENOUGH_DATA);
+      fire('pause');
+      element(false, HTMLMediaElement.HAVE_ENOUGH_DATA); // the call is over
+      fire('play');
+      fire('stalled');
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('still starts one the OS refused to play in the background', async () => {
+      const { resume } = arm(async () => 'https://x/fresh.m4a');
+      noteUserIntent(true);
+      element(true, HTMLMediaElement.HAVE_ENOUGH_DATA); // loaded, and never played
+      checkPlaybackHealth();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
     it('still repairs one that ran out of data', async () => {
       const { resume } = arm(async () => 'https://x/fresh.m4a');
       noteUserIntent(true);
       element(true, HTMLMediaElement.HAVE_CURRENT_DATA);
+      fire('pause');
       checkPlaybackHealth();
       await vi.advanceTimersByTimeAsync(0);
       expect(resume).toHaveBeenCalledTimes(1);
