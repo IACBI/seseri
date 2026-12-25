@@ -1,5 +1,5 @@
 import { fetchMock } from './upstream';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   fetchWithTimeout,
   inflightDrainBytes,
@@ -84,6 +84,35 @@ describe('safeTarget', () => {
 
   it('accepts an ordinary feed url', () => {
     expect(safeTarget('https://feeds.simplecast.com/abc')?.hostname).toBe('feeds.simplecast.com');
+  });
+});
+
+describe('safeTarget and other spellings of a refused host', () => {
+  it.each([
+    'https://localhost./x',
+    'https://foo.internal./x',
+    'https://printer.local./x',
+    'https://seseri-api.example.workers.dev./x',
+  ])('refuses the fully qualified form %s', (url) => {
+    expect(safeTarget(url)).toBeNull();
+  });
+
+  it.each([
+    ['https://[2002:7f00:1::]/x', '6to4 carrying a loopback address'],
+    ['https://[2002:a9fe:a9fe::1]/x', '6to4 carrying the metadata address'],
+    ['https://[64:ff9b:1::7f00:1]/x', 'the local-use NAT64 prefix'],
+    ['https://198.18.0.1/x', 'the benchmarking range'],
+    ['https://198.19.255.1/x', 'the end of the benchmarking range'],
+  ])('refuses %s (%s)', (url) => {
+    expect(safeTarget(url)).toBeNull();
+  });
+
+  it.each([
+    'https://feeds.example.com./pod.xml',
+    'https://198.20.0.1/x',
+    'https://[2002:808:808::1]/x',
+  ])('still accepts %s', (url) => {
+    expect(safeTarget(url)).not.toBeNull();
   });
 });
 
@@ -244,6 +273,34 @@ describe('readCapped', () => {
     const parked = readCapped(streamed([bytes(8)], true), 1024, { timeoutMs: 100, budget: 10 });
     await expect(readCapped(streamed([bytes(8)]), 1024, { budget: 10 })).rejects.toThrow('busy');
     await expect(parked).rejects.toThrow('read timeout');
+  });
+
+  it('forgets the bytes of a drain whose request was cancelled', async () => {
+    // A client that disconnects gets its whole request cancelled: the drain's
+    // promise never settles, so neither its timer nor its `finally` runs. A
+    // drain left hanging past its own deadline is what that looks like here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let upstream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        upstream = controller;
+        controller.enqueue(bytes(8));
+      },
+    });
+    const cancelled = readCapped(new Response(body), 1024, { timeoutMs: 30_000 });
+    try {
+      await vi.waitFor(() => expect(inflightDrainBytes()).toBe(8));
+      await expect(readCapped(streamed([bytes(8)]), 1024, { budget: 10 })).rejects.toThrow('busy');
+
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(inflightDrainBytes()).toBe(0);
+      const next = await readCapped(streamed([bytes(8)]), 1024, { budget: 10 });
+      expect(next.byteLength).toBe(8);
+    } finally {
+      vi.useRealTimers();
+      upstream?.close();
+      await cancelled;
+    }
   });
 });
 

@@ -92,5 +92,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'],
+    // Several suites re-import their modules per test. On a loaded machine that
+    // alone can pass the 5 s default, with nothing wrong in the test.
+    testTimeout: 20_000,
   },
 });

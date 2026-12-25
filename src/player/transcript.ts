@@ -160,6 +160,6 @@ export async function fetchTranscript(url: string, signal?: AbortSignal): Promis
   if (direct?.length) return direct;
   if (signal?.aborted) return [];
   if (!API_BASE) return direct ?? [];
-  const proxied = await read(`${API_BASE}/v1/feed?url=${encodeURIComponent(safe)}`);
+  const proxied = await read(`${API_BASE}/v1/sidecar?url=${encodeURIComponent(safe)}`);
   return proxied ?? direct ?? [];
 }

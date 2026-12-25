@@ -426,6 +426,11 @@ describe('CORS', () => {
     expect(exposed).toContain('x-sync-time');
   });
 
+  it('exposes retry-after, so a refused page knows how long to stay away', async () => {
+    const exposed = (await syncCall('GET')).headers.get('access-control-expose-headers') ?? '';
+    expect(exposed.toLowerCase()).toContain('retry-after');
+  });
+
   it.each([
     ['a foreign origin', 'https://evil.example'],
     ['no origin at all', null],
@@ -652,5 +657,14 @@ describe('creation limits', () => {
     });
 
     expect(res.status).toBe(503);
+  });
+
+  it('measures the table from an index, not from the rows that hold the blobs', async () => {
+    // `size` is stored after `blob`, so summing it off the table walks every
+    // blob's overflow pages: up to a gigabyte read to answer one creation.
+    const plan = await env.DB.prepare(
+      'EXPLAIN QUERY PLAN SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM sync',
+    ).all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail).join()).toContain('COVERING INDEX');
   });
 });
