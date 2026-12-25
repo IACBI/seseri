@@ -112,6 +112,43 @@ describe('startDownload', () => {
   });
 });
 
+describe('an episode prefetch is already fetching', () => {
+  it('is not shown as a download nobody asked for', async () => {
+    const job = controllable();
+    const done = startDownload(ep(), 'f1', { ephemeral: true });
+    expect(isDownloading('e1')).toBe(false);
+    job.finish('ok');
+    await done;
+  });
+
+  it('becomes the listener\'s when they ask for it, without a second transfer', async () => {
+    const job = controllable();
+    const prefetch = startDownload(ep(), 'f1', { ephemeral: true });
+    const asked = startDownload(ep(), 'f1');
+    expect(isDownloading('e1')).toBe(true);
+
+    const [, , opts] = downloadOffline.mock.calls[0] as [Episode, string, { ephemeral?: boolean }];
+    expect(opts.ephemeral).toBe(true);
+    downloadOffline.mockResolvedValue('ok'); // keeping the stored copy
+    job.finish('ok');
+
+    await expect(prefetch).resolves.toBe('ok');
+    await expect(asked).resolves.toBe('ok');
+    expect(downloadOffline).toHaveBeenCalledTimes(2);
+    expect(downloadOffline).toHaveBeenLastCalledWith(ep(), 'f1');
+  });
+
+  it('can be cancelled once the listener has asked for it', async () => {
+    controllable();
+    const prefetch = startDownload(ep(), 'f1', { ephemeral: true });
+    const asked = startDownload(ep(), 'f1');
+    cancelDownload('e1');
+    await expect(prefetch).resolves.toBe('aborted');
+    await expect(asked).resolves.toBe('aborted');
+    expect(isDownloading('e1')).toBe(false);
+  });
+});
+
 describe('progress', () => {
   it('reports a fraction once the host has declared a length', async () => {
     const job = controllable();

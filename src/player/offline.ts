@@ -85,6 +85,24 @@ export function mayBeAudio(contentType: string | null): boolean {
   return !/^application\/(json|xml|xhtml\+xml|javascript)$|[+](xml|json)$/.test(type);
 }
 
+/**
+ * Turn the copy prefetch already made of this episode into the listener's own.
+ * The bytes are the ones a download would fetch, and this works offline too.
+ */
+async function keepOwnCopy(ep: Episode, feedId: string): Promise<boolean> {
+  const id = String(ep.trackId);
+  try {
+    const rec = await getDownload(id);
+    if (!rec?.ephemeral || rec.feedId !== feedId) return false;
+    const cache = await caches.open(AUDIO_CACHE);
+    if (!(await cache.match(cacheKey(id)))) return false;
+    await putDownload({ ...rec, title: ep.trackName || '', addedAt: Date.now(), ephemeral: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fetch the episode audio into the offline cache. */
 export async function downloadOffline(
   ep: Episode,
@@ -94,6 +112,7 @@ export async function downloadOffline(
   const src = httpsOnly(ep.episodeUrl || '');
   if (!src) return 'no-url';
   if (opts.signal?.aborted) return 'aborted';
+  if (!opts.ephemeral && (await keepOwnCopy(ep, feedId))) return 'ok';
   let answered = false;
   try {
     const res = await fetch(src, {

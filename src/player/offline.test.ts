@@ -186,6 +186,28 @@ function streaming(
   } as unknown as Response;
 }
 
+describe('downloading an episode prefetch already stored', () => {
+  it('keeps that copy instead of fetching it again', async () => {
+    await downloadOffline(makeEpisode('p1'), 'feed-1', { ephemeral: true });
+    expect(store.get('p1')).toMatchObject({ ephemeral: true });
+
+    expect(await downloadOffline(makeEpisode('p1'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.get('p1')).toMatchObject({ ephemeral: false });
+  });
+
+  it('fetches when the copy is gone, or is another feed\'s', async () => {
+    await downloadOffline(makeEpisode('p2'), 'feed-1', { ephemeral: true });
+    cachesStore.clear();
+    await downloadOffline(makeEpisode('p2'), 'feed-1');
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await downloadOffline(makeEpisode('p3'), 'feed-1', { ephemeral: true });
+    await downloadOffline(makeEpisode('p3'), 'feed-2');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe('downloadOffline over a real stream', () => {
   /** Reads the body like the real Cache API, which is where a transfer fails. */
   function drainingCaches(reject?: Error): void {
