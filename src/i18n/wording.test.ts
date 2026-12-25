@@ -48,6 +48,46 @@ describe.each(LANG_CODES)('%s', (code) => {
   });
 });
 
+/** Every plain text of a language, without the ones built from a number. */
+const texts = (code: LangCode): string[] =>
+  Object.values(dicts[code]).filter((v): v is string => typeof v === 'string');
+
+it.each(LANG_CODES)('%s says what to do about an error, not only that there is one', (code) => {
+  for (const key of [
+    'audio_err',
+    'dl_no_space',
+    'err_timeout',
+    'err_network',
+    'err_response',
+    'opml_invalid',
+    'sync_unavailable',
+  ] as const) {
+    expect(dicts[code][key].match(/[.。]/g), key).toHaveLength(2);
+  }
+});
+
+describe('French', () => {
+  it('counts new episodes in French', () => {
+    expect(dicts.fr.toast_new_found(1)).toBe('1 nouvel épisode');
+    expect(dicts.fr.toast_new_found(3)).toBe('3 nouveaux épisodes');
+  });
+
+  it('says "vous" everywhere, the error screen included', () => {
+    expect(texts('fr').filter((s) => /(?<!\p{L})(tu|toi|ton|tes|touche)(?!\p{L})/iu.test(s))).toEqual([]);
+  });
+});
+
+it('Spanish writes "pódcast" one way, except in the name of Apple’s app', () => {
+  expect(
+    texts('es').filter((s) => /\bpodcasts?\b/i.test(s.replace('Apple Podcasts', ''))),
+  ).toEqual([]);
+});
+
+it('the skip labels name a stretch to skip, not a place to jump to', () => {
+  expect([dicts.fr.trim_intro, dicts.fr.trim_outro]).toEqual(['À passer au début', 'À passer à la fin']);
+  expect([dicts.es.trim_intro, dicts.es.trim_outro]).toEqual(['Saltar los primeros', 'Saltar los últimos']);
+});
+
 describe('one of something', () => {
   const KEYS = ['status_ok', 'lib_dl_total', 'opml_imported', 'storage_feeds', 'search_count'] as const;
 
