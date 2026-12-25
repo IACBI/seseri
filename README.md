@@ -213,7 +213,9 @@ this device has not opened before fails with a message that says why, or, if it
 came from Apple's catalogue, lists only the episodes Apple returns. A feed URL recognised as carrying a private
 subscriber token (Patreon, Memberful, Substack and the like) is never sent to
 them, whatever the setting — it goes through your own Worker or fails with a
-clear message.
+clear message. The app does not write it to the address bar or the browser's
+history either: a short key stands in for it there, which opens the show only in
+this browser.
 
 ### Contributing
 
@@ -460,7 +462,8 @@ cihazda daha önce açılmamış bir yayın, nedenini söyleyen bir mesajla aç�
 Apple kataloğundan geldiyse yalnızca Apple'ın verdiği bölümleri gösterir. Özel abone anahtarı taşıdığı anlaşılan bir
 feed adresi (Patreon, Memberful, Substack ve benzerleri) ayar ne olursa olsun
 onlara gönderilmez — kendi Worker'ından geçer ya da açık bir hata mesajıyla
-başarısız olur.
+başarısız olur. Uygulama bu adresi adres çubuğuna ve tarayıcı geçmişine de
+yazmaz; yerine, yayını yalnızca bu tarayıcıda açan kısa bir anahtar koyar.
 
 ### Katkı
 

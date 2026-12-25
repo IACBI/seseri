@@ -1,9 +1,11 @@
 import type { FeedRequest } from '../feeds/types';
+import { privateFeed, privateKeyFor } from './private-link';
 
 /**
  * History integration. Query-param URLs stay the canonical deep-link format
  * (?podcast= / ?rss= / ?yt= for feeds — every legacy link keeps working — and
- * ?view= for top-level views). Real history entries, so the back button
+ * ?view= for top-level views). A paid feed shows as ?private=<key>, which means
+ * something only in this browser; see `private-link.ts`. Real history entries, so the back button
  * navigates feed/view → home.
  */
 
@@ -52,11 +54,15 @@ export function parseLocation(): Route {
   if (rss && /^https:\/\//i.test(rss)) {
     return { kind: 'feed', req: { kind: 'rss', url: rss }, ...ep };
   }
+  const key = p.get('private');
+  const hidden = key ? privateFeed(key) : null;
+  if (hidden) return { kind: 'feed', req: hidden, ...ep };
   const view = p.get('view');
   if (view && APP_VIEWS.includes(view)) return { kind: 'view', view: view as AppView };
   return { kind: 'home' };
 }
 
+/** The address of a route, in full: for a paid feed that includes its key. */
 export function urlFor(route: Route): string {
   if (route.kind === 'home') return location.pathname;
   if (route.kind === 'view') return location.pathname + '?view=' + route.view;
@@ -73,9 +79,15 @@ export function urlFor(route: Route): string {
   return base + ep + at;
 }
 
+/** The same, as it may stand in the address bar and in the browser's history. */
+function entryUrlFor(route: Route): string {
+  const key = route.kind === 'feed' ? privateKeyFor(route.req) : null;
+  return key === null ? urlFor(route) : location.pathname + '?private=' + key;
+}
+
 /**
- * An absolute, shareable link. `urlFor` builds a path for `history`; this is
- * what goes on a clipboard, so it carries the origin.
+ * An absolute, shareable link. This is what goes on a clipboard, so it carries
+ * the origin and the feed's real address; `shareFeedLink` asks first.
  */
 export function shareUrlFor(
   req: FeedRequest,
@@ -218,7 +230,11 @@ export function initRouter(handlers: {
   window.addEventListener('popstate', () => {
     if (transition !== null) return; // the sheet opening or closing, not navigation
     const route = parseLocation();
-    if (route.kind === 'feed') handlers.showFeed(route.req);
+    if (route.kind === 'feed') {
+      // An entry written before such addresses were hidden is hidden now.
+      if (privateKeyFor(route.req)) writeEntry('replace', history.state, entryUrlFor(route));
+      handlers.showFeed(route.req);
+    }
     else if (route.kind === 'view') handlers.showView(route.view);
     else {
       hasHomeBehind = false;
@@ -230,7 +246,7 @@ export function initRouter(handlers: {
    *  replace so history never stacks), but view→feed pushes so back returns
    *  to the search/library position the feed was opened from. */
   function reflect(route: Route, push: boolean): void {
-    const url = urlFor(route);
+    const url = entryUrlFor(route);
     if (location.pathname + location.search === url) return;
     const cur = parseLocation().kind;
     if (push && cur !== 'home' && !(cur === 'view' && route.kind === 'feed')) {

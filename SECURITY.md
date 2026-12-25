@@ -78,6 +78,14 @@ You can expect an initial response within a week.
   so its logs are configured with `redact_query_string`, and Cloudflare's log of
   each request (`invocation_logs`), which would record its headers, is switched
   off. What is left is what the Worker reports itself, such as an error.
+  In the address bar, and so in the browser's history and in the request a reload
+  sends to the web host, such a feed is `?private=<key>`: a random key that only
+  this browser can match to the feed (`pp_private_links`, stored next to the
+  other app data and in neither the backup nor sync). A link
+  that arrives with the address in full (`?rss=`) is rewritten once the app has
+  started, but that first visit has already reached the web host and the browser
+  may have recorded it. Feeds whose token `credential-url.ts` does not recognise
+  are shown like public ones.
 
 ## Cross-device sync
 

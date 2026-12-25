@@ -63,6 +63,8 @@ same control.
 
 - [ ] `?podcast=<appleId>` → the podcast opens directly.
 - [ ] `?rss=<url>` → the RSS feed opens directly.
+- [ ] A paid feed (an address with a key in it, e.g. `?auth=…`) opens, and the address bar then
+      reads `?private=…`, not the address. Reload and Back still open the same show.
 - [ ] `?yt=<token>`, from before 4.2.0 → Home, without an error (YouTube support was removed).
 
 ## 7. Settings
