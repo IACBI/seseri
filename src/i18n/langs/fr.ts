@@ -132,6 +132,7 @@ const fr: Lang = {
   dl_saved: "Épisode enregistré hors ligne ✓",
   dl_removed: "Téléchargement supprimé",
   dl_opened_tab: "Échec de l’enregistrement hors ligne — ouvert dans un nouvel onglet",
+  dl_network: "Échec du téléchargement. Vérifiez votre connexion et réessayez.",
   confirm_title: "Êtes-vous sûr ?",
   confirm_ok: "Confirmer",
   confirm_cancel: "Annuler",

@@ -132,6 +132,7 @@ const de: Lang = {
   dl_saved: "Folge offline gespeichert ✓",
   dl_removed: "Download entfernt",
   dl_opened_tab: "Offline-Speichern fehlgeschlagen — stattdessen in neuem Tab geöffnet",
+  dl_network: "Download fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
   confirm_title: "Bist du sicher?",
   confirm_ok: "Bestätigen",
   confirm_cancel: "Abbrechen",

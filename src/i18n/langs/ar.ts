@@ -132,6 +132,7 @@ const ar: Lang = {
   dl_saved: "حُفظت الحلقة للاستماع دون اتصال ✓",
   dl_removed: "أُزيل التنزيل",
   dl_opened_tab: "تعذّر الحفظ دون اتصال — فُتح في تبويب جديد",
+  dl_network: "فشل التنزيل. تحقق من اتصالك وحاول مرة أخرى.",
   confirm_title: "هل أنت متأكد؟",
   confirm_ok: "تأكيد",
   confirm_cancel: "إلغاء",

@@ -911,6 +911,12 @@ export function createPlaybackController(): PlaybackController {
       bump();
       return;
     }
+    if (outcome === 'network') {
+      // The browser would meet the same dead connection in a new tab.
+      toast(t('dl_network'), 'error');
+      bump();
+      return;
+    }
     // CORS-blocked CDN etc. → hand the URL to the browser instead.
     const fb = downloadEpisode(ep);
     toast(
