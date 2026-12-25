@@ -28,7 +28,7 @@
  */
 
 import { clearProgressFor, getProgress } from './progress';
-import { local } from './local';
+import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
 /** Past this much of a known duration, an episode counts as heard. */
@@ -73,6 +73,8 @@ export function loadPlayed(): void {
   }
   touch();
 }
+
+onOtherTabWrite([PLAYED_KEY, UNPLAYED_KEY], loadPlayed);
 
 function persist(): void {
   local.set(PLAYED_KEY, played);

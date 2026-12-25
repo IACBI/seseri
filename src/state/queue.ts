@@ -1,4 +1,4 @@
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { signal } from './signals';
 
 /**
@@ -87,6 +87,8 @@ export function loadQueue(): void {
   const at = local.get<unknown>(AT_KEY, 0);
   queueAt = typeof at === 'number' && Number.isFinite(at) ? at : 0;
 }
+
+onOtherTabWrite([STORE_KEY, AT_KEY], loadQueue);
 
 export function enqueue(item: QueueItem): void {
   const list = queue();

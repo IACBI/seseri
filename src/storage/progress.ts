@@ -1,4 +1,4 @@
-import { local } from './local';
+import { local, onOtherTabWrite } from './local';
 
 /** Resume positions: episode id → seconds. Legacy key `pp_prog`. */
 let prog: Record<string, number> = {};
@@ -21,7 +21,8 @@ let lastAt: Record<string, number> = {};
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let onQuotaPruned: (() => void) | null = null;
-let watchingOtherTabs = false;
+/** Positions set here and not written yet, which another tab cannot have seen. */
+const unsaved = new Set<string>();
 
 const LAST_PREFIX = 'pp_last_';
 
@@ -50,6 +51,10 @@ export function loadProgress(): void {
     if (!(k in prog)) delete progAt[k];
   }
 
+  stampPointers();
+}
+
+function stampPointers(): void {
   // Pointers written before the sidecar existed report 0 rather than going
   // missing, so a first sync merges them instead of ignoring them.
   for (const key of local.keys(LAST_PREFIX)) {
@@ -59,37 +64,36 @@ export function loadProgress(): void {
     const feedId = key.slice(LAST_PREFIX.length);
     if (!(feedId in lastAt)) lastAt[feedId] = 0;
   }
-
-  if (!watchingOtherTabs && typeof window !== 'undefined') {
-    watchingOtherTabs = true;
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'pp_prog_at') adoptOtherTabWrites();
-    });
-  }
 }
 
 /**
  * Every write replaces the whole map, so a second tab or the installed window
  * left open with an old copy would put its stale positions back over this
  * one's the moment it is hidden — and sync would carry them to every device.
- * Taking the other tab's newer entries keeps both copies current. `pp_prog_at`
- * is written after `pp_prog`, so by its event both are in storage.
+ * Taking the other tab's newer entries keeps both copies current, and so does
+ * dropping what it deleted: "mark unplayed" in one tab otherwise got its old
+ * position back from the next one to be hidden.
  */
 function adoptOtherTabWrites(): void {
   const theirs = asRecord(local.get<unknown>('pp_prog', {}));
   const theirAt = asRecord(local.get<unknown>('pp_prog_at', {}));
-  for (const [id, at] of Object.entries(theirAt)) {
-    const t = theirs[id];
-    if (typeof t === 'number' && at > (progAt[id] ?? 0)) {
-      prog[id] = t;
-      progAt[id] = at;
-    }
+  for (const id of Object.keys(prog)) {
+    if (id in theirs || unsaved.has(id)) continue;
+    delete prog[id];
+    delete progAt[id];
   }
-  const theirLast = asRecord(local.get<unknown>('pp_last_at', {}));
-  for (const [feedId, at] of Object.entries(theirLast)) {
-    if (at > (lastAt[feedId] ?? 0)) lastAt[feedId] = at;
+  for (const [id, t] of Object.entries(theirs)) {
+    const at = theirAt[id];
+    if (prog[id] !== undefined && (at ?? 0) <= (progAt[id] ?? 0)) continue;
+    prog[id] = t;
+    if (at !== undefined) progAt[id] = at;
   }
+  // Pointers are written as they change, so storage is always the truth.
+  lastAt = asRecord(local.get<unknown>('pp_last_at', {}));
+  stampPointers();
 }
+
+onOtherTabWrite(['pp_prog', 'pp_prog_at', 'pp_last_at'], adoptOtherTabWrites);
 
 export function getProgress(id: string): number {
   return prog[id] ?? 0;
@@ -104,6 +108,7 @@ export function setProgress(id: string, seconds: number): void {
   if (cur !== undefined && Math.abs(cur - seconds) < 1) return;
   prog[id] = seconds;
   progAt[id] = Date.now();
+  unsaved.add(id);
   scheduleSave();
 }
 
@@ -162,6 +167,7 @@ function writeAll(): void {
   local.set('pp_prog', prog, pruneProgress);
   local.set('pp_prog_at', progAt);
   local.set('pp_last_at', lastAt);
+  unsaved.clear();
 }
 
 /** Throttled: at most one write per 5 s while playing. */

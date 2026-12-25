@@ -30,7 +30,7 @@ import { resolveFeed } from './resolve';
 import { getCachedFeed, putCachedFeed } from '../storage/db';
 import { refreshSubscription } from '../storage/subscriptions';
 import { isPlayed } from '../storage/played';
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from '../state/settings';
 import { signal } from '../state/signals';
 import { transferAllowed } from '../player/connection';
@@ -129,6 +129,16 @@ export function loadInbox(): void {
   inbox.set(asItems(local.get<unknown>(INBOX_KEY, [])));
   seen = asSeen(local.get<unknown>(SEEN_KEY, {}));
 }
+
+onOtherTabWrite([INBOX_KEY], () => inbox.set(asItems(local.get<unknown>(INBOX_KEY, []))));
+
+// Merged rather than replaced: a sweep running here has marks not stored yet.
+onOtherTabWrite([SEEN_KEY], () => {
+  if (local.rawGet(SEEN_KEY) === null) seen = {}; // wiped there
+  for (const [id, mark] of Object.entries(asSeen(local.get<unknown>(SEEN_KEY, {})))) {
+    if (mark.at > (seen[id]?.at ?? 0)) seen[id] = mark;
+  }
+});
 
 function persistInbox(list: InboxItem[]): void {
   inbox.set(list);

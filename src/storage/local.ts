@@ -24,6 +24,22 @@ export function writesStopped(): boolean {
   return stopped;
 }
 
+/**
+ * Run `reload` when another tab, or the installed window, changes one of
+ * `keys`. Every store here writes its whole map, so a tab that kept working on
+ * an old copy would erase what the other one added.
+ *
+ * All of a store's keys have to be listed, not just the last one written: the
+ * browser sends no event for a key whose value did not change.
+ */
+export function onOtherTabWrite(keys: readonly string[], reload: () => void): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('storage', (e) => {
+    // A null key is `localStorage.clear()`.
+    if (e.key === null || keys.includes(e.key)) reload();
+  });
+}
+
 export const local = {
   get<T>(key: string, fallback: T): T {
     try {

@@ -583,3 +583,17 @@ describe('a sweep that is already running', () => {
     expect(resolveFeed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('another window', () => {
+  it('dismissing an episode there removes it here', async () => {
+    resolveFeed.mockResolvedValue(feed('1', episodes(3)));
+    await sweepSubscriptions([sub('1')], { now: NOW });
+    resolveFeed.mockResolvedValue(feed('1', episodes(4)));
+    await sweepSubscriptions([sub('1')], { now: NOW + CHECK_EVERY_MS + 1 });
+    expect(inbox()).toHaveLength(1);
+
+    localStorage.setItem('pp_inbox', '[]');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pp_inbox' }));
+    expect(inbox()).toEqual([]);
+  });
+});

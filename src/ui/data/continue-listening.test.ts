@@ -36,6 +36,7 @@ vi.mock('../../storage/progress', () => ({
 }));
 
 vi.mock('../../storage/local', () => ({
+  onOtherTabWrite: () => undefined,
   local: {
     get: vi.fn((key: string, fallback: unknown) =>
       key === 'pp_last_feed' ? state.lastFeed : fallback,
