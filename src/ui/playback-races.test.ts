@@ -417,7 +417,7 @@ describe('a download with no connection', () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
 
-    await ctl.downloadToggle(0);
+    await ctl.downloadToggle(String(ctl.session().filtered[0]?.trackId));
 
     expect(opened).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(t('dl_network'), 'error');

@@ -198,8 +198,11 @@ export interface PlaybackController {
   togglePlayed(idx: number): void;
   /** Add/remove an episode (by `filtered` index) from the up-next queue. */
   toggleQueued(idx: number): void;
-  /** Download an episode offline, or remove the downloaded copy on 2nd tap. */
-  downloadToggle(idx: number): Promise<void>;
+  /**
+   * Download an episode offline, or remove the downloaded copy on 2nd tap. By
+   * id, not by row: removing asks first, and the list can change meanwhile.
+   */
+  downloadToggle(trackId: string): Promise<void>;
   /** Stop playback and clear the playing session (the browsed feed stays). */
   reset(): void;
 }
@@ -279,6 +282,9 @@ function applyFilters(
   return { filtered: keep, hiddenByMode: byText.length - keep.length };
 }
 
+/** How a list was put together, so a refreshed copy can be put together alike. */
+type ListView = Pick<PlaybackSession, 'sortAsc' | 'filter' | 'mode'>;
+
 export function createPlaybackController(): PlaybackController {
   const session = signal<PlaybackSession>(emptySession());
 
@@ -292,6 +298,8 @@ export function createPlaybackController(): PlaybackController {
    * its `timeupdate` would save the old episode's position under the new id.
    */
   let loadedTrackId: string | null = null;
+  /** How the playing list was put together; the browsed one has its own. */
+  let playingView: ListView | null = null;
   /** Counts starts and stops, so work that awaited can tell it was overtaken. */
   let startSeq = 0;
   /** Set while a source swapped in by `resumeAudioAt` has yet to load. */
@@ -386,16 +394,22 @@ export function createPlaybackController(): PlaybackController {
     });
 
     let painted = false; // true once a list (cache or network) is on screen
+    /** The order this load gave the list, to tell a flip by the listener from it. */
+    let givenAsc: boolean | null = null;
 
     /** `final` is the network's answer; the stored copy is only a first paint. */
     const applyResolved = (resolved: ResolvedFeed, final: boolean): void => {
       const eps = resolved.episodes;
       if (!eps.length) throw new Error(t('ep_not_found'));
 
-      const sortAsc = opensOldestFirst(settings().defaultSort, resolved.serial);
+      const live = session();
+      const flipped = givenAsc !== null && live.sortAsc !== givenAsc;
+      const sortAsc = flipped
+        ? live.sortAsc
+        : opensOldestFirst(settings().defaultSort, resolved.serial);
+      if (!flipped) givenAsc = sortAsc;
       const sorted = sortEpisodes(eps, sortAsc);
 
-      const live = session();
       const { filtered, hiddenByMode } = applyFilters(
         sorted,
         live.filter,
@@ -417,7 +431,7 @@ export function createPlaybackController(): PlaybackController {
       markPlayingRow();
       // A refresh of the feed that is playing picks up new items and background
       // title fills, so prev/next keep walking a current list.
-      adoptRefreshedEpisodes(resolved.meta, filtered);
+      adoptRefreshedEpisodes(resolved.meta, eps);
 
       // OPML imports carry only a title, so backfill the real artwork/author
       // for a feed the user is already subscribed to.
@@ -510,23 +524,34 @@ export function createPlaybackController(): PlaybackController {
    * A refreshed copy of the PLAYING feed replaces its episode snapshot, as long
    * as the playing track is still in it (so the index can be remapped). Any
    * other feed's refresh is ignored — that is the whole point of the split.
+   *
+   * It is put together the way the playing list was, not the way the list on
+   * screen is: browsing back to a show resets its order and may carry a filter
+   * over from another one, and neither may change what plays next.
    */
-  function adoptRefreshedEpisodes(meta: FeedMeta, episodes: Episode[]): void {
+  function adoptRefreshedEpisodes(meta: FeedMeta, refreshed: readonly Episode[]): void {
     const p = playing();
-    if (!p || p.feedId !== meta.id) return;
-    let index = episodes.findIndex((e) => String(e.trackId) === p.trackId);
+    if (!p || p.feedId !== meta.id || !playingView) return;
+    const listed = new Set(p.episodes.map((e) => String(e.trackId)));
     let trackId = p.trackId;
-    if (index < 0) {
+    if (!refreshed.some((e) => String(e.trackId) === trackId)) {
       // The archive switch gives the same audio a new id. Its saved position has
       // moved there, so what is playing has to be saved there as well.
-      const now = p.episodes[p.index];
-      const id = now && buildEpisodeRemap([now], episodes)[0]?.[1];
+      const renamed = new Map(buildEpisodeRemap(p.episodes, refreshed));
+      const id = renamed.get(trackId);
       if (!id) return;
-      index = episodes.findIndex((e) => String(e.trackId) === id);
+      for (const to of renamed.values()) listed.add(to);
       trackId = id;
       if (loadedTrackId === p.trackId) loadedTrackId = id;
     }
-    playing.set({ ...p, meta, episodes, index, trackId });
+    const { sortAsc, filter, mode } = playingView;
+    const sorted = sortEpisodes(refreshed, sortAsc);
+    // An episode already in the list stays, even if the filter would drop it
+    // now: hearing one must not take away the way back to it.
+    const { filtered } = applyFilters(sorted, filter, mode, session().downloadedIds);
+    for (const e of filtered) listed.add(String(e.trackId));
+    const episodes = sorted.filter((e) => listed.has(String(e.trackId)));
+    playing.set({ ...p, meta, episodes, index: rowOf(episodes, trackId), trackId });
     markPlayingRow();
   }
 
@@ -546,6 +571,7 @@ export function createPlaybackController(): PlaybackController {
         trackId: String(s.filtered[idx]?.trackId ?? ''),
       },
       autoplay,
+      s,
     );
   }
 
@@ -558,13 +584,15 @@ export function createPlaybackController(): PlaybackController {
 
   /**
    * The single place that writes the playing session and touches the transport.
+   * `view` comes with a new list; moving within the playing one keeps its own.
    */
-  function start(next: PlayingSession, autoplay: boolean): void {
+  function start(next: PlayingSession, autoplay: boolean, view = playingView): void {
     const ep = next.episodes[next.index];
     if (!ep || !next.trackId) return;
 
     startSeq++;
     noteUserIntent(autoplay);
+    playingView = view && { sortAsc: view.sortAsc, filter: view.filter, mode: view.mode };
     playing.set(next);
     markPlayingRow();
 
@@ -955,46 +983,47 @@ export function createPlaybackController(): PlaybackController {
     item: QueueItem,
     overtaken: () => boolean,
   ): Promise<'done' | 'gone' | 'unreachable'> {
-    const fromList = (meta: FeedMeta, episodes: Episode[]): boolean => {
+    const fromList = (meta: FeedMeta, episodes: Episode[], view: ListView | null): boolean => {
       if (overtaken()) return true;
       const index = episodes.findIndex((e) => String(e.trackId) === item.trackId);
       if (index < 0) return false;
       removeFromQueue(item);
-      start({ feedId: meta.id, meta, episodes, index, trackId: item.trackId }, true);
+      start({ feedId: meta.id, meta, episodes, index, trackId: item.trackId }, true, view);
       return true;
     };
 
     const p = playing();
-    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes)) return 'done';
-    const s = session();
-    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered)) return 'done';
-
-    const dir = settings().defaultSort;
-
-    const cached = await getCachedFeed(item.feedId);
-    const cachedAsc = opensOldestFirst(dir, cached?.feed.serial);
-    if (cached && fromList(cached.feed.meta, sortEpisodes(cached.feed.episodes, cachedAsc))) {
+    if (p && p.feedId === item.feedId && fromList(p.meta, p.episodes, playingView)) {
       return 'done';
     }
+    const s = session();
+    if (s.meta && s.meta.id === item.feedId && fromList(s.meta, s.filtered, s)) return 'done';
+
+    const fromFeed = (feed: ResolvedFeed): boolean => {
+      const sortAsc = opensOldestFirst(settings().defaultSort, feed.serial);
+      const view: ListView = { sortAsc, filter: '', mode: 'all' };
+      return fromList(feed.meta, sortEpisodes(feed.episodes, sortAsc), view);
+    };
+
+    const cached = await getCachedFeed(item.feedId);
+    if (cached && fromFeed(cached.feed)) return 'done';
 
     const req = requestFromFeedId(item.feedId);
     if (!req) return 'gone';
     try {
       const resolved = await resolveFeed(req, {});
       void putCachedFeed(resolved);
-      const sortAsc = opensOldestFirst(dir, resolved.serial);
-      return fromList(resolved.meta, sortEpisodes(resolved.episodes, sortAsc)) ? 'done' : 'gone';
+      return fromFeed(resolved) ? 'done' : 'gone';
     } catch {
       return overtaken() ? 'done' : 'unreachable';
     }
   }
 
   // ── downloads ────────────────────────────────────────────────────
-  async function downloadToggle(idx: number): Promise<void> {
+  async function downloadToggle(id: string): Promise<void> {
     const s = session();
-    const ep = s.filtered[idx];
+    const ep = s.episodes.find((e) => String(e.trackId) === id);
     if (!ep) return;
-    const id = String(ep.trackId);
 
     // A tap while it is downloading means stop. The outcome is reported by the
     // call that started it, so there is nothing to await here.
@@ -1077,6 +1106,7 @@ export function createPlaybackController(): PlaybackController {
     start(
       { feedId: s.meta.id, meta: s.meta, episodes: s.episodes.slice(), index, trackId },
       autoplay,
+      { sortAsc: s.sortAsc, filter: '', mode: 'all' },
     );
     return true;
   }

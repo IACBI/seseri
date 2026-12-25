@@ -805,15 +805,19 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         toast(wasPlayed ? t('toast_marked_unplayed') : t('toast_marked_played'));
       } else if (actBtn.dataset.act === 'queue') {
         playback.toggleQueued(idx);
-      } else if (actBtn.classList.contains('done')) {
-        // The finished state deletes the file; a stray tap must not.
-        void confirmDialog('confirm_delete_download').then((ok) => {
-          if (ok) void playback.downloadToggle(idx);
-        });
       } else {
-        // No optimistic label: the job registry publishes the real state, and
-        // a hand-written one here would be overwritten a frame later anyway.
-        void playback.downloadToggle(idx);
+        const id = String(playback.session().filtered[idx]?.trackId ?? '');
+        if (actBtn.classList.contains('done')) {
+          // The finished state deletes the file; a stray tap must not. Nor may
+          // a yes start a download, if the copy went away while it was asked.
+          void confirmDialog('confirm_delete_download').then((ok) => {
+            if (ok && playback.session().downloadedIds.has(id)) void playback.downloadToggle(id);
+          });
+        } else {
+          // No optimistic label: the job registry publishes the real state, and
+          // a hand-written one here would be overwritten a frame later anyway.
+          void playback.downloadToggle(id);
+        }
       }
       return;
     }
