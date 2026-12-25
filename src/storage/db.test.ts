@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedFeed } from '../feeds/types';
 import {
   DB_NAME,
-  DB_SCHEMA_VERSION,
   closeDb,
   db,
   feedCacheInfo,
@@ -93,8 +92,8 @@ afterEach(() => {
 });
 
 describe('schema 3', () => {
-  it('is the version this build opens', () => {
-    expect(DB_SCHEMA_VERSION).toBe(3);
+  it('is the version this build opens', async () => {
+    expect((await db()).version).toBe(3);
   });
 
   it('migrates an existing cache into the stats store, once', async () => {

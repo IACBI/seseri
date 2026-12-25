@@ -1,6 +1,6 @@
 import type { LangCode } from '../i18n/types';
 import { isLangCode, detectLang } from '../i18n';
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { signal } from './signals';
 
 export type ThemeName = 'auto' | 'dark' | 'light' | 'oled';
@@ -187,26 +187,45 @@ function persist(value: Settings): void {
  */
 const SAVE_DELAY_MS = 400;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** Fields changed here and not written yet. */
+const unsaved = new Set<keyof Settings>();
 
-/** Write now, cancelling any pending throttled write. Called on the way out. */
+/**
+ * Write now, cancelling any pending throttled write. Called on the way out.
+ *
+ * With nothing pending it only writes on a first visit, which is what keeps
+ * the detected language for the next one. Writing regardless would put an idle
+ * tab's old copy over what another tab has saved since.
+ */
 export function saveSettings(): void {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
+  if (!saveTimer && local.rawGet('pp_settings') !== null) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  unsaved.clear();
   persist(settings());
 }
+
+onOtherTabWrite(['pp_settings'], () => {
+  const mine = settings();
+  loadSettings();
+  if (!unsaved.size) return;
+  const next = { ...settings() };
+  for (const k of unsaved) (next as Record<string, unknown>)[k] = mine[k];
+  settings.set(next);
+});
 
 function scheduleSave(): void {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
+    unsaved.clear();
     persist(settings());
   }, SAVE_DELAY_MS);
 }
 
 /** Update one field, persist, notify subscribers. */
 export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+  unsaved.add(key);
   settings.update((s) => ({ ...s, [key]: value }));
   scheduleSave();
 }

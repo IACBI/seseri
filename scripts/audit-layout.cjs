@@ -279,8 +279,16 @@ function analyze(cfg) {
     }
     return false;
   };
+  /** Kept for screen readers only: a 1px clipped box, never drawn on purpose. */
+  const readOnly = (el) => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.offsetWidth <= 1 && n.offsetHeight <= 1 && cs(n).clipPath === 'inset(50%)') return true;
+    }
+    return false;
+  };
   const isShown = (el) => {
     if (!el.getClientRects().length) return false;
+    if (readOnly(el)) return false;
     if (cs(el).visibility !== 'visible') return false;
     if (closedDetails(el)) return false;
     return effOpacity(el) > 0.05;
@@ -514,6 +522,16 @@ function analyze(cfg) {
       a: '.np-queue-badge',
       b: 'svg',
       why: 'queue count badge pinned to the corner of its own icon',
+    },
+    {
+      a: '.ep-item > .ep-open',
+      b: '.ep-act, .ep-act *',
+      why: 'on a phone the row-wide play button runs under the row\'s actions, which are painted over its empty corner and take their own taps; its text there is still checked',
+    },
+    {
+      a: '.ep-item > .ep-open',
+      b: '.ep-progress, .ep-progress *',
+      why: 'the 2px listened-so-far hairline runs along the bottom edge of the row, whose padding the play button fills; its text there is still checked',
     },
     {
       a: '.signal-scrub',

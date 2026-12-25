@@ -8,20 +8,21 @@
  * spans feeds now, so most entries do not belong to whatever is on screen.
  */
 
-import { clearQueue, moveInQueue, queue, removeFromQueue, sameItem, type QueueItem } from '../../state/queue';
+import { requestFromFeedId } from '../../feeds/feed-id';
+import type { FeedRequest } from '../../feeds/types';
+import { clearQueue, moveInQueue, queue, removeFromQueue, type QueueItem } from '../../state/queue';
 import { effect } from '../../state/signals';
 import { t, currentLang } from '../../i18n';
 import { registerView, viewEl, type View } from '../views';
 import { h, icon } from '../h';
+import { keepFocus } from '../keep-focus';
 
-/** A control inside a row: which episode it belongs to, and where that row was. */
-interface RowFocus {
-  item: QueueItem;
-  action: string;
-  index: number;
+export interface QueueViewDeps {
+  /** Open the episode's show and play it. */
+  playEpisode(req: FeedRequest, trackId: string): void;
 }
 
-export function initQueueView(): View {
+export function initQueueView(deps: QueueViewDeps): View {
   const el = viewEl('queue');
   el.innerHTML = `
     <div class="view-inner queue-inner">
@@ -45,68 +46,61 @@ export function initQueueView(): View {
   ): HTMLButtonElement {
     const b = h('button', { className: 'icon-btn', title: label, on: { click: onClick } }, icon(name));
     b.setAttribute('aria-label', label);
-    b.dataset.action = action;
+    b.dataset.act = action;
     return b;
   }
 
   function row(item: QueueItem, i: number): HTMLElement {
     const title = item.title || t('ep_fallback', i + 1);
+    const req = requestFromFeedId(item.feedId);
+    const info = h(
+      'div',
+      { className: 'queue-info' },
+      h('span', { className: 'queue-name', title, attrs: { dir: 'auto' } }, title),
+      item.feedName
+        ? h('span', { className: 'queue-feed', attrs: { dir: 'auto' } }, item.feedName)
+        : null,
+    );
     return h(
       'div',
-      { className: 'queue-row', attrs: { role: 'listitem' } },
-      h('span', { className: 'queue-pos' }, String(i + 1)),
-      h(
-        'div',
-        { className: 'queue-info' },
-        h('span', { className: 'queue-name', title }, title),
-        item.feedName ? h('span', { className: 'queue-feed' }, item.feedName) : null,
-      ),
+      {
+        className: 'queue-row',
+        attrs: { role: 'listitem' },
+        dataset: { key: item.feedId + '\u0000' + item.trackId },
+      },
+      req
+        ? h(
+            'button',
+            {
+              className: 'row-open queue-open',
+              type: 'button',
+              dataset: { act: 'open' },
+              attrs: { 'aria-label': t('ep_open', title, i + 1, queue().length) },
+              on: { click: () => deps.playEpisode(req, item.trackId) },
+            },
+            h('span', { className: 'queue-pos' }, String(i + 1)),
+            info,
+          )
+        : h('div', { className: 'queue-open' }, h('span', { className: 'queue-pos' }, String(i + 1)), info),
       iconBtn(t('queue_move_up'), 'ic-up', 'up', () => moveInQueue(item, -1)),
       iconBtn(t('queue_move_down'), 'ic-down', 'down', () => moveInQueue(item, 1)),
       iconBtn(t('queue_remove'), 'ic-x', 'remove', () => removeFromQueue(item)),
     );
   }
 
-  /** The items the rows on screen were built from: the queue has already changed by the time render runs. */
-  let shown: QueueItem[] = [];
-
-  /** The row control the keyboard is on, if it is one of the list's. */
-  function focusedRowControl(): RowFocus | null {
-    const active = document.activeElement;
-    if (!(active instanceof HTMLElement) || !listEl.contains(active)) return null;
-    const rowEl = active.closest<HTMLElement>('.queue-row');
-    const action = active.dataset.action;
-    if (!rowEl || !action) return null;
-    const index = Array.from(listEl.children).indexOf(rowEl);
-    const item = shown[index];
-    return item ? { item, action, index } : null;
-  }
-
-  /**
-   * A re-render replaces every row, so focus would drop to the body. Put it on
-   * the same control of the same episode, else of the row that took its place,
-   * else the clear button, else the list itself.
-   */
-  function restoreFocus(f: RowFocus, q: QueueItem[]): void {
-    const moved = q.findIndex((x) => sameItem(x, f.item));
-    const index = moved >= 0 ? moved : Math.min(f.index, q.length - 1);
-    const target = index >= 0 ? listEl.children[index] : undefined;
-    const control = target?.querySelector<HTMLButtonElement>(`[data-action="${f.action}"]`);
-    if (control) control.focus();
-    else if (!clearBtn.hidden) clearBtn.focus();
-    else listEl.focus();
-  }
-
   function render(): void {
-    const focus = focusedRowControl();
     const q = queue();
     clearBtn.textContent = t('queue_clear');
+    // Hiding the focused button would drop the keyboard to <body>.
+    if (!q.length && document.activeElement === clearBtn) listEl.focus();
     clearBtn.hidden = q.length === 0;
     emptyEl.textContent = t('queue_empty');
     emptyEl.hidden = q.length !== 0;
-    listEl.replaceChildren(...q.map(row));
-    shown = q;
-    if (focus) restoreFocus(focus, q);
+    keepFocus(
+      listEl,
+      () => listEl.replaceChildren(...q.map(row)),
+      () => (clearBtn.hidden ? listEl : clearBtn),
+    );
   }
 
   // Reactive: re-render on queue mutation and on language change.

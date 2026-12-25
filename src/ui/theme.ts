@@ -1,3 +1,4 @@
+import type { LangKey } from '../i18n/types';
 import type { ThemeName } from '../state/settings';
 import { settings } from '../state/settings';
 
@@ -23,14 +24,14 @@ const THEME_KEYS = [
 ];
 
 /** The user-pickable accent set — amber "dial glow" is the identity default. */
-export const ACCENT_SWATCHES: ReadonlyArray<{ hex: string; name: string }> = [
-  { hex: '#f2a33c', name: 'Amber' },
-  { hex: '#e07a4f', name: 'Copper' },
-  { hex: '#e0584f', name: 'Signal Red' },
-  { hex: '#58b283', name: 'Moss' },
-  { hex: '#3fa8a0', name: 'Teal' },
-  { hex: '#5c8fd6', name: 'Sky' },
-  { hex: '#a98fd6', name: 'Lilac' },
+export const ACCENT_SWATCHES: ReadonlyArray<{ hex: string; name: LangKey }> = [
+  { hex: '#f2a33c', name: 'color_amber' },
+  { hex: '#e07a4f', name: 'color_copper' },
+  { hex: '#e0584f', name: 'color_red' },
+  { hex: '#58b283', name: 'color_moss' },
+  { hex: '#3fa8a0', name: 'color_teal' },
+  { hex: '#5c8fd6', name: 'color_sky' },
+  { hex: '#a98fd6', name: 'color_lilac' },
 ];
 
 /** Pre-4.0 saved accents → their nearest Sinyal equivalent (UI-only remap, so
@@ -204,18 +205,8 @@ export function applyAccent(stored: string): void {
           .padStart(2, '0'),
       )
       .join('');
-  // Brighter companion. This was a static amber in tokens.css and was never
-  // recomputed, so picking Teal left the scrubber playhead and its glow amber.
-  // Tuned so the default accent still lands on ~#ffc46b (no visible change).
-  const lift = (v: number): number => Math.min(255, Math.round(v * 1.05 + 30));
-  const accent2 =
-    '#' +
-    [r, g, b]
-      .map((v) => lift(v).toString(16).padStart(2, '0'))
-      .join('');
 
   root.style.setProperty('--accent', c);
-  root.style.setProperty('--accent-2', accent2);
   root.style.setProperty('--accent-dim', dim);
   const ink = accentTextFor(c);
   root.style.setProperty(

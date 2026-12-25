@@ -1,4 +1,4 @@
-import { local } from './local';
+import { local, onOtherTabWrite } from './local';
 
 /** Resume positions: episode id → seconds. Legacy key `pp_prog`. */
 let prog: Record<string, number> = {};
@@ -21,7 +21,8 @@ let lastAt: Record<string, number> = {};
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let onQuotaPruned: (() => void) | null = null;
-let watchingOtherTabs = false;
+/** Positions set here and not written yet, which another tab cannot have seen. */
+const unsaved = new Set<string>();
 
 const LAST_PREFIX = 'pp_last_';
 
@@ -50,49 +51,62 @@ export function loadProgress(): void {
     if (!(k in prog)) delete progAt[k];
   }
 
+  stampPointers();
+}
+
+function stampPointers(): void {
   // Pointers written before the sidecar existed report 0 rather than going
   // missing, so a first sync merges them instead of ignoring them.
-  for (const key of local.keys(LAST_PREFIX)) {
-    // `pp_last_at` (the stamp map) and `pp_last_feed` share the prefix but are
-    // not per-feed pointers; counting them made a phantom feed "at"/"feed".
-    if (key === 'pp_last_at' || key === 'pp_last_feed') continue;
-    const feedId = key.slice(LAST_PREFIX.length);
+  for (const feedId of pointerFeeds()) {
     if (!(feedId in lastAt)) lastAt[feedId] = 0;
   }
+}
 
-  if (!watchingOtherTabs && typeof window !== 'undefined') {
-    watchingOtherTabs = true;
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'pp_prog_at') adoptOtherTabWrites();
-    });
-  }
+function pointerFeeds(): string[] {
+  return local
+    .keys(LAST_PREFIX)
+    // `pp_last_at` (the stamp map) and `pp_last_feed` share the prefix but are
+    // not per-feed pointers; counting them made a phantom feed "at"/"feed".
+    .filter((key) => key !== 'pp_last_at' && key !== 'pp_last_feed')
+    .map((key) => key.slice(LAST_PREFIX.length));
 }
 
 /**
  * Every write replaces the whole map, so a second tab or the installed window
  * left open with an old copy would put its stale positions back over this
  * one's the moment it is hidden — and sync would carry them to every device.
- * Taking the other tab's newer entries keeps both copies current. `pp_prog_at`
- * is written after `pp_prog`, so by its event both are in storage.
+ * Taking the other tab's newer entries keeps both copies current, and so does
+ * dropping what it deleted: "mark unplayed" in one tab otherwise got its old
+ * position back from the next one to be hidden.
  */
 function adoptOtherTabWrites(): void {
   const theirs = asRecord(local.get<unknown>('pp_prog', {}));
   const theirAt = asRecord(local.get<unknown>('pp_prog_at', {}));
-  for (const [id, at] of Object.entries(theirAt)) {
-    const t = theirs[id];
-    if (typeof t === 'number' && at > (progAt[id] ?? 0)) {
-      prog[id] = t;
-      progAt[id] = at;
-    }
+  for (const id of Object.keys(prog)) {
+    if (id in theirs || unsaved.has(id)) continue;
+    delete prog[id];
+    delete progAt[id];
   }
-  const theirLast = asRecord(local.get<unknown>('pp_last_at', {}));
-  for (const [feedId, at] of Object.entries(theirLast)) {
-    if (at > (lastAt[feedId] ?? 0)) lastAt[feedId] = at;
+  for (const [id, t] of Object.entries(theirs)) {
+    const at = theirAt[id];
+    if (prog[id] !== undefined && (at ?? 0) <= (progAt[id] ?? 0)) continue;
+    prog[id] = t;
+    if (at !== undefined) progAt[id] = at;
   }
+  // Pointers are written as they change, so storage is always the truth.
+  lastAt = asRecord(local.get<unknown>('pp_last_at', {}));
+  stampPointers();
 }
+
+onOtherTabWrite(['pp_prog', 'pp_prog_at', 'pp_last_at'], adoptOtherTabWrites);
 
 export function getProgress(id: string): number {
   return prog[id] ?? 0;
+}
+
+/** When the saved position was written, ms epoch; 0 when unknown or absent. */
+export function progressStamp(id: string): number {
+  return progAt[id] ?? 0;
 }
 
 export function setProgress(id: string, seconds: number): void {
@@ -104,6 +118,7 @@ export function setProgress(id: string, seconds: number): void {
   if (cur !== undefined && Math.abs(cur - seconds) < 1) return;
   prog[id] = seconds;
   progAt[id] = Date.now();
+  unsaved.add(id);
   scheduleSave();
 }
 
@@ -162,6 +177,7 @@ function writeAll(): void {
   local.set('pp_prog', prog, pruneProgress);
   local.set('pp_prog_at', progAt);
   local.set('pp_last_at', lastAt);
+  unsaved.clear();
 }
 
 /** Throttled: at most one write per 5 s while playing. */
@@ -192,6 +208,25 @@ export function setLastPlayed(feedId: string, episodeId: string): void {
   local.set('pp_last_at', lastAt);
 }
 
+/** Every per-feed pointer, for the backup file. */
+export function lastPlayedPointers(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const feedId of pointerFeeds()) {
+    const ep = getLastPlayed(feedId);
+    if (ep) out[feedId] = ep;
+  }
+  return out;
+}
+
+/** Replace the stored pointers with a backup's, dropping whatever does not fit. */
+export function restoreLastPlayed(pointers: object): void {
+  for (const feedId of pointerFeeds()) local.remove(LAST_PREFIX + feedId);
+  for (const [feedId, ep] of Object.entries(pointers)) {
+    if (!feedId || feedId === 'at' || feedId === 'feed') continue;
+    if (typeof ep === 'string' && ep) local.rawSet(LAST_PREFIX + feedId, ep);
+  }
+}
+
 /**
  * Move saved positions (and their stamps) from one episode id to another.
  *
@@ -200,25 +235,28 @@ export function setLastPlayed(feedId: string, episodeId: string): void {
  * every position a listener had saved would be orphaned the moment the full
  * archive replaced the truncated listing. Returns how many moved.
  *
- * A destination that already has a position is left alone: it was written
- * against the new id, so it is the newer of the two by construction.
+ * When both ids hold a position the later one stays. The destination is not
+ * always it: a show whose archive could not be read falls back to Apple's ids
+ * for a while, and what was heard then is newer than the feed-id entry.
  */
 export function remapProgressIds(pairs: ReadonlyArray<readonly [string, string]>): number {
   let moved = 0;
+  let changed = false;
   for (const [from, to] of pairs) {
     if (from === to) continue;
     const value = prog[from];
     if (value === undefined) continue;
-    if (prog[to] === undefined) {
+    const at = progAt[from];
+    if (prog[to] === undefined || (at ?? 0) > (progAt[to] ?? 0)) {
       prog[to] = value;
-      const at = progAt[from];
       if (at !== undefined) progAt[to] = at;
       moved++;
     }
     delete prog[from];
     delete progAt[from];
+    changed = true;
   }
-  if (moved) saveProgressNow();
+  if (changed) saveProgressNow();
   return moved;
 }
 

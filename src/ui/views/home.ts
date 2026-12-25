@@ -6,7 +6,8 @@
 
 import type { FeedRequest, Subscription } from '../../feeds/types';
 import { registerView, viewEl, type View } from '../views';
-import { h, icon } from '../h';
+import { h, icon, metaLine } from '../h';
+import { keepFocus } from '../keep-focus';
 import { t, currentLang } from '../../i18n';
 import { artTile, ROW_ART_PX, SUB_TILE_PX } from '../art-tile';
 import { fmtDate, fmtDur, fmtTime } from '../../lib/format';
@@ -78,8 +79,6 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
   function activate(node: HTMLElement, onOpen: () => void): void {
     node.addEventListener('click', onOpen);
     node.addEventListener('keydown', (e) => {
-      // A control inside the row (the dismiss button) owns its own keys.
-      if (e.target !== e.currentTarget) return;
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       onOpen();
@@ -142,9 +141,10 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
    */
   function newRow(item: InboxItem): HTMLElement {
     const req = requestFromFeedId(item.feedId);
-    const meta = [fmtDate(item.releaseDate), item.trackTimeMillis ? fmtDur(item.trackTimeMillis) : '']
-      .filter(Boolean)
-      .join(' · ');
+    const meta = metaLine([
+      fmtDate(item.releaseDate),
+      item.trackTimeMillis ? fmtDur(item.trackTimeMillis) : '',
+    ]);
 
     const dismiss = h(
       'button',
@@ -152,33 +152,49 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         className: 'icon-btn home-new-x',
         type: 'button',
         title: t('home_new_dismiss'),
+        dataset: { act: 'dismiss' },
         attrs: { 'aria-label': t('home_new_dismiss') },
         on: {
-          click: (e) => {
-            e.stopPropagation();
-            dismissInboxItem(item.feedId, item.trackId);
-          },
+          click: () => dismissInboxItem(item.feedId, item.trackId),
         },
       },
       icon('ic-x'),
     );
 
-    const row = h(
-      'div',
-      { className: 'row home-row home-new-row', role: 'button', tabIndex: 0, dataset: { homeRow: '1' } },
+    // The dismiss button is a sibling, not a child: a control inside a
+    // `role="button"` is not reachable for a screen reader.
+    const open = h(
+      'button',
+      {
+        className: 'row-open',
+        type: 'button',
+        dataset: { homeRow: '1', act: 'open' },
+        on: { click: () => req && deps.playEpisode(req, item.trackId) },
+      },
       artTile('row-art', item.art, ROW_ART_PX),
       h(
         'div',
         { className: 'row-info' },
-        h('div', { className: 'row-name' }, item.title || '—'),
-        h('div', { className: 'row-sub' }, [item.feedName, meta].filter(Boolean).join(' · ')),
+        h('div', { className: 'row-name', attrs: { dir: 'auto' } }, item.title || '—'),
+        h(
+          'div',
+          { className: 'row-sub row-sub-split' },
+          h('span', { className: 'row-sub-name', attrs: { dir: 'auto' } }, item.feedName),
+          item.feedName && meta.hasChildNodes() ? h('span', { className: 'row-sub-dot' }, '·') : null,
+          meta,
+        ),
       ),
+    );
+    return h(
+      'div',
+      {
+        className: 'row home-row home-new-row',
+        dataset: { key: 'new\u0000' + item.feedId + '\u0000' + item.trackId },
+      },
+      open,
       dismiss,
     );
-    if (req) activate(row, () => deps.playEpisode(req, item.trackId));
-    return row;
   }
-
 
   /**
    * Manual re-check. The automatic sweep skips a feed checked in the last half
@@ -186,37 +202,49 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
    * listener who knows an episode just dropped — so this one forces it.
    */
   let checking = false;
-  function checkNowButton(): HTMLElement {
-    const btn = h('button', { className: 's-btn home-check', type: 'button' });
-    const paint = (): void => {
-      btn.textContent = checking ? t('home_checking') : t('home_check_now');
-      btn.disabled = checking;
-    };
-    paint();
-    btn.addEventListener('click', () => {
-      if (checking) return;
-      checking = true;
-      paint();
-      void deps.checkForNew().finally(() => {
-        checking = false;
-        // The sweep re-renders through the inbox signal when it finds
-        // something; when it finds nothing this is the only repaint.
-        paint();
-      });
-    });
-    return btn;
+  // One element for the life of the view: a render during a sweep would
+  // otherwise leave a second button behind that nobody repaints.
+  const checkBtn = h('button', {
+    className: 's-btn home-check',
+    type: 'button',
+    dataset: { act: 'check' },
+    on: {
+      click: () => {
+        if (checking) return;
+        checking = true;
+        paintCheck();
+        void deps.checkForNew().finally(() => {
+          checking = false;
+          paintCheck();
+        });
+      },
+    },
+  });
+  function paintCheck(): void {
+    checkBtn.textContent = checking ? t('home_checking') : t('home_check_now');
+    // Not `disabled`: that takes the focus away from the button just pressed.
+    checkBtn.setAttribute('aria-disabled', String(checking));
   }
 
   function continueRow(item: ContinueItem): HTMLElement {
     const row = h(
       'div',
-      { className: 'row home-row', role: 'button', tabIndex: 0, dataset: { homeRow: '1' } },
+      {
+        className: 'row home-row',
+        role: 'button',
+        tabIndex: 0,
+        dataset: { homeRow: '1', act: 'open' },
+      },
       artTile('row-art', item.episode.art || item.feed.art, ROW_ART_PX),
       h(
         'div',
         { className: 'row-info' },
-        h('div', { className: 'row-name' }, item.episode.trackName || '—'),
-        h('div', { className: 'row-sub' }, item.feed.name || item.feed.artist || ''),
+        h('div', { className: 'row-name', attrs: { dir: 'auto' } }, item.episode.trackName || '—'),
+        h(
+          'div',
+          { className: 'row-sub', attrs: { dir: 'auto' } },
+          item.feed.name || item.feed.artist || '',
+        ),
       ),
       h('div', { className: 'row-meta' }, fmtTime(item.positionSec)),
     );
@@ -227,7 +255,12 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
       { className: 'home-progress' },
       h('div', { className: 'home-progress-fill', style: `--p:${(item.percent / 100).toFixed(4)}` }),
     );
-    return h('div', { className: 'home-continue-item' }, row, bar);
+    return h(
+      'div',
+      { className: 'home-continue-item', dataset: { key: 'continue\u0000' + item.feed.id } },
+      row,
+      bar,
+    );
   }
 
   function subTile(sub: Subscription): HTMLElement | null {
@@ -239,11 +272,15 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         className: 'home-sub',
         role: 'button',
         tabIndex: 0,
-        dataset: { homeRow: '1' },
+        dataset: { homeRow: '1', key: 'sub\u0000' + sub.id, act: 'open' },
         title: sub.name || sub.artist || '',
       },
       artTile('home-sub-art', sub.art, SUB_TILE_PX),
-      h('div', { className: 'home-sub-name' }, sub.name || sub.artist || '—'),
+      h(
+        'div',
+        { className: 'home-sub-name', attrs: { dir: 'auto' } },
+        sub.name || sub.artist || '—',
+      ),
     );
     activate(tile, () => {
       rememberPreview(sub.id, { name: sub.name, artist: sub.artist, art: sub.art });
@@ -252,12 +289,24 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     return tile;
   }
 
+  /** Where the keyboard lands on Home: the first row, else the heading. */
+  function landing(): HTMLElement {
+    return el.querySelector<HTMLElement>('[data-home-row]') ?? heading;
+  }
+
   async function render(): Promise<void> {
     const token = ++renderToken;
     const subs = subscriptions();
     const items = await continueListening();
     if (token !== renderToken) return; // superseded by a newer render
+    keepFocus(
+      sectionsEl,
+      () => sectionsEl.replaceChildren(...sections(subs, items)),
+      landing,
+    );
+  }
 
+  function sections(subs: readonly Subscription[], items: readonly ContinueItem[]): Node[] {
     const nodes: Node[] = [];
 
     const fresh = pendingInbox();
@@ -269,6 +318,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         h('button', {
           className: 's-btn home-new-clear',
           type: 'button',
+          dataset: { act: 'clear' },
           on: { click: () => clearInbox() },
         }, t('home_new_clear')),
       );
@@ -282,12 +332,13 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     }
 
     if (subs.length) {
+      paintCheck();
       nodes.push(
         h(
           'div',
           { className: 'home-new-head' },
           sectionLabel('favs_title'),
-          checkNowButton(),
+          checkBtn,
         ),
       );
       const grid = h('div', { className: 'home-subs' });
@@ -300,7 +351,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
 
     if (!subs.length) nodes.push(firstRun(!items.length));
 
-    sectionsEl.replaceChildren(...nodes);
+    return nodes;
   }
 
   // Rebuild when subscriptions change or the language switches (localizes the
@@ -324,11 +375,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     onShow() {
       this.refresh();
     },
-    focusTarget() {
-      const row = el.querySelector<HTMLElement>('[data-home-row]');
-      if (row) return row;
-      return heading.offsetParent !== null ? heading : null;
-    },
+    focusTarget: landing,
   };
   registerView(view);
   return view;

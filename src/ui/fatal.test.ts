@@ -68,6 +68,18 @@ describe('bootContext', () => {
     expect(text).toMatch(/^seseri \S+/);
     expect(text).toContain('lang: applied');
   });
+
+  /** This text is pasted into public issues, and a private feed's URL is its key. */
+  it('names the parameters of the address without their values', () => {
+    const feed = 'https://www.patreon.com/rss/show?auth=TEST-SUBSCRIBER-KEY';
+    history.replaceState(null, '', '/seseri/?rss=' + encodeURIComponent(feed) + '&t=90');
+    const text = bootContext();
+    history.replaceState(null, '', '/');
+
+    expect(text).toContain('/seseri/ (rss, t)');
+    expect(text).not.toContain('TEST-SUBSCRIBER-KEY');
+    expect(text).not.toContain('patreon');
+  });
 });
 
 describe('buildFatalScreen', () => {

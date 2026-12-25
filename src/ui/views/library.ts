@@ -14,14 +14,20 @@ import { removeSubscription, subscriptions } from '../../storage/subscriptions';
 import { listDownloads } from '../../storage/db';
 import { removeDownload, storageInfo, type StorageInfo } from '../../player/offline';
 import { requestFromSubscription } from '../data/continue-listening';
+import { requestFromFeedId } from '../../feeds/feed-id';
+import { queue } from '../../state/queue';
 import { rememberPreview } from '../feed-preview';
 import { confirmDialog } from '../confirm';
 import { toast } from '../toast';
-import { h, icon } from '../h';
+import { h, icon, metaLine } from '../h';
+import { keepFocus } from '../keep-focus';
 import { registerView, viewEl, type View } from '../views';
 
 export interface LibraryViewDeps {
   openFeed(req: FeedRequest): void;
+  /** Open a show and play one of its episodes, downloaded copy first. */
+  playEpisode(req: FeedRequest, trackId: string): void;
+  openQueue(): void;
 }
 
 type TabName = 'subs' | 'downloads';
@@ -33,7 +39,10 @@ export function initLibraryView(deps: LibraryViewDeps): View {
   const el = viewEl('library');
   el.innerHTML = `
     <div class="view-inner">
-      <h1 class="view-title" data-i18n="nav_library">Kütüphane</h1>
+      <div class="lib-head">
+        <h1 class="view-title" data-i18n="nav_library">Kütüphane</h1>
+        <button type="button" class="btn lib-queue" id="libQueue"><svg class="icon" aria-hidden="true"><use href="#ic-list"/></svg><span data-i18n="queue_title">Çalma kuyruğu</span><span class="lib-queue-count" id="libQueueCount" hidden></span></button>
+      </div>
       <div class="tabs" role="tablist" data-i18n-aria="nav_library">
         <button type="button" class="tab" role="tab" id="lib-tab-subs"
           aria-controls="lib-panel-subs" data-i18n="lib_tab_subs">Abonelikler</button>
@@ -49,6 +58,17 @@ export function initLibraryView(deps: LibraryViewDeps): View {
   const subsPanel = el.querySelector<HTMLDivElement>('#lib-panel-subs')!;
   const dlPanel = el.querySelector<HTMLDivElement>('#lib-panel-downloads')!;
   const tabs = [subsTab, dlTab];
+
+  // The dock and the player both need something playing; this one does not.
+  const queueCount = el.querySelector<HTMLElement>('#libQueueCount')!;
+  el.querySelector('#libQueue')!.addEventListener('click', () => deps.openQueue());
+  const paintQueueCount = (): void => {
+    const n = queue().length;
+    queueCount.textContent = String(n);
+    queueCount.hidden = n === 0;
+  };
+  queue.subscribe(paintQueueCount);
+  paintQueueCount();
 
   // ── tab state ────────────────────────────────────────────────────
   function selectTab(name: TabName, focus = false): void {
@@ -96,6 +116,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
       className: 'icon-btn faved',
       type: 'button',
       title: t('fav_btn'),
+      dataset: { act: 'star' },
       attrs: { 'aria-label': t('fav_btn'), 'aria-pressed': 'true' },
       on: {
         click: async () => {
@@ -108,8 +129,9 @@ export function initLibraryView(deps: LibraryViewDeps): View {
     const open = h(
       'button',
       {
-        className: 'lib-sub-open',
+        className: 'row-open',
         type: 'button',
+        dataset: { act: 'open' },
         on: {
           click: () => {
             const req = requestFromSubscription(f);
@@ -123,15 +145,19 @@ export function initLibraryView(deps: LibraryViewDeps): View {
       h(
         'div',
         { className: 'row-info' },
-        h('div', { className: 'row-name' }, f.name),
-        f.artist ? h('div', { className: 'row-sub' }, f.artist) : null,
+        h('div', { className: 'row-name', attrs: { dir: 'auto' } }, f.name),
+        f.artist ? h('div', { className: 'row-sub', attrs: { dir: 'auto' } }, f.artist) : null,
       ),
     );
 
-    return h('div', { className: 'row lib-sub-row' }, open, star);
+    return h('div', { className: 'row lib-sub-row', dataset: { key: f.id } }, open, star);
   }
 
   function renderSubs(): void {
+    keepFocus(subsPanel, paintSubs, () => subsTab);
+  }
+
+  function paintSubs(): void {
     const list = subscriptions();
     subsPanel.replaceChildren();
     if (list.length === 0) {
@@ -152,14 +178,16 @@ export function initLibraryView(deps: LibraryViewDeps): View {
   let dlRecords: DownloadRecord[] = [];
   let dlStorage: StorageInfo | null = null;
 
-  function dlRow(rec: DownloadRecord) {
+  function dlRow(rec: DownloadRecord, i: number) {
     const trash = h('button', {
       className: 'icon-btn',
       type: 'button',
       title: t('lib_delete_download'),
+      dataset: { act: 'delete' },
       attrs: { 'aria-label': t('lib_delete_download') },
       on: {
         click: async () => {
+          if (!(await confirmDialog('confirm_delete_download'))) return;
           await removeDownload(rec.id);
           await refreshDownloads();
           toast(t('dl_removed'));
@@ -167,25 +195,48 @@ export function initLibraryView(deps: LibraryViewDeps): View {
       },
     }, icon('ic-trash'));
 
-    return h(
-      'div',
-      { className: 'row lib-dl-row' },
-      h('div', { className: 'row-art lib-dl-icon' }, icon('ic-download')),
+    const req = requestFromFeedId(rec.feedId);
+    const body = [
+      h('div', { className: 'row-art lib-dl-icon' }, icon(req ? 'ic-play' : 'ic-download')),
       h(
         'div',
         { className: 'row-info' },
-        h('div', { className: 'row-name' }, rec.title),
+        h('div', { className: 'row-name', attrs: { dir: 'auto' } }, rec.title),
         h(
           'div',
           { className: 'row-sub' },
-          fmtBytes(rec.bytes) + ' · ' + fmtDate(new Date(rec.addedAt).toISOString()),
+          metaLine([fmtBytes(rec.bytes), fmtDate(new Date(rec.addedAt).toISOString())]),
         ),
       ),
+    ];
+    return h(
+      'div',
+      { className: 'row lib-dl-row' + (req ? '' : ' is-static'), dataset: { key: rec.id } },
+      // Records from before a download remembered its show can only be deleted.
+      ...(req
+        ? [
+            h(
+              'button',
+              {
+                className: 'row-open',
+                type: 'button',
+                dataset: { act: 'open' },
+                attrs: { 'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length) },
+                on: { click: () => deps.playEpisode(req, rec.id) },
+              },
+              ...body,
+            ),
+          ]
+        : body),
       trash,
     );
   }
 
   function renderDownloads(): void {
+    keepFocus(dlPanel, paintDownloads, () => dlTab);
+  }
+
+  function paintDownloads(): void {
     dlPanel.replaceChildren();
     if (dlRecords.length === 0) {
       dlPanel.append(h('div', { className: 'empty-state' }, t('lib_empty_downloads')));
@@ -208,7 +259,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
         ),
       );
     }
-    for (const rec of dlRecords) dlPanel.append(dlRow(rec));
+    for (const [i, rec] of dlRecords.entries()) dlPanel.append(dlRow(rec, i));
   }
 
   async function refreshDownloads(): Promise<void> {

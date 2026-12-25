@@ -42,20 +42,26 @@ function abortError(): DOMException {
   return new DOMException('aborted', 'AbortError');
 }
 
-/** fetch with a per-attempt timeout linked to an outer signal. */
+/**
+ * fetch with a per-attempt timeout linked to an outer signal.
+ *
+ * The timeout covers reaching a response: a long archive on a slow line may
+ * take longer than that to read, and is still arriving. The outer signal stays
+ * linked while the body is read, or a host that stalls half-way could not be
+ * given up on at all, by the listener moving on or by the sweep's deadline.
+ */
 export function fetchWithTimeout(
   url: string,
   outerSignal: AbortSignal | undefined,
   timeoutMs: number,
 ): Promise<Response> {
   const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
-  outerSignal?.addEventListener('abort', onAbort, { once: true });
+  if (outerSignal?.aborted) ctrl.abort();
+  outerSignal?.addEventListener('abort', () => ctrl.abort(), { once: true });
   const to = setTimeout(() => ctrl.abort(), timeoutMs);
-  return fetch(url, { signal: ctrl.signal, credentials: 'omit', mode: 'cors' }).finally(() => {
-    clearTimeout(to);
-    outerSignal?.removeEventListener('abort', onAbort);
-  });
+  return fetch(url, { signal: ctrl.signal, credentials: 'omit', mode: 'cors' }).finally(() =>
+    clearTimeout(to),
+  );
 }
 
 /** What `/v1/parse` answers with: the feed, already parsed, minus the bulk. */

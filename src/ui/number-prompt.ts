@@ -25,18 +25,33 @@ let cancelBtn: HTMLButtonElement;
 let resolveOpen: ((value: number | null) => void) | null = null;
 let bounds = { min: 1, max: 600 };
 
+/** Ends the closing animation at once; null when nothing is closing. */
+let finishClosing: (() => void) | null = null;
+
 function settle(value: number | null): void {
-  if (!dialog?.open) return;
+  if (!dialog?.open || finishClosing) return;
   const resolve = resolveOpen;
   resolveOpen = null;
   dialog.classList.remove('open');
-  setTimeout(() => dialog?.close(), 180);
-  resolve?.(value);
+  const finish = (): void => {
+    clearTimeout(timer);
+    finishClosing = null;
+    dialog?.close();
+    resolve?.(value);
+  };
+  const timer = setTimeout(finish, 180);
+  finishClosing = finish;
 }
 
 function accept(): void {
   const n = Math.round(Number(input.value));
-  if (!Number.isFinite(n)) return settle(null);
+  // `Number('')` is 0, which the clamp below would turn into the minimum: an
+  // emptied box used to start a one-minute timer nobody asked for.
+  if (!input.value.trim() || !Number.isFinite(n)) {
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    return;
+  }
   settle(Math.max(bounds.min, Math.min(bounds.max, n)));
 }
 
@@ -59,6 +74,7 @@ function build(): HTMLDialogElement {
     input,
     h('div', { className: 'confirm-actions' }, cancelBtn, okBtn),
   );
+  input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -82,13 +98,16 @@ function build(): HTMLDialogElement {
 /** Resolves the clamped number, or null when dismissed. */
 export function numberPrompt(opts: Opts): Promise<number | null> {
   dialog ??= build();
-  if (dialog.open) settle(null);
+  // As in confirm.ts: whatever is still up, or still closing, ends here.
+  settle(null);
+  finishClosing?.();
   bounds = { min: opts.min, max: opts.max };
   titleEl.textContent = t(opts.titleKey);
   labelEl.textContent = t(opts.labelKey);
   input.min = String(opts.min);
   input.max = String(opts.max);
   input.value = String(opts.initial);
+  input.removeAttribute('aria-invalid');
   okBtn.textContent = t('confirm_ok');
   cancelBtn.textContent = t('confirm_cancel');
   dialog.showModal();

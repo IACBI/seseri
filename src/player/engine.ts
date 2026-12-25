@@ -51,6 +51,10 @@ export function pbCurrent(): number {
 export function pbDuration(): number {
   return audio.duration;
 }
+/** The length a scrubber can work with: 0 while unknown, and for a live stream (Infinity). */
+export function pbScrubLength(): number {
+  return Number.isFinite(audio.duration) ? audio.duration : 0;
+}
 export function pbPlay(): void {
   // `play()` predates its own promise; a browser that returns undefined here
   // would otherwise throw on `.catch` instead of merely failing to start.
@@ -59,6 +63,12 @@ export function pbPlay(): void {
   });
 }
 export function pbPause(): void {
+  if (audio.paused) {
+    // `load()` pauses the element without an event, so while a source is being
+    // reloaded every surface still shows it playing and has to be told.
+    emit({ type: 'pause' });
+    return;
+  }
   audio.pause();
 }
 

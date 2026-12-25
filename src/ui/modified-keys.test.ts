@@ -98,13 +98,21 @@ describe('the episode list', () => {
 
 describe('the library tabs', () => {
   it.each(MODIFIED)('do not take %s', (_name, init) => {
-    initLibraryView({ openFeed: () => undefined });
+    initLibraryView({
+      openFeed: () => undefined,
+      playEpisode: () => undefined,
+      openQueue: () => undefined,
+    });
     const tab = document.getElementById('lib-tab-subs') as HTMLElement;
     expect(press(tab, init).defaultPrevented).toBe(false);
   });
 
   it('still move with the bare arrow keys', () => {
-    initLibraryView({ openFeed: () => undefined });
+    initLibraryView({
+      openFeed: () => undefined,
+      playEpisode: () => undefined,
+      openQueue: () => undefined,
+    });
     const tab = document.getElementById('lib-tab-subs') as HTMLElement;
     expect(press(tab, { key: 'ArrowRight' }).defaultPrevented).toBe(true);
   });

@@ -1,3 +1,4 @@
+import type { FeedMeta } from '../feeds/types';
 import type {
   LastPlayedEntry,
   PlayedEntry,
@@ -43,7 +44,10 @@ export const PAYLOAD_VERSION = 2;
  * existed — resolve sensibly, so there is no migration to run.
  *
  * The cost: deliberately restarting an episode on one device within a minute of
- * the other device's last write is discarded.
+ * the other device's last write is discarded. That only holds between two
+ * devices: when the stored row is this device's own last push, the two sides
+ * share a clock and `mergePayload` is called with a window of 0. Otherwise a
+ * change followed within a minute by its undo came back on the next sync.
  */
 export const SIMULTANEITY_MS = 60_000;
 
@@ -74,12 +78,12 @@ function clampT(t: number): number {
   return Number.isFinite(t) && t > 0 ? t : 0;
 }
 
-function concurrent(a: number, b: number): boolean {
-  return Math.abs(a - b) <= SIMULTANEITY_MS;
+function concurrent(a: number, b: number, windowMs: number): boolean {
+  return Math.abs(a - b) <= windowMs;
 }
 
-function mergeProgressEntry(a: ProgressEntry, b: ProgressEntry): ProgressEntry {
-  if (concurrent(a.at, b.at)) return { t: Math.max(a.t, b.t), at: Math.max(a.at, b.at) };
+function mergeProgressEntry(a: ProgressEntry, b: ProgressEntry, windowMs: number): ProgressEntry {
+  if (concurrent(a.at, b.at, windowMs)) return { t: Math.max(a.t, b.t), at: Math.max(a.at, b.at) };
   return a.at > b.at ? a : b;
 }
 
@@ -87,8 +91,9 @@ function mergeLastPlayedEntry(
   a: LastPlayedEntry,
   b: LastPlayedEntry,
   progress: Record<string, ProgressEntry>,
+  windowMs: number,
 ): LastPlayedEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.ep === b.ep) return { ep: a.ep, at };
   // Both devices claim a different "last" at the same moment. The one the user
@@ -108,13 +113,31 @@ function subWithAt(e: SubEntry, at: number): SubEntry {
   return out;
 }
 
-function metaKey(e: SubEntry): string {
-  const m = e.meta;
-  return m ? [m.id, m.name, m.artist, m.art].join('\u0000') : '';
+/**
+ * Field by field, because the labels are filled in after the fact: an OPML
+ * import carries a name and an address, and the artwork arrives with the first
+ * sweep, without a new stamp. A filled field therefore beats a blank one.
+ * `first` wins a field both have; null when neither side is the later one, and
+ * the smaller string decides, so argument order cannot.
+ */
+function mergeMeta(a: FeedMeta, b: FeedMeta, first: FeedMeta | null): FeedMeta {
+  const pick = (x = '', y = ''): string => {
+    if (!x || !y || x === y) return x || y;
+    if (first) return first === a ? x : y;
+    return x < y ? x : y;
+  };
+  const feedUrl = pick(a.feedUrl, b.feedUrl);
+  return {
+    id: pick(a.id, b.id),
+    name: pick(a.name, b.name),
+    artist: pick(a.artist, b.artist),
+    art: pick(a.art, b.art),
+    ...(feedUrl ? { feedUrl } : {}),
+  };
 }
 
-function mergeSubEntry(a: SubEntry, b: SubEntry): SubEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+function mergeSubEntry(a: SubEntry, b: SubEntry, windowMs: number): SubEntry {
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.removed && b.removed) return { at, removed: true };
   // Least destructive inside the window: a removal racing a subscribe loses, so
@@ -122,8 +145,9 @@ function mergeSubEntry(a: SubEntry, b: SubEntry): SubEntry {
   // having to unsubscribe twice.
   if (a.removed) return subWithAt(b, at);
   if (b.removed) return subWithAt(a, at);
-  if (a.at !== b.at) return subWithAt(a.at > b.at ? a : b, at);
-  return subWithAt(metaKey(a) <= metaKey(b) ? a : b, at);
+  if (!a.meta || !b.meta) return subWithAt(a.meta ? a : b, at);
+  const later = a.at === b.at ? null : a.at > b.at ? a.meta : b.meta;
+  return { at, meta: mergeMeta(a.meta, b.meta, later) };
 }
 
 /** `exactOptionalPropertyTypes` forbids writing `unplayed: undefined`. */
@@ -139,8 +163,8 @@ function playedWithAt(e: PlayedEntry, at: number): PlayedEntry {
  * listener has no way to notice it is missing, while one wrongly marked unheard
  * simply shows up again and costs a tap.
  */
-function mergePlayedEntry(a: PlayedEntry, b: PlayedEntry): PlayedEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+function mergePlayedEntry(a: PlayedEntry, b: PlayedEntry, windowMs: number): PlayedEntry {
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (!!a.unplayed === !!b.unplayed) return playedWithAt(a, at);
   return { at, unplayed: true };
@@ -156,13 +180,13 @@ function normPlayed(
 }
 
 function queueKey(list: QueueSnapshot['list']): string {
-  return list.map((i) => i.feedId + '\u0000' + i.trackId).join('\u0001');
+  return list.map((i) => [i.feedId, i.trackId, i.title, i.feedName].join('\u0000')).join('\u0001');
 }
 
-function mergeQueue(a: QueueSnapshot, b: QueueSnapshot): QueueSnapshot {
+function mergeQueue(a: QueueSnapshot, b: QueueSnapshot, windowMs: number): QueueSnapshot {
   // Whole-list, never item by item: two independently reordered lists merged
   // element-wise produce an order neither user asked for.
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.list.length !== b.list.length) {
     return { list: a.list.length > b.list.length ? a.list : b.list, at };
@@ -230,6 +254,10 @@ function gcTombstones(subs: Record<string, SubEntry>, now: number): Record<strin
  * the other device still holds it, and the union would bring it straight back:
  * the episode reads as unheard yet resumes from the middle. A position no newer
  * than the mark is the one the mark meant to discard.
+ *
+ * Runs on both inputs before they are joined. Afterwards is too late: a replay
+ * started seconds after the mark is concurrent with the old position, and the
+ * join would hand it the old position's distance under its own newer stamp.
  */
 function dropUnplayedPositions(
   progress: Record<string, ProgressEntry>,
@@ -244,74 +272,62 @@ function dropUnplayedPositions(
   return out;
 }
 
-export function mergePayload(local: SyncPayload, remote: SyncPayload, now: number): SyncPayload {
+export function mergePayload(
+  local: SyncPayload,
+  remote: SyncPayload,
+  now: number,
+  windowMs = SIMULTANEITY_MS,
+): SyncPayload {
   const played = unionMerge(
     normPlayed(local.played, now),
     normPlayed(remote.played, now),
-    mergePlayedEntry,
+    (a, b) => mergePlayedEntry(a, b, windowMs),
   );
-  const progress = dropUnplayedPositions(
-    unionMerge(
-      normProgress(local.progress, now),
-      normProgress(remote.progress, now),
-      mergeProgressEntry,
-    ),
-    played,
+  const progress = unionMerge(
+    dropUnplayedPositions(normProgress(local.progress, now), played),
+    dropUnplayedPositions(normProgress(remote.progress, now), played),
+    (a, b) => mergeProgressEntry(a, b, windowMs),
   );
   const lastPlayed = unionMerge(
     normLastPlayed(local.lastPlayed, now),
     normLastPlayed(remote.lastPlayed, now),
-    (a, b) => mergeLastPlayedEntry(a, b, progress),
+    (a, b) => mergeLastPlayedEntry(a, b, progress, windowMs),
   );
   const subs = gcTombstones(
-    unionMerge(normSubs(local.subs, now), normSubs(remote.subs, now), mergeSubEntry),
+    unionMerge(normSubs(local.subs, now), normSubs(remote.subs, now), (a, b) =>
+      mergeSubEntry(a, b, windowMs),
+    ),
     now,
   );
   const queue = mergeQueue(
     { list: local.queue.list, at: clampAt(local.queue.at, now) },
     { list: remote.queue.list, at: clampAt(remote.queue.at, now) },
+    windowMs,
   );
   return { v: PAYLOAD_VERSION, progress, lastPlayed, subs, queue, played };
 }
 
+/** The `max` most recently stamped entries. Ties break on the key, so two
+ * devices that cap the same payload produce the same result. */
+function newest<T extends { at: number }>(src: Record<string, T>, max: number): Record<string, T> {
+  const all = Object.entries(src);
+  if (all.length <= max) return src;
+  all.sort(([x, a], [y, b]) => b.at - a.at || (x < y ? -1 : x > y ? 1 : 0));
+  return Object.fromEntries(all.slice(0, max));
+}
+
 /**
- * Shrink an over-large payload by forgetting the oldest positions.
+ * Shrink an over-large payload by forgetting the oldest positions and marks.
  *
- * Last resort before the server's size cap. Ties break on the key so two
- * devices that cap the same payload produce the same result.
+ * Last resort before the server's size cap. Each map is capped on its own: they
+ * grow at different rates, and a listener who finishes everything has far more
+ * marks than positions in progress.
  */
-export function capPayload(p: SyncPayload, maxProgressEntries: number): SyncPayload {
-  const keys = Object.keys(p.progress);
-  if (keys.length <= maxProgressEntries) return p;
-  const keep = keys
-    .sort((x, y) => {
-      const ax = p.progress[x]?.at ?? 0;
-      const ay = p.progress[y]?.at ?? 0;
-      return ay - ax || (x < y ? -1 : x > y ? 1 : 0);
-    })
-    .slice(0, maxProgressEntries);
-  const progress: Record<string, ProgressEntry> = {};
-  for (const k of keep) {
-    const v = p.progress[k];
-    if (v) progress[k] = v;
-  }
-  // `played` grows at the same rate — one entry per episode finished — so
-  // trimming only the positions would leave the payload just as oversized.
-  const playedKeys = Object.keys(p.played ?? {});
-  if (playedKeys.length <= maxProgressEntries) return { ...p, progress };
-  const playedKeep = playedKeys
-    .sort((x, y) => {
-      const ax = p.played?.[x]?.at ?? 0;
-      const ay = p.played?.[y]?.at ?? 0;
-      return ay - ax || (x < y ? -1 : x > y ? 1 : 0);
-    })
-    .slice(0, maxProgressEntries);
-  const played: Record<string, PlayedEntry> = {};
-  for (const k of playedKeep) {
-    const v = p.played?.[k];
-    if (v) played[k] = v;
-  }
-  return { ...p, progress, played };
+export function capPayload(p: SyncPayload, maxEntries: number): SyncPayload {
+  const progress = newest(p.progress, maxEntries);
+  const played = p.played && newest(p.played, maxEntries);
+  if (progress === p.progress && played === p.played) return p;
+  return { ...p, progress, ...(played ? { played } : {}) };
 }
 
 function isRecord(x: unknown): x is Record<string, unknown> {

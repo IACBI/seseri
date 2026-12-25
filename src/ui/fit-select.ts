@@ -8,20 +8,21 @@
  * and it grows only for as long as a long option is chosen.
  */
 
-// One measuring context for the app's lifetime; `undefined` means "not asked
-// yet", `null` means "asked, and this host has no 2D canvas".
-let ctx: CanvasRenderingContext2D | null | undefined;
-
-/** Drop the cached context so a test can vary what the host provides. */
-export function __resetMeasurerForTests(): void {
-  ctx = undefined;
-}
-
-function textWidth(text: string, font: string): number {
-  if (ctx === undefined) ctx = document.createElement('canvas').getContext('2d');
-  if (!ctx) return 0;
-  ctx.font = font;
-  return ctx.measureText(text).width;
+/**
+ * Measured on a real element rather than a canvas: the mono face has no Arabic,
+ * and a canvas picks a different fallback for it than the page does, which cut
+ * the last letter off "إيقاف". Only a changed label gets this far.
+ */
+function textWidth(text: string, cs: CSSStyleDeclaration): number {
+  const probe = document.createElement('span');
+  probe.textContent = text;
+  probe.style.cssText = 'position:fixed;visibility:hidden;white-space:pre';
+  probe.style.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  probe.style.letterSpacing = cs.letterSpacing;
+  document.body.append(probe);
+  const { width } = probe.getBoundingClientRect();
+  probe.remove();
+  return width;
 }
 
 /**
@@ -77,8 +78,8 @@ export function fitSelectNow(sel: HTMLSelectElement, minPx = 0): void {
   const key = `${fontGeneration}|${minPx}|${label}`;
   if (fitted.get(sel) === key && sel.style.inlineSize) return;
   const cs = getComputedStyle(sel);
-  const w = textWidth(label, `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`);
-  if (!w) return; // no 2D context here — leave the intrinsic width alone
+  const w = textWidth(label, cs);
+  if (!w) return; // nothing is laid out here — leave the intrinsic width alone
   // A host that does not resolve the logical properties would otherwise turn
   // the whole sum into NaN and hand the element an invalid width.
   const px = (v: string): number => parseFloat(v) || 0;
@@ -87,7 +88,7 @@ export function fitSelectNow(sel: HTMLSelectElement, minPx = 0): void {
     px(cs.paddingInlineEnd) +
     px(cs.borderInlineStartWidth) +
     px(cs.borderInlineEndWidth);
-  // +1 absorbs sub-pixel rounding and the letter-spacing canvas cannot see.
+  // +1 absorbs sub-pixel rounding.
   sel.style.inlineSize = Math.max(minPx, Math.ceil(w + chrome) + 1) + 'px';
   fitted.set(sel, key);
 }

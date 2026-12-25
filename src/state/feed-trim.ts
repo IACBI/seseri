@@ -11,7 +11,7 @@
  * backup, and present only while it differs from "off".
  */
 
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { signal } from './signals';
 
 const KEY = 'pp_feed_trim';
@@ -62,6 +62,8 @@ export function loadFeedTrims(): void {
   }
   feedTrimRevision.set(feedTrimRevision() + 1);
 }
+
+onOtherTabWrite([KEY], loadFeedTrims);
 
 /** This show's trims; both zero when it has none. */
 export function trimFor(feedId: string | null | undefined): FeedTrim {

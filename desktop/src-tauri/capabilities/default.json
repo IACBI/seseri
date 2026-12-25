@@ -1,11 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default permissions only. Deliberately no `remote` field: the window loads https://iacbi.github.io/seseri/, and under Tauri v2 a remote origin gets IPC access only when a capability names it. Adding `remote` here would hand the live web page access to the Rust side, so it must stay absent.",
+  "description": "No permissions, on purpose. The window loads https://iacbi.github.io/seseri/, and Tauri counts the origin of a URL in `frontendDist` as local content, so anything granted here is granted to every page of that origin even without a `remote` field. The app calls nothing through IPC.",
   "windows": [
     "main"
   ],
-  "permissions": [
-    "core:default"
-  ]
+  "permissions": []
 }

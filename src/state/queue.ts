@@ -1,4 +1,4 @@
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { signal } from './signals';
 
 /**
@@ -12,7 +12,7 @@ import { signal } from './signals';
  */
 
 export interface QueueItem {
-  /** `<itunesId>` | `rss:<url>` | `yt:<type>:<id>` — see feeds/feed-id.ts. */
+  /** `<itunesId>` | `rss:<url>` — see feeds/feed-id.ts. */
   feedId: string;
   trackId: string;
   /** Captured at enqueue time: the queue must render without loading the feed. */
@@ -88,6 +88,8 @@ export function loadQueue(): void {
   queueAt = typeof at === 'number' && Number.isFinite(at) ? at : 0;
 }
 
+onOtherTabWrite([STORE_KEY, AT_KEY], loadQueue);
+
 export function enqueue(item: QueueItem): void {
   const list = queue();
   if (list.some((x) => sameItem(x, item))) return;
@@ -162,9 +164,11 @@ export function remapQueueIds(
     changed++;
     return { ...qi, trackId: to };
   });
+  // The same episode may have been queued under both names.
+  const unique = next.filter((x, i) => next.findIndex((y) => sameItem(x, y)) === i);
   // Not `persist`: the queue's own order and stamp are unchanged, and
   // restamping it would make this device win every subsequent sync conflict.
-  if (changed) setQueueStamped(next, queueAt);
+  if (changed) setQueueStamped(unique, queueAt);
   return changed;
 }
 

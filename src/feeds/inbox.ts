@@ -23,6 +23,7 @@
  */
 
 import type { Episode, FeedRequest, ResolvedFeed, Subscription } from './types';
+import { onEpisodeRemap } from './archive';
 import { requestFromFeedId } from './feed-id';
 import { t } from '../i18n';
 import { chronological } from './order';
@@ -30,7 +31,7 @@ import { resolveFeed } from './resolve';
 import { getCachedFeed, putCachedFeed } from '../storage/db';
 import { refreshSubscription } from '../storage/subscriptions';
 import { isPlayed } from '../storage/played';
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from '../state/settings';
 import { signal } from '../state/signals';
 import { transferAllowed } from '../player/connection';
@@ -130,6 +131,36 @@ export function loadInbox(): void {
   seen = asSeen(local.get<unknown>(SEEN_KEY, {}));
 }
 
+onOtherTabWrite([INBOX_KEY], () => inbox.set(asItems(local.get<unknown>(INBOX_KEY, []))));
+
+// Merged rather than replaced: a sweep running here has marks not stored yet.
+onOtherTabWrite([SEEN_KEY], () => {
+  if (local.rawGet(SEEN_KEY) === null) seen = {}; // wiped there
+  for (const [id, mark] of Object.entries(asSeen(local.get<unknown>(SEEN_KEY, {})))) {
+    if (mark.at > (seen[id]?.at ?? 0)) seen[id] = mark;
+  }
+});
+
+/** The archive switch renames a show's episodes; what was found moves with them. */
+onEpisodeRemap((feedId, pairs) => {
+  const to = new Map(pairs);
+  const mark = seen[feedId];
+  const newest = mark && to.get(mark.newest);
+  if (mark && newest) {
+    seen[feedId] = { ...mark, newest };
+    persistSeen();
+  }
+  if (inbox().some((i) => i.feedId === feedId && to.has(i.trackId))) {
+    persistInbox(
+      asItems(
+        inbox().map((i) =>
+          i.feedId === feedId ? { ...i, trackId: to.get(i.trackId) ?? i.trackId } : i,
+        ),
+      ),
+    );
+  }
+});
+
 function persistInbox(list: InboxItem[]): void {
   inbox.set(list);
   local.set(INBOX_KEY, list);
@@ -158,12 +189,6 @@ export function dismissInboxItem(feedId: string, trackId: string): void {
 
 export function clearInbox(): void {
   persistInbox([]);
-}
-
-/** Test seam: forget the check marks so the next sweep starts from scratch. */
-export function resetSeen(): void {
-  seen = {};
-  persistSeen();
 }
 
 /**
@@ -280,7 +305,10 @@ async function checkFeed(sub: Subscription, now: number): Promise<InboxItem[] | 
   }
   if (!episodes.length) return [];
 
-  const ordered = chronological(episodes);
+  // An episode dated ahead of now (a typo in the year, a scheduled release)
+  // would stay "the newest" and hide everything published until that day. It
+  // counts from its date on.
+  const ordered = chronological(episodes).filter((e) => !(Date.parse(e.releaseDate) > now));
   const newest = String(ordered[ordered.length - 1]?.trackId ?? '');
   const mark = seen[feedId];
 
@@ -374,15 +402,19 @@ async function runSweep(
     });
 
     const found: InboxItem[] = [];
-    for (let i = 0; i < due.length; i += CONCURRENCY) {
-      const batch = due.slice(i, i + CONCURRENCY);
-      const settled = await Promise.all(batch.map((sub) => checkFeed(sub, now)));
-      for (const items of settled) {
-        if (items === null) result.failed++;
-        else {
-          result.checked++;
-          found.push(...items);
-        }
+    // Lanes over one queue rather than batches: a batch waits for its slowest
+    // feed. Results keep the subscription order whichever finishes first.
+    const settled: Array<InboxItem[] | null> = [];
+    const queue = due.entries();
+    const lane = async (): Promise<void> => {
+      for (const [i, sub] of queue) settled[i] = await checkFeed(sub, now);
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, lane));
+    for (const items of settled) {
+      if (items === null) result.failed++;
+      else {
+        result.checked++;
+        found.push(...items);
       }
     }
 

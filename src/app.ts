@@ -16,7 +16,7 @@ import {
 } from './feeds/inbox';
 import { loadPlayed, playedRevision } from './storage/played';
 import { loadProgress, saveProgressNow, setQuotaListener } from './storage/progress';
-import { local } from './storage/local';
+import { local, writesStopped } from './storage/local';
 import { loadSubscriptions, subscriptions } from './storage/subscriptions';
 import { loadQueue } from './state/queue';
 import { loadFeedSpeeds } from './state/feed-speed';
@@ -153,7 +153,11 @@ export function boot(): void {
   });
   // (Phase 3 wires search.restoreFocus into back-navigation focus hand-off.)
   const search = initSearchView({ openFeed: (req) => openFeed(req) });
-  initLibraryView({ openFeed: (req) => openFeed(req) });
+  initLibraryView({
+    openFeed: (req) => openFeed(req),
+    playEpisode: (req, trackId) => openEpisode(req, trackId),
+    openQueue: () => goView('queue'),
+  });
   const nowPlayingSheet = initNowPlaying({
     playback,
     openQueue: () => goView('queue'),
@@ -166,7 +170,7 @@ export function boot(): void {
     },
     openNowPlaying: () => nowPlayingSheet.open(),
   });
-  initQueueView();
+  initQueueView({ playEpisode: (req, trackId) => openEpisode(req, trackId) });
   initSettingsView({ onDataCleared: () => home.refresh() });
 
   // Static markup is in place — localize it (re-runs on language change).
@@ -225,16 +229,19 @@ export function boot(): void {
   // `saveProgressNow` just committed, not the value from five seconds ago.
   // `saveSettings` is here because the settings write is throttled now — a
   // slider let go a fraction of a second before the tab closes must still land.
-  const persistAndPush = (): void => {
+  const persistAndPush = (leaving: boolean): void => {
+    // "Clear all data" reloads, which lands here with everything it just
+    // erased still in memory.
+    if (writesStopped()) return;
     saveSettings();
     saveProgressNow();
-    syncFlush();
+    syncFlush(leaving);
   };
-  window.addEventListener('beforeunload', persistAndPush);
-  window.addEventListener('pagehide', persistAndPush);
+  window.addEventListener('beforeunload', () => persistAndPush(true));
+  window.addEventListener('pagehide', () => persistAndPush(true));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      persistAndPush();
+      persistAndPush(false);
       return;
     }
     // Coming back to the foreground is the only moment iOS lets us repair

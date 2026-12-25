@@ -15,7 +15,9 @@ const transferAllowed = vi.hoisted(() => vi.fn(() => true));
 vi.mock('./connection', () => ({ transferAllowed }));
 
 const isDownloaded = vi.hoisted(() => vi.fn(async () => false));
-const offlineAudioUrl = vi.hoisted(() => vi.fn(async () => 'blob:local'));
+const offlineAudioUrl = vi.hoisted(() =>
+  vi.fn(async (_id: string, _feedId: string) => 'blob:local'),
+);
 vi.mock('./offline', () => ({ isDownloaded, offlineAudioUrl }));
 
 const startDownload = vi.hoisted(() => vi.fn(async () => 'ok'));
@@ -42,11 +44,12 @@ function ep(trackId = 'e1', minutes = 60): Episode {
 
 /** A listener we can drive: whose episode is on, and where they are in it. */
 function listener(trackId: string | null = 'e1', position = 0) {
-  const state = { trackId, position };
+  const state = { trackId, position, feedId: 'f1' };
   const handoff = vi.fn();
   initPrefetch({
     handoff,
     currentTrackId: () => state.trackId,
+    currentFeedId: () => state.feedId,
     currentPosition: () => state.position,
   });
   return { state, handoff };
@@ -208,6 +211,7 @@ describe('prefetchEpisode', () => {
     await listen(state, COMMIT_SECONDS / TICK_SECONDS);
     await vi.advanceTimersByTimeAsync(0);
     expect(handoff).toHaveBeenCalledWith('blob:local', state.position);
+    expect(offlineAudioUrl).toHaveBeenCalledWith('e1', 'f1');
   });
 
   it('drops the handoff when the listener moves on mid-download', async () => {
@@ -230,6 +234,24 @@ describe('prefetchEpisode', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(handoff).not.toHaveBeenCalled();
     expect(offlineAudioUrl).not.toHaveBeenCalled();
+  });
+
+  it('drops the handoff when the same id is now playing from another feed', async () => {
+    let finish: () => void = () => undefined;
+    startDownload.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = () => resolve('ok');
+        }),
+    );
+    const { state, handoff } = listener();
+    prefetchEpisode(ep(), 'f1');
+    await listen(state, COMMIT_SECONDS / TICK_SECONDS);
+
+    state.feedId = 'f2'; // two feeds can carry the same guid
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handoff).not.toHaveBeenCalled();
   });
 
   it('does nothing at all before the player is wired up', async () => {

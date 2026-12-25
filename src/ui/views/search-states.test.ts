@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const searchPodcasts = vi.hoisted(() => vi.fn());
 vi.mock('../../feeds/itunes', () => ({ searchPodcasts }));
 
+import { t } from '../../i18n';
 import { renderShell } from '../shell';
 import { initSearchView } from './search';
 
@@ -27,12 +28,15 @@ let input: HTMLInputElement;
 let btn: HTMLButtonElement;
 let list: HTMLElement;
 
-/** Enter, not the button: a running search disables the button but not the box. */
+/** Enter, not the button: a running search holds the button but not the box. */
 function submit(term: string): void {
   input.value = term;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 }
+
+/** `aria-disabled`, not `disabled`, which would drop the focus of whoever pressed it. */
+const busy = (): boolean => btn.getAttribute('aria-disabled') === 'true';
 
 async function tick(ms = 0): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
@@ -57,13 +61,13 @@ afterEach(() => {
 describe('a search that never answers', () => {
   it('ends in an error with a retry at the deadline', async () => {
     submit('hello');
-    expect(btn.disabled).toBe(true);
+    expect(busy()).toBe(true);
 
     await tick(30_001);
 
     expect(list.querySelector('.empty-state--error')).not.toBeNull();
     expect(list.querySelector('.retry-btn')).not.toBeNull();
-    expect(btn.disabled).toBe(false);
+    expect(busy()).toBe(false);
     expect(list.getAttribute('aria-busy')).toBe('false');
   });
 
@@ -105,14 +109,69 @@ describe('a search that never answers', () => {
 describe('clearing the box mid-search', () => {
   it('frees the button the aborted search had disabled', async () => {
     submit('hello');
-    expect(btn.disabled).toBe(true);
+    expect(busy()).toBe(true);
 
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await tick();
 
-    expect(btn.disabled).toBe(false);
+    expect(busy()).toBe(false);
     expect(btn.textContent).not.toBe('...');
     expect(list.getAttribute('aria-busy')).toBe('false');
+  });
+});
+
+describe('keyboard focus on Search', () => {
+  it('stays on the button through a search, which a second press does not restart', async () => {
+    input.value = 'hello';
+    btn.focus();
+    btn.click();
+    expect(document.activeElement).toBe(btn);
+    btn.click();
+    expect(searchPodcasts).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to the search button when Retry is pressed and goes away', async () => {
+    submit('hello');
+    await tick(30_001);
+    const retry = list.querySelector('.retry-btn') as HTMLButtonElement;
+    retry.focus();
+    retry.click();
+    expect(list.querySelector('.retry-btn')).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  });
+
+  it('stays on a topic whose shows are loading', () => {
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const chip = (): HTMLButtonElement =>
+      list.querySelectorAll<HTMLButtonElement>('.topic-chip')[2] as HTMLButtonElement;
+    const before = chip();
+    before.focus();
+    before.click();
+    expect(chip()).not.toBe(before);
+    expect(document.activeElement).toBe(chip());
+  });
+});
+
+describe('what a screen reader hears', () => {
+  const status = (): string =>
+    document.querySelector('#view-search [role="status"]')?.textContent ?? '';
+
+  it('is the number of results, not every row of them', async () => {
+    searchPodcasts.mockResolvedValue(
+      [1, 2].map((n) => ({
+        collectionId: n,
+        collectionName: 'Show ' + n,
+        artistName: 'A',
+        artworkUrl100: '',
+      })),
+    );
+    submit('hello');
+    expect(status()).toBe(t('searching'));
+    await tick();
+    expect(list.querySelectorAll('.row')).toHaveLength(2);
+    expect(status()).toBe(t('search_count', 2));
+    expect(list.getAttribute('aria-live')).toBeNull();
   });
 });
