@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Lazy show notes. The risk this guards is a network request per episode
  * change — or worse, per render — on a feed that simply has no notes.

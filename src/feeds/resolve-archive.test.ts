@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Opening an Apple podcast now reaches past Apple for the rest of the archive.
  *

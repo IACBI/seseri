@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * The commitment gate in front of the prefetch.
  *

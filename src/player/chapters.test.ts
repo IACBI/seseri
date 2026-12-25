@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Chapter files, as publishers actually emit them.
  *

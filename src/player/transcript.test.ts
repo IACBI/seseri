@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * Transcript parsing, against the two formats podcasts actually publish.
  *

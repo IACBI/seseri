@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * The Worker-parsed path, and — more importantly — what happens when it cannot
  * answer. `/v1/parse` is newer than some deployed Workers and than every build
