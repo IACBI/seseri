@@ -27,6 +27,7 @@ vi.mock('./toast', () => ({ toast: vi.fn(), initToast: () => undefined }));
 
 import { createPlaybackController } from './playback-controller';
 import { toast } from './toast';
+import { t } from '../i18n';
 import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
 import { userWantsPlayback } from '../player/recovery';
@@ -407,5 +408,20 @@ describe('the archive giving a playing episode a new id', () => {
     at = 320;
     audio.dispatchEvent(new Event('seeked'));
     expect(getProgress('new')).toBe(320);
+  });
+});
+
+describe('a download with no connection', () => {
+  it('says so, and does not send the listener to a new tab', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+
+    await ctl.downloadToggle(0);
+
+    expect(opened).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(t('dl_network'), 'error');
+    opened.mockRestore();
+    onLine.mockRestore();
   });
 });
