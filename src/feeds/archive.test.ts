@@ -89,6 +89,26 @@ describe('buildEpisodeRemap', () => {
     expect(buildEpisodeRemap(apple, archive)).toEqual([['1001', 'guid-a']]);
   });
 
+  it('tells episodes apart when only the query string does', () => {
+    const at = (n: number) => `https://host.example.com/play.php?ep=${n}`;
+    const apple = [ep('1003', at(3)), ep('1002', at(2))];
+    // The feed is one episode ahead of Apple, as it is on release day.
+    const archive = [ep('g4', at(4)), ep('g3', at(3)), ep('g2', at(2)), ep('g1', at(1))];
+    expect(buildEpisodeRemap(apple, archive)).toEqual([
+      ['1003', 'g3'],
+      ['1002', 'g2'],
+    ]);
+  });
+
+  it('does not guess when several episodes share a path and none matches exactly', () => {
+    const apple = [ep('1003', 'https://host.example.com/play.php?ep=3&src=apple')];
+    const archive = [
+      ep('g4', 'https://host.example.com/play.php?ep=4'),
+      ep('g3', 'https://host.example.com/play.php?ep=3'),
+    ];
+    expect(buildEpisodeRemap(apple, archive)).toEqual([]);
+  });
+
   it('produces nothing from episodes with no enclosure', () => {
     expect(buildEpisodeRemap([ep('1001', '')], [ep('guid-a', '')])).toEqual([]);
   });
