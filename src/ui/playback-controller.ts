@@ -74,7 +74,13 @@ import {
 } from '../state/queue';
 import { settings, type Settings, type SortDir } from '../state/settings';
 import { feedSpeedRevision, speedFor } from '../state/feed-speed';
-import { crossedOutro, startPastIntro, trimFor } from '../state/feed-trim';
+import {
+  crossedOutro,
+  MIN_BODY_SEC,
+  startPastIntro,
+  trimFor,
+  type FeedTrim,
+} from '../state/feed-trim';
 import { refreshSubscription } from '../storage/subscriptions';
 import { consumeSleepAtEpisodeEnd } from '../player/sleep-timer';
 import { PRIVATE_FEED_ERROR } from '../feeds/credential-url';
@@ -89,6 +95,19 @@ import { toast } from './toast';
  * resuming.
  */
 const RESUME_FLOOR_SEC = 5;
+
+/** The position saved when the outro skip fires can trail the outro by this much. */
+const OUTRO_SLACK_SEC = 5;
+
+/**
+ * True for the position the outro skip leaves behind. On an episode already
+ * marked heard, that is where it finished rather than a place to resume from: playing
+ * it again would play only the credits.
+ */
+function finishedAtOutro(saved: number, duration: number, trim: FeedTrim): boolean {
+  if (!trim.outro || duration < trim.intro + trim.outro + MIN_BODY_SEC) return false;
+  return saved >= duration - trim.outro - OUTRO_SLACK_SEC;
+}
 
 export interface PlaybackStatus {
   kind: 'idle' | 'loading' | 'ok' | 'error';
@@ -697,15 +716,21 @@ export function createPlaybackController(): PlaybackController {
         resumeTo(target);
         return;
       }
+      const trim = trimFor(playing()?.feedId);
       let from = 0;
       if (S.resumePos) {
         const saved = getProgress(id);
-        if (saved > RESUME_FLOOR_SEC && isFinite(audio.duration) && saved < audio.duration - 2) {
+        if (
+          saved > RESUME_FLOOR_SEC &&
+          isFinite(audio.duration) &&
+          saved < audio.duration - 2 &&
+          !(isPlayed(id) && finishedAtOutro(saved, audio.duration, trim))
+        ) {
           from = saved;
         }
       }
       // A resume is left where it was; only a start inside the intro moves.
-      const target = startPastIntro(from, audio.duration, trimFor(playing()?.feedId));
+      const target = startPastIntro(from, audio.duration, trim);
       if (target > 0) resumeTo(target);
     };
     if (audio.readyState >= 2) applyPrefs();
