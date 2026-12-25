@@ -15,12 +15,16 @@ const engine = vi.hoisted(() => ({
   userVolume: 1,
   fade: 1,
   pauseCalls: 0,
+  emit: undefined as ((e: { type: string }) => void) | undefined,
   get volume(): number {
     return this.userVolume * this.fade;
   },
 }));
 
 vi.mock('./engine', () => ({
+  onEngine: (fn: (e: { type: string }) => void) => {
+    engine.emit = fn;
+  },
   pbPaused: () => engine.paused,
   pbPause: () => {
     engine.pauseCalls++;
@@ -113,6 +117,23 @@ describe('sleep timer — countdown', () => {
     engine.paused = false;
     advance(afterPlaying);
     expect(engine.pauseCalls).toBe(1);
+  });
+
+  it('does not count the hours a paused page spent frozen', () => {
+    initSleepTimer(() => {});
+    setSleepMinutes(30);
+    advance(60_000);
+    engine.paused = true;
+    advance(5_000);
+    const before = sleepState().remainingMs;
+    // Frozen: the wall clock moves on and no interval runs.
+    vi.setSystemTime(Date.now() + 2 * 3_600_000);
+    engine.paused = false;
+    engine.emit?.({ type: 'play' });
+    advance(1_000);
+
+    expect(engine.pauseCalls).toBe(0);
+    expect(sleepState().remainingMs).toBe(before - 1_000);
   });
 
   it('extends by five minutes', () => {
