@@ -180,7 +180,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
           'div',
           { className: 'row-sub row-sub-split' },
           h('span', { className: 'row-sub-name', attrs: { dir: 'auto' } }, item.feedName),
-          item.feedName && meta.hasChildNodes() ? h('span', {}, '·') : null,
+          item.feedName && meta.hasChildNodes() ? h('span', { className: 'row-sub-dot' }, '·') : null,
           meta,
         ),
       ),

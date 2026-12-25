@@ -58,13 +58,13 @@
   flex: 1;
 }
 .s-row .s-select {
-  /* As wide as its text until that would leave the label nothing: at 320px a
+  /* Gives way only once the label is down to its longest word: at 320px a
      long option pushed the row off the screen. */
   flex: 0 1 auto;
   min-inline-size: 0;
-  max-inline-size: 60%;
   text-overflow: ellipsis;
 }
+.s-row > :first-child { flex-shrink: 99999; }
 
 /* Accent swatches */
 .s-color-row {

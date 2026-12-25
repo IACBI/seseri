@@ -620,13 +620,13 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
           ...notes.links.map((l) =>
             h(
               'li',
-              { attrs: { dir: 'auto' } },
+              {},
               h(
                 'a',
                 {
                   href: l.href,
                   className: 'np-note-link',
-                  attrs: { target: '_blank', rel: 'noopener noreferrer' },
+                  attrs: { target: '_blank', rel: 'noopener noreferrer', dir: 'auto' },
                 },
                 l.text,
               ),

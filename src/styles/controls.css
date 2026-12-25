@@ -327,10 +327,11 @@
 .row-sub-split { display: flex; gap: 0.35em; }
 .row-sub-name { overflow: hidden; text-overflow: ellipsis; }
 .row-sub-split > :not(.row-sub-name) { flex-shrink: 0; }
-/* No room for both: which show it is comes first. */
+/* No room for both on one line. */
 @media (max-width: 380px) {
-  .row-sub-split > .row-sub-name { flex-shrink: 0; max-inline-size: 100%; }
-  .row-sub-split > :last-child { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+  .row-sub-split { flex-wrap: wrap; }
+  .row-sub-name { flex-basis: 100%; }
+  .row-sub-dot { display: none; }
 }
 .row-meta { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text3); flex-shrink: 0; }
 
