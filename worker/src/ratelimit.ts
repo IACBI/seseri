@@ -23,7 +23,7 @@
  *     it near whoever created it: a caller's requests reach their own counter
  *     over a short hop, and a flood is already next to its own instance.
  *   - A refusal is remembered in the isolate that received it, so refused
- *     traffic stops touching the object until its window rolls over. The
+ *     traffic stops touching the object until a request could fit again. The
  *     expensive path is the legitimate request, and there are 60 of those a
  *     minute; the cheap path is the millionth request of a flood.
  *
@@ -76,9 +76,17 @@ export class RateLimiterDO extends DurableObject {
     }
     const elapsed = now % WINDOW_MS;
     const estimate = this.#prev * (1 - elapsed / WINDOW_MS) + this.#cur;
-    if (estimate >= limit) return WINDOW_MS - elapsed;
-    this.#cur++;
-    return 0;
+    if (estimate < limit) {
+      this.#cur++;
+      return 0;
+    }
+    if (this.#cur >= limit) return WINDOW_MS - elapsed;
+    // The previous window is what fills the budget, and it is sliding out of
+    // view: a request fits as soon as enough of it has gone. Answering "the end
+    // of this window" instead gave a client that keeps asking one request in
+    // every second minute, because the caller remembers the refusal that long.
+    const fitsAt = WINDOW_MS * (1 - (limit - this.#cur) / this.#prev);
+    return Math.max(0, Math.ceil(fitsAt - elapsed)) + 1;
   }
 
   /**
