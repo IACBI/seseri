@@ -41,7 +41,7 @@ Run it before claiming anything works. `npm run dev` serves on **5199**.
 - **A smoke stopped from outside leaves its vite process running, on Windows.**
   One that ends by itself stops its server, which `scripts/lib/harness.cjs`
   spawns without a shell; one killed half-way never gets there. The orphans
-  hold `esbuild.exe` and rollup's native binding, which makes a later `npm ci`
+  hold rolldown's native binding, which makes a later `npm ci`
   fail with `EPERM: unlink` **after it has already emptied `node_modules`**. A
   leftover also squats the port and serves a *stale* bundle to the next run —
   the app then loads the SPA fallback where it expected a feed and reports
