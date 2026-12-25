@@ -252,12 +252,19 @@ async function opened(): Promise<SyncPayload | null> {
 }
 
 describe('changing one’s mind on one device', () => {
+  // The clock is moved by hand. A whole sync can fit in one millisecond, and
+  // two positions with the same stamp have no later one.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+
   it('a jump back survives the next sync, seconds after the last one', async () => {
     setProgress('e', 1800);
     await syncNow();
     await idle();
     transport.remote = transport.last;
 
+    vi.setSystemTime(Date.now() + 5000);
     setProgress('e', 120);
     await syncNow();
     await idle();
@@ -276,6 +283,7 @@ describe('changing one’s mind on one device', () => {
     );
     transport.remote = transport.last;
 
+    vi.setSystemTime(Date.now() + 5000);
     setProgress('e', 120);
     await syncNow();
     await idle();
@@ -289,6 +297,7 @@ describe('changing one’s mind on one device', () => {
     transport.remote = transport.last;
     transport.rev++; // somebody else wrote since
 
+    vi.setSystemTime(Date.now() + 5000);
     setProgress('e', 120);
     await syncNow();
     await idle();
