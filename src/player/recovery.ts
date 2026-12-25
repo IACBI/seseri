@@ -48,6 +48,8 @@ let recovering = false;
  * going leaves nothing to read the place from on the next attempt.
  */
 let resumeFrom: number | null = null;
+/** A repair was due while the device was offline, and is owed once it is back. */
+let waitingForNetwork = false;
 
 function clearTimers(): void {
   if (stallTimer) clearTimeout(stallTimer);
@@ -63,6 +65,7 @@ export function resetRecovery(): void {
   inFlight = false;
   recovering = false;
   resumeFrom = null;
+  waitingForNetwork = false;
   lastProgressAt = Date.now();
 }
 
@@ -89,8 +92,12 @@ async function attemptRecovery(): Promise<void> {
   }
   // Offline is not a failure worth spending an attempt on — the `online`
   // listener below retries the moment the radio comes back.
-  if (navigator.onLine === false) return;
+  if (navigator.onLine === false) {
+    waitingForNetwork = true;
+    return;
+  }
 
+  waitingForNetwork = false;
   inFlight = true;
   clearTimers();
   // A seek made while the reload is pending reads as a position of its own;
@@ -160,6 +167,7 @@ export function initRecovery(h: RecoveryHooks): () => void {
         lastProgressAt = Date.now();
         recovering = false;
         resumeFrom = null;
+        waitingForNetwork = false;
         if (stallTimer) {
           clearTimeout(stallTimer);
           stallTimer = null;
@@ -184,8 +192,14 @@ export function initRecovery(h: RecoveryHooks): () => void {
     }
   });
 
+  /**
+   * Only for playback that is waiting on the network. Healthy audio, a local
+   * copy above all, must not be reloaded because the radio came back, and
+   * neither must an episode the system paused (unplugged headphones, a call).
+   */
   const onOnline = (): void => {
-    if (wantsPlayback) void attemptRecovery();
+    if (!wantsPlayback) return;
+    if (waitingForNetwork || stallTimer || retryTimer || audio.error) void attemptRecovery();
   };
   window.addEventListener('online', onOnline);
 

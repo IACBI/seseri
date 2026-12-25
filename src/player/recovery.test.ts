@@ -125,6 +125,24 @@ describe('playback recovery', () => {
     expect(reresolve).toHaveBeenCalled();
   });
 
+  it('leaves playback alone when the network returns and nothing was waiting for it', async () => {
+    const reresolve = vi.fn(async () => 'https://x/fresh.m4a');
+    arm(reresolve);
+    noteUserIntent(true); // playing, or paused by the system: either way, not a fault
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(reresolve).not.toHaveBeenCalled();
+  });
+
+  it('does not wait out the stall grace once the network returns', async () => {
+    const { resume } = arm(async () => 'https://x/fresh.m4a');
+    noteUserIntent(true);
+    fire('stalled');
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it('treats a foregrounded but stalled element as needing repair', async () => {
     const { resume } = arm(async () => 'https://x/fresh.m4a');
     noteUserIntent(true);
