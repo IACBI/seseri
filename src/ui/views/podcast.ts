@@ -806,17 +806,19 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       } else if (actBtn.dataset.act === 'queue') {
         playback.toggleQueued(idx);
       } else {
-        const id = String(playback.session().filtered[idx]?.trackId ?? '');
+        const ep = playback.session().filtered[idx];
+        if (!ep) return;
         if (actBtn.classList.contains('done')) {
           // The finished state deletes the file; a stray tap must not. Nor may
           // a yes start a download, if the copy went away while it was asked.
           void confirmDialog('confirm_delete_download').then((ok) => {
-            if (ok && playback.session().downloadedIds.has(id)) void playback.downloadToggle(id);
+            const saved = playback.session().downloadedIds.has(String(ep.trackId));
+            if (ok && saved) void playback.downloadToggle(ep);
           });
         } else {
           // No optimistic label: the job registry publishes the real state, and
           // a hand-written one here would be overwritten a frame later anyway.
-          void playback.downloadToggle(id);
+          void playback.downloadToggle(ep);
         }
       }
       return;

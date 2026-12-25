@@ -199,10 +199,10 @@ export interface PlaybackController {
   /** Add/remove an episode (by `filtered` index) from the up-next queue. */
   toggleQueued(idx: number): void;
   /**
-   * Download an episode offline, or remove the downloaded copy on 2nd tap. By
-   * id, not by row: removing asks first, and the list can change meanwhile.
+   * Download an episode offline, or remove the downloaded copy on 2nd tap. Not
+   * by row: removing asks first, and the list can change meanwhile.
    */
-  downloadToggle(trackId: string): Promise<void>;
+  downloadToggle(ep: Episode): Promise<void>;
   /** Stop playback and clear the playing session (the browsed feed stays). */
   reset(): void;
 }
@@ -1020,10 +1020,9 @@ export function createPlaybackController(): PlaybackController {
   }
 
   // ── downloads ────────────────────────────────────────────────────
-  async function downloadToggle(id: string): Promise<void> {
+  async function downloadToggle(ep: Episode): Promise<void> {
     const s = session();
-    const ep = s.episodes.find((e) => String(e.trackId) === id);
-    if (!ep) return;
+    const id = String(ep.trackId);
 
     // A tap while it is downloading means stop. The outcome is reported by the
     // call that started it, so there is nothing to await here.
