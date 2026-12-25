@@ -16,10 +16,12 @@
  *
  * Tuned for precision, not recall: a false positive refuses to load a feed that
  * actually works, which is worse for the user than the residual leak. So this
- * matches credential-looking *query* data and embedded userinfo only, and
- * deliberately does not guess at path segments — public feeds legitimately carry
- * UUIDs in their paths (`feeds.acast.com/public/shows/<uuid>`), so a
- * path-token rule would break them. That gap is recorded in SECURITY.md.
+ * matches credential-looking *query* data, embedded userinfo, and a token that
+ * follows a `/private/` path segment, which is how Substack writes one. It
+ * deliberately does not guess at any other path segment — public feeds
+ * legitimately carry UUIDs in their paths (`feeds.acast.com/public/shows/<uuid>`),
+ * so a general path-token rule would break them. That gap is recorded in
+ * SECURITY.md.
  */
 
 const SECRET_PARAM =
@@ -50,7 +52,9 @@ export function carriesCredential(url: string): boolean {
     if (SECRET_PARAM.test(name.trim())) return true;
     if (looksOpaque(value)) return true;
   }
-  return false;
+  const path = u.pathname.split('/');
+  const at = path.findIndex((s) => s.toLowerCase() === 'private');
+  return at >= 0 && path.slice(at + 1).some((s) => looksOpaque(s));
 }
 
 /**

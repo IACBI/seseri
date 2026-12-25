@@ -139,6 +139,7 @@ const ja: Lang = {
   confirm_clear_downloads: "ダウンロード済みのエピソードをすべて削除します。よろしいですか？",
   confirm_unsubscribe: "このポッドキャストの登録を解除しますか？",
   confirm_delete_download: "ダウンロードしたこのエピソードを端末から削除しますか？",
+  confirm_share_private: "このリンクはあなた専用です。受け取った人は誰でも、あなたの契約でこのポッドキャストを聴けます。それでも共有しますか？",
   queue_title: "再生キュー",
   queue_empty: "キューは空です。",
   queue_clear: "キューをクリア",

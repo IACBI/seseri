@@ -9,7 +9,7 @@
  */
 
 import { currentLang, t } from '../../i18n';
-import type { Episode } from '../../feeds/types';
+import type { Episode, FeedRequest } from '../../feeds/types';
 import { requestFromFeedId } from '../../feeds/feed-id';
 import { fetchChapters, chapterAt, type Chapter } from '../../player/chapters';
 import {
@@ -21,6 +21,7 @@ import {
 import { artAt, artSrcset } from '../../lib/art';
 import { fmtTime } from '../../lib/format';
 import { bindSheetHistory, shareUrlFor } from '../router';
+import { shareFeedLink } from '../share-guard';
 import { toast } from '../toast';
 import { httpsOnly } from '../../lib/safe';
 import { onEngine, pbCurrent, pbDuration, pbSeekTo, pbSetRate } from '../../player/engine';
@@ -253,14 +254,14 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
    */
   const SHARE_POSITION_FLOOR_SEC = 30;
 
-  function sharePayload(): { url: string; at: number } | null {
+  function sharePayload(): { req: FeedRequest; url: string; at: number } | null {
     const s = playing();
     if (!s) return null;
     const req = requestFromFeedId(s.feedId);
     if (!req) return null;
     const current = pbCurrent();
     const at = Number.isFinite(current) && current > SHARE_POSITION_FLOOR_SEC ? Math.floor(current) : 0;
-    return { url: shareUrlFor(req, { episodeId: s.trackId, ...(at ? { at } : {}) }), at };
+    return { req, url: shareUrlFor(req, { episodeId: s.trackId, ...(at ? { at } : {}) }), at };
   }
 
   function refreshShareLabel(): void {
@@ -277,18 +278,20 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     if (!payload) return;
     const label = nowPlayingLabel(playing());
     const title = label?.title || 'Seseri';
-    if (navigator.share) {
-      navigator.share({ title, url: payload.url }).catch(() => {
-        /* user cancelled */
-      });
-      return;
-    }
-    void navigator.clipboard
-      ?.writeText(payload.url)
-      .then(() => toast(payload.at ? t('link_copied_at', fmtTime(payload.at)) : t('link_copied')))
-      .catch(() => {
-        /* clipboard unavailable */
-      });
+    shareFeedLink(payload.req, () => {
+      if (navigator.share) {
+        navigator.share({ title, url: payload.url }).catch(() => {
+          /* user cancelled */
+        });
+        return;
+      }
+      void navigator.clipboard
+        ?.writeText(payload.url)
+        .then(() => toast(payload.at ? t('link_copied_at', fmtTime(payload.at)) : t('link_copied')))
+        .catch(() => {
+          /* clipboard unavailable */
+        });
+    });
   });
 
   /**

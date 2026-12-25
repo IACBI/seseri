@@ -29,11 +29,13 @@ import { queue, queuePositions } from '../../state/queue';
 import { settings, type Settings } from '../../state/settings';
 import { isSubscribed, toggleSubscription } from '../../storage/subscriptions';
 import { confirmDialog } from '../confirm';
+import { shareUrlFor } from '../router';
+import { shareFeedLink } from '../share-guard';
 import { openShowTrim } from '../show-trim';
 import { feedTrimRevision, hasOwnTrim } from '../../state/feed-trim';
 import { toast } from '../toast';
 import { previewFor } from '../feed-preview';
-import { feedIdOf } from '../../feeds/feed-id';
+import { feedIdOf, requestFromFeedId } from '../../feeds/feed-id';
 import { parseShowNotes } from '../../feeds/show-notes';
 
 export interface PodcastViewDeps {
@@ -717,26 +719,23 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
 
   shareBtn.addEventListener('click', () => {
     const meta = playback.session().meta;
-    if (!meta) return;
-    const id = String(meta.id);
-    const url =
-      location.origin +
-      location.pathname +
-      (id.startsWith('rss:')
-        ? '?rss=' + encodeURIComponent(id.slice(4))
-        : '?podcast=' + encodeURIComponent(id));
-    if (navigator.share) {
-      navigator.share({ title: meta.name || 'Podcast', url }).catch(() => {
-        /* user cancelled */
-      });
-      return;
-    }
-    navigator.clipboard
-      ?.writeText(url)
-      .then(() => toast(t('link_copied')))
-      .catch(() => {
-        /* clipboard unavailable */
-      });
+    const req = meta && requestFromFeedId(String(meta.id));
+    if (!meta || !req) return;
+    const url = shareUrlFor(req);
+    shareFeedLink(req, () => {
+      if (navigator.share) {
+        navigator.share({ title: meta.name || 'Podcast', url }).catch(() => {
+          /* user cancelled */
+        });
+        return;
+      }
+      navigator.clipboard
+        ?.writeText(url)
+        .then(() => toast(t('link_copied')))
+        .catch(() => {
+          /* clipboard unavailable */
+        });
+    });
   });
 
   // Episode list — event delegation (no per-row listeners).

@@ -139,6 +139,7 @@ const en: Lang = {
   confirm_clear_downloads: "All downloaded episodes will be deleted. Are you sure?",
   confirm_unsubscribe: "Remove this podcast from your subscriptions?",
   confirm_delete_download: "Delete this downloaded episode from the device?",
+  confirm_share_private: "This link is personal to you. Anyone who gets it can listen to this podcast on your subscription. Share it anyway?",
   queue_title: "Play queue",
   queue_empty: "Queue is empty.",
   queue_clear: "Clear queue",

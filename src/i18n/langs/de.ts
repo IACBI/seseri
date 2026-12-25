@@ -139,6 +139,7 @@ const de: Lang = {
   confirm_clear_downloads: "Alle heruntergeladenen Folgen werden gelöscht. Bist du sicher?",
   confirm_unsubscribe: "Diesen Podcast aus deinen Abos entfernen?",
   confirm_delete_download: "Diese heruntergeladene Folge vom Gerät löschen?",
+  confirm_share_private: "Dieser Link gehört nur dir. Wer ihn bekommt, kann diesen Podcast über dein Abo hören. Trotzdem teilen?",
   queue_title: "Warteschlange",
   queue_empty: "Die Warteschlange ist leer.",
   queue_clear: "Warteschlange leeren",

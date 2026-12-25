@@ -35,6 +35,14 @@ describe('carriesCredential — protects private feeds', () => {
     ['https://example.com/rss?key=short', 'key by name even when short'],
     ['https://user:pw@example.com/feed.xml', 'embedded userinfo'],
     ['https://example.substack.com/feed/private?s=Xy7Kq2Bv9Lm4Np8Rt5Ws1Zc6', 'opaque value'],
+    [
+      'https://api.substack.com/feed/podcast/1234/private/6c7f0a2e-1234-4abc-9def-0123456789ab.rss',
+      'key after /private/',
+    ],
+    [
+      'https://api.substack.com/feed/podcast/1234/s/99/private/6c7f0a2e-1234-4abc-9def-0123456789ab.rss',
+      'key after /private/ in a section feed',
+    ],
     ['https://example.com/feed?u=a1b2c3d4e5f60718293a4b5c6d7e8f90', 'long hex value'],
   ])('flags %s (%s)', (url) => {
     expect(carriesCredential(url)).toBe(true);
@@ -48,6 +56,8 @@ describe('carriesCredential — protects private feeds', () => {
     // Public Acast feeds carry a UUID in the path — the exact false positive a
     // path-token rule would cause.
     ['https://feeds.acast.com/public/shows/6c7f0a2e-1234-4abc-9def-0123456789ab', 'public UUID path'],
+    ['https://example.com/private/feed.rss', 'a private folder with no key in it'],
+    ['https://example.com/shows/private-practice-stories-2024.rss', 'the word inside a slug'],
     ['https://example.com/feed?fmt=rss', 'harmless param'],
     ['https://example.com/feed?page=2&sort=desc', 'harmless params'],
     ['https://example.com/feed?category=true-crime-stories', 'slug value'],

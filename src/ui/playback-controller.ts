@@ -44,7 +44,7 @@ import {
 } from '../player/recovery';
 import { initPrefetch, prefetchEpisode } from '../player/prefetch';
 import { downloadEpisode } from '../player/downloads';
-import { isDownloaded, offlineAudioUrl, removeDownload } from '../player/offline';
+import { isDownloaded, offlineAudioUrl, ownedBy, removeDownload } from '../player/offline';
 import {
   cancelDownload,
   downloadJobs,
@@ -343,6 +343,12 @@ export function createPlaybackController(): PlaybackController {
     patch({ currentIndex, currentTrackId });
   }
 
+  /** What the listener saved from this feed; the prefetcher's own copies stay invisible. */
+  async function savedFor(feedId: string): Promise<ReadonlySet<string>> {
+    const own = (await listDownloads()).filter((d) => !d.ephemeral && ownedBy(d, feedId));
+    return new Set(own.map((d) => d.id));
+  }
+
   // ── feed opening (stale-while-revalidate) ────────────────────────
   function openFeed(req: FeedRequest): void {
     const cur = session();
@@ -449,7 +455,7 @@ export function createPlaybackController(): PlaybackController {
     void (async () => {
       // Only user downloads light up the row's download state; a copy the
       // prefetcher made is invisible bookkeeping.
-      const dl = new Set((await listDownloads()).filter((d) => !d.ephemeral).map((d) => d.id));
+      const dl = await savedFor(feedId);
       if (!sig.aborted) patch({ downloadedIds: dl });
 
       // Paint the cached copy instantly, then refresh from the network.
@@ -476,9 +482,7 @@ export function createPlaybackController(): PlaybackController {
          * button would have fetched a file already on the device. It came back
          * on the next visit, which is exactly the kind of bug nobody reports.
          */
-        const migrated = new Set(
-          (await listDownloads()).filter((d) => !d.ephemeral).map((d) => d.id),
-        );
+        const migrated = await savedFor(feedId);
         if (sig.aborted) return;
         patch({ downloadedIds: migrated });
         if (session().mode === 'downloaded') refilter();
@@ -564,7 +568,7 @@ export function createPlaybackController(): PlaybackController {
     playing.set(next);
     markPlayingRow();
 
-    void startAudioPreferOffline(ep.episodeUrl || '', next.trackId, autoplay);
+    void startAudioPreferOffline(ep.episodeUrl || '', next.trackId, next.feedId, autoplay);
 
     const label = nowPlayingLabel(next);
     setMediaMetadata({
@@ -585,12 +589,13 @@ export function createPlaybackController(): PlaybackController {
   async function startAudioPreferOffline(
     src: string,
     id: string,
+    feedId: string,
     autoplay: boolean,
   ): Promise<void> {
     // Asks storage directly rather than the browsed feed's `downloadedIds`,
     // which is the wrong set for a queued episode from another feed.
     const seq = startSeq;
-    const local = await offlineAudioUrl(id);
+    const local = await offlineAudioUrl(id, feedId);
     if (seq !== startSeq) {
       if (local) URL.revokeObjectURL(local); // user moved on during the lookup
       return;
@@ -881,16 +886,16 @@ export function createPlaybackController(): PlaybackController {
     const ep = session().filtered[idx];
     if (!ep) return;
     const nowPlayed = togglePlayedMark(String(ep.trackId), ep.trackTimeMillis);
-    if (nowPlayed) void cleanUpAfterPlayed(String(ep.trackId));
+    if (nowPlayed) void cleanUpAfterPlayed(String(ep.trackId), session().meta?.id ?? '');
   }
 
   /**
    * Reclaim the space a finished episode was using, when the listener asked
    * for that. Only ever a finished episode, so nothing useful disappears.
    */
-  async function cleanUpAfterPlayed(trackId: string): Promise<void> {
+  async function cleanUpAfterPlayed(trackId: string, feedId: string): Promise<void> {
     if (!settings().deleteAfterPlayed || !trackId) return;
-    if (!session().downloadedIds.has(trackId) && !(await isDownloaded(trackId))) return;
+    if (!(await isDownloaded(trackId, feedId))) return;
     await removeDownload(trackId);
     const dl = new Set(session().downloadedIds);
     if (dl.delete(trackId)) patch({ downloadedIds: dl });
@@ -1131,6 +1136,7 @@ export function createPlaybackController(): PlaybackController {
   initPrefetch({
     handoff: resumeAudioAt,
     currentTrackId: () => playing()?.trackId ?? null,
+    currentFeedId: () => playing()?.feedId ?? null,
     currentPosition: () => audio.currentTime,
   });
 
@@ -1140,7 +1146,7 @@ export function createPlaybackController(): PlaybackController {
       if (!p) return null;
       const ep = p.episodes[p.index];
       if (!ep) return null;
-      const local = await offlineAudioUrl(p.trackId);
+      const local = await offlineAudioUrl(p.trackId, p.feedId);
       if (local) return local; // a download landed meanwhile — best possible answer
       return httpsOnly(ep.episodeUrl || '') || null;
     },
@@ -1164,7 +1170,7 @@ export function createPlaybackController(): PlaybackController {
     const ended = playing();
     if (ended) {
       notePlaybackEnded(ended.trackId);
-      void cleanUpAfterPlayed(ended.trackId);
+      void cleanUpAfterPlayed(ended.trackId, ended.feedId);
     }
     // "Sleep at end of episode" must win over both the queue and auto-next.
     if (consumeSleepAtEpisodeEnd()) return;
