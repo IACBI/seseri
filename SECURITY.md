@@ -22,13 +22,15 @@ You can expect an initial response within a week.
   through a typed DOM builder. Values restored from `localStorage` are
   validated against an allow-list before reaching CSS custom properties or the
   media element.
-- **Worker (`worker/`):** a stateless proxy on Cloudflare. Feeds whose URL
+- **Worker (`worker/`):** a feed proxy and, for people who turn sync on, a store
+  for encrypted sync blobs, both on Cloudflare. Feeds whose URL
   carries a subscriber credential are served with `Cache-Control: no-store` and
   never written to the shared edge cache. It enforces an SSRF guard on user-supplied URLs (re-validated on every redirect hop —
   redirects are followed manually, max 3 hops, and each `Location` target must
   pass the same private-host checks), response size caps, a feed-shape check so
   `/v1/feed` returns only bodies that begin like RSS, Atom or RDF, and rate
-  limiting per client network prefix; it stores no user data. The `Origin`
+  limiting per client network prefix. What it stores is listed under
+  "What the Worker stores" below. The `Origin`
   check is browser-side CORS policy, not authentication: any client can send
   `Origin: https://iacbi.github.io`, and the app is a public static client with
   no secret that could prove a request came from it. It stops other sites'
@@ -45,6 +47,11 @@ You can expect an initial response within a week.
   declaration, comments and DOCTYPE) is refused with 415 and never edge-cached.
   That check looks at the bytes, not the upstream's `Content-Type`, so it holds
   against a host that lies about its type.
+  `/v1/sidecar` is the same idea for the two small files an episode can point
+  at. It returns a WebVTT or SRT transcript as `text/plain`, or a JSON chapter
+  list rebuilt from its `chapters` array, up to 2 MB, and answers 415 to
+  anything else. The host checks, rate limit, `no-store` rule for URLs that
+  carry a credential and response headers are those of `/v1/feed`.
   A localhost `Origin` is accepted only by a Worker that is itself running on
   localhost — `wrangler dev` needs it, and until 4.2.4 the deployed Worker
   honoured the header too, which any client could simply send. Proxied bodies are returned with
@@ -52,13 +59,15 @@ You can expect an initial response within a week.
   as a document. The SSRF check parses
   addresses rather than pattern-matching them, so IPv4-mapped IPv6
   (`::ffff:169.254.169.254`), the unspecified address, CGNAT `100.64/10`,
-  link-local and NAT64-embedded private addresses are all rejected. Targets
+  link-local, `198.18/15`, and private addresses embedded in NAT64 or 6to4 are
+  all rejected, and a trailing dot (`localhost.`) does not change the verdict.
+  Targets
   are also limited to ports 80 and 443 (an explicit default port is fine; any
   other would turn the proxy into a port scanner for whatever a public host runs
   besides its web server), and `*.workers.dev` is refused, since proxying a
   worker back into a worker is a request loop. `/v1/itunes` re-checks its host
   on every redirect hop, not just the first request. Every response from
-  `/v1/feed`, `/v1/itunes` and `/v1/parse` — errors and cache hits included —
+  `/v1/feed`, `/v1/itunes`, `/v1/parse` and `/v1/sidecar` — errors and cache hits included —
   carries `Content-Security-Policy: default-src 'none'; sandbox` as well as
   `nosniff`, so a body that is somehow rendered as a document can do nothing.
 - **Private (paid) feeds:** services like Patreon, Memberful and Substack put a
@@ -89,9 +98,11 @@ The threat model, stated plainly:
 - **Revocation** is `DELETE /v1/sync` plus generating a fresh code.
 - **A clobbered row cannot destroy local state.** Anything that fails to
   authenticate is reported and ignored; local is authoritative on every device.
-- **Rate limiting** is per client network prefix and per hashed sync id, on its
-  own namespaces of the platform rate limiting binding, so sync traffic cannot
-  spend the proxies' budget.
+- **Rate limiting** is per client network prefix and per hashed sync id. Each
+  budget is counted in a Durable Object of its own, separate from the proxies',
+  so sync traffic cannot spend theirs. The platform rate limiting binding, with
+  its own namespaces for sync, is only the fallback for when that object cannot
+  be reached.
 - Blobs are capped at 128 KiB, never cached (`cache-control: no-store`, and the
   service worker skips the route), and rows untouched for 180 days are swept.
 - **Creating a row needs no credential** (the id is whatever the caller
@@ -100,8 +111,8 @@ The threat model, stated plainly:
   /64s — a VPS is routinely handed thousands of /64s, so a per-/64 budget alone
   let one customer fill the table. Both are counted in storage inside the
   limiter object — an in-memory count would reset whenever an idle instance is
-  evicted — and
-  creation is refused, not allowed, while that object is unreachable. A row that
+  evicted — and each record is deleted when its hour ends.
+  Creation is refused, not allowed, while that object is unreachable. A row that
   was created and never written again (rev 1) is swept after 7 days instead of
   180; a device in real use pushes on every change and is never affected. A
   table-wide ceiling (50,000 rows or 1 GiB, overridable with the
@@ -121,6 +132,19 @@ The threat model, stated plainly:
   higher counter repairs the row). A payload with no counter, from an older
   build, is accepted. Decompression of a payload is capped at 1 MiB and fails
   closed, so a crafted blob cannot expand into memory.
+
+## What the Worker stores
+
+- **Sync rows in D1:** the id derived from the pairing code, the encrypted blob,
+  its size, a revision number and the time of the last write. The Worker cannot
+  decrypt the blob. Nothing is written until someone turns sync on.
+- **Rate limit counters in Durable Objects.** Each object is addressed by the
+  client's IPv4 address or IPv6 prefix, or by a hash of the sync id. Per-minute
+  counts live in memory only. The hourly count of new pairings is stored, as a
+  start time and a number, and deleted when the hour ends.
+- **The shared edge cache:** public feeds, chapters, transcripts and iTunes
+  answers, for 15 minutes to an hour. Nothing whose URL is recognised as
+  carrying a credential.
 
 ## Known residual risks
 
