@@ -245,7 +245,7 @@ block at the end: every exemption is counted there.
 - [ ] Landscape on a notched phone: the tab bar, dock and sheet stay clear of the notch.
 - [ ] `ar` (RTL): header, controls, list alignment **and the tab bar / rail** are mirrored; nothing overflows.
 - [ ] Keyboard: Tab moves through search results and Enter/Space opens them; selects and sliders show a focus ring; tab bar / rail items are reachable with Tab and the active one carries `aria-current="page"`; the Now Playing close button has a meaningful `aria-label`.
-- [ ] Long titles: an episode title too long for the dock drifts end to end and back; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. In `ar` (RTL) it drifts the other way.
+- [ ] Long titles: an episode title too long for the dock drifts end to end and back; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. The drift follows the title's own direction: in `ar` a Latin title still drifts the way it reads, an Arabic one the other way.
 - [ ] Episode list: on a narrow screen the title wraps to two lines (not cut to one); a second line that still overflows ends in an ellipsis.
 - [ ] The sleep timer select is as wide as the text it shows: narrow when off (matching the speed select), wider with "End of episode" selected; the options in the open list read in full.
 - [ ] The Now Playing sheet shows all its controls (transport + volume + sleep/speed/queue) at **320×568, 375×667 and 390×844**; at ≤740px height the artwork and spacing shrink.
