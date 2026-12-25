@@ -94,9 +94,18 @@ describe('keyboard focus in the episode list', () => {
 });
 
 describe('a running download', () => {
-  const run = (received: number): void => {
-    const job = { id: 'f1', received, total: 100 } as unknown as DownloadJob;
-    downloadJobs.set(new Map([[String(playback.session().filtered[0]?.trackId), job]]));
+  const run = (received: number, ephemeral = false): void => {
+    const id = String(playback.session().filtered[0]?.trackId);
+    const job: DownloadJob = {
+      id,
+      feedId: 'f1',
+      title: 'Ep',
+      received,
+      total: 100,
+      startedAt: 0,
+      ephemeral,
+    };
+    downloadJobs.set(new Map([[id, job]]));
   };
 
   it('is a cancel button beside a progress bar, and keeps both across steps', () => {
@@ -114,6 +123,16 @@ describe('a running download', () => {
     expect(at(0, '[role="progressbar"]')).toBe(bar);
     expect(bar.getAttribute('aria-valuenow')).toBe('55');
     expect(btn.textContent).toBe('55%');
+  });
+
+  it('shows nothing for a prefetch until the listener asks for the episode', () => {
+    run(10, true);
+    expect(at(0, '.ep-dl-btn').getAttribute('aria-label')).toBe(t('dl_label'));
+    expect(at(0, '[role="progressbar"]')).toBeNull();
+
+    run(20);
+    expect(at(0, '.ep-dl-btn').getAttribute('aria-label')).toBe(t('dl_cancel'));
+    expect(at(0, '[role="progressbar"]').getAttribute('aria-valuenow')).toBe('20');
   });
 });
 
