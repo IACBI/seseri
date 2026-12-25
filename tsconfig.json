@@ -19,5 +19,5 @@
     "resolveJsonModule": true
   },
   "include": ["src", "tests"],
-  "exclude": ["node_modules", "dist", "legacy"]
+  "exclude": ["node_modules", "dist"]
 }
