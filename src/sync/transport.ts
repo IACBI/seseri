@@ -41,14 +41,14 @@ const SKEW_FLOOR_MS = 2000;
 export const MAX_SKEW_MS = 24 * 60 * 60 * 1000;
 
 export type PullResult =
-  | { kind: 'ok'; blob: Uint8Array; rev: number }
+  | { kind: 'ok'; blob: Uint8Array<ArrayBuffer>; rev: number }
   | { kind: 'empty' }
   | { kind: 'unavailable' }
   | { kind: 'error'; retryAfterMs: number };
 
 export type PushResult =
   | { kind: 'ok'; rev: number }
-  | { kind: 'conflict'; blob: Uint8Array; rev: number }
+  | { kind: 'conflict'; blob: Uint8Array<ArrayBuffer>; rev: number }
   | { kind: 'skipped' }
   | { kind: 'unavailable' }
   | { kind: 'error'; retryAfterMs: number };
@@ -117,7 +117,7 @@ async function call<T>(
   }
 }
 
-async function bytes(res: Response): Promise<Uint8Array> {
+async function bytes(res: Response): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await res.arrayBuffer());
 }
 

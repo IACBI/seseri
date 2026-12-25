@@ -133,7 +133,7 @@ describe('a played mark schedules a sync', () => {
     // Another device has heard ep-remote. Sealed with this pairing's own key,
     // exactly as that device would have.
     const code = syncState().code ?? '';
-    const keys = await deriveKeys(decodeCode(code) as Uint8Array);
+    const keys = await deriveKeys(decodeCode(code) as Uint8Array<ArrayBuffer>);
     transport.remote = await sealPayload(keys, {
       ...emptyPayload(),
       played: { 'ep-remote': { at: Date.now() } },
@@ -170,14 +170,14 @@ describe('returning to the app', () => {
 
 describe('a row older than one this device has seen', () => {
   async function sealForThisPairing(seq: number | undefined, mark: string): Promise<Uint8Array> {
-    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array);
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
     const payload = { ...emptyPayload(), played: { [mark]: { at: Date.now() } } };
     return sealPayload(keys, seq === undefined ? payload : { ...payload, seq });
   }
 
   async function lastPushedSeq(): Promise<number | undefined> {
-    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array);
-    return (await openPayload(keys, transport.last as Uint8Array))?.seq;
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    return (await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>))?.seq;
   }
 
   it('numbers each push one above the last', async () => {
@@ -247,8 +247,8 @@ describe('a cycle that changes nothing', () => {
 });
 
 async function opened(): Promise<SyncPayload | null> {
-  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array);
-  return openPayload(keys, transport.last as Uint8Array);
+  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+  return openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
 }
 
 describe('changing one’s mind on one device', () => {

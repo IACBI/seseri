@@ -13,7 +13,7 @@ import type { SyncPayload } from './types';
 
 const T0 = 1_700_000_000_000;
 
-function codeBytes(seed: number): Uint8Array {
+function codeBytes(seed: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length: CODE_BYTES }, (_v, i) => (i * 31 + seed) & 255);
 }
 

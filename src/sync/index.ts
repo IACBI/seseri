@@ -255,7 +255,7 @@ function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPay
   }
 }
 
-async function readRemote(blob: Uint8Array): Promise<SyncPayload | null> {
+async function readRemote(blob: Uint8Array<ArrayBuffer>): Promise<SyncPayload | null> {
   return keys ? openPayload(keys, blob) : null;
 }
 
@@ -272,7 +272,11 @@ function rolledBack(p: SyncPayload): boolean {
 }
 
 /** Seal a payload, forgetting its oldest entries until the server will take it. */
-async function sealFitting(to: SyncKeys, payload: SyncPayload, seq: number): Promise<Uint8Array> {
+async function sealFitting(
+  to: SyncKeys,
+  payload: SyncPayload,
+  seq: number,
+): Promise<Uint8Array<ArrayBuffer>> {
   for (;;) {
     const sealed = await sealPayload(to, { ...capPayload(payload, entryCap), seq });
     if (sealed.byteLength <= MAX_BLOB_BYTES || entryCap <= 50) return sealed;

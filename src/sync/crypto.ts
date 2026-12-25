@@ -43,7 +43,10 @@ function base64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function deriveBits(codeBytes: Uint8Array, info: string): Promise<Uint8Array> {
+async function deriveBits(
+  codeBytes: Uint8Array<ArrayBuffer>,
+  info: string,
+): Promise<Uint8Array<ArrayBuffer>> {
   const ikm = await crypto.subtle.importKey('raw', codeBytes, 'HKDF', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
     { name: 'HKDF', hash: 'SHA-256', salt: SALT, info: enc.encode(info) },
@@ -53,7 +56,7 @@ async function deriveBits(codeBytes: Uint8Array, info: string): Promise<Uint8Arr
   return new Uint8Array(bits);
 }
 
-export async function deriveKeys(codeBytes: Uint8Array): Promise<SyncKeys> {
+export async function deriveKeys(codeBytes: Uint8Array<ArrayBuffer>): Promise<SyncKeys> {
   const [idBytes, keyBytes] = await Promise.all([
     deriveBits(codeBytes, ID_INFO),
     deriveBits(codeBytes, KEY_INFO),
@@ -65,7 +68,7 @@ export async function deriveKeys(codeBytes: Uint8Array): Promise<SyncKeys> {
   return { syncId: base64url(idBytes), key };
 }
 
-async function gzip(bytes: Uint8Array): Promise<Uint8Array | null> {
+async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
   if (typeof CompressionStream === 'undefined') return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -79,7 +82,7 @@ async function gzip(bytes: Uint8Array): Promise<Uint8Array | null> {
  */
 export const MAX_PLAINTEXT_BYTES = 1024 * 1024;
 
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -108,7 +111,10 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
  * prefix: flipping it has to fail decryption outright, otherwise an attacker
  * could downgrade a gzip blob to plain and make the client mis-parse it.
  */
-export async function sealPayload(keys: SyncKeys, payload: SyncPayload): Promise<Uint8Array> {
+export async function sealPayload(
+  keys: SyncKeys,
+  payload: SyncPayload,
+): Promise<Uint8Array<ArrayBuffer>> {
   const json = enc.encode(JSON.stringify(payload));
   const packed = await gzip(json);
   const version = packed ? V_GZIP : V_PLAIN;
@@ -135,7 +141,10 @@ export async function sealPayload(keys: SyncKeys, payload: SyncPayload): Promise
  * truncated blob, a flipped byte, a version this build does not know. The
  * caller must treat null as "leave local state alone", never as "wipe it".
  */
-export async function openPayload(keys: SyncKeys, blob: Uint8Array): Promise<SyncPayload | null> {
+export async function openPayload(
+  keys: SyncKeys,
+  blob: Uint8Array<ArrayBuffer>,
+): Promise<SyncPayload | null> {
   if (blob.length <= 1 + IV_BYTES) return null;
   const version = blob[0];
   if (version !== V_PLAIN && version !== V_GZIP) return null;
