@@ -29,7 +29,6 @@ body:has(.np-sheet.open) .toast-host {
   border-radius: var(--r-sm);
   background: var(--glass);
   backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-md);
   color: var(--text);

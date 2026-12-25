@@ -83,7 +83,7 @@ is also a Chromium but refuses to launch under CDP on this machine, reporting
 passes.
 
 ```bash
-npm run smoke                       # the nine below, in order — 118 assertions
+npm run smoke                       # the nine below, in order — 119 assertions
 node scripts/smoke-shell.cjs        # boot, navigation, theme, language
 node scripts/smoke-p3-offline.cjs   # download → offline reload → playback
 node scripts/smoke-p5-mini.cjs      # dock, queue, back-navigation
@@ -125,7 +125,7 @@ Patch numbers step one at a time to 99, then roll the minor (`4.1.99` → `4.2.0
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets on the
    `worker-production` environment (which admits only `main` and `v*` tags)
    and fails at its first step without them. Pushing to `main` still deploys only
-   the Pages site, so a Worker fix between releases waits for the next tag —
+   the Pages site, once CI has passed, so a Worker fix between releases waits for the next tag —
    or run the workflow by hand (`gh workflow run worker.yml`), or deploy from
    this machine:
 
