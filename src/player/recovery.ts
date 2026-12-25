@@ -175,15 +175,26 @@ async function attemptRecovery(asked = false): Promise<void> {
   retryTimer = setTimeout(() => void attemptRecovery(), BACKOFF_MS[n] ?? 15000);
 }
 
+/** A repair is due or under way, or the element has given up on its source. */
+function inTrouble(): boolean {
+  return waitingForNetwork || !!stallTimer || !!retryTimer || !!audio.error;
+}
+
 /**
  * Verify that something which is supposed to be playing actually is. Cheap
  * enough to call on every foreground transition — on iOS that is the only
  * moment the page is running again after WebKit suspended it.
+ *
+ * Paused is not a fault by itself. The system pauses an episode too (headphones
+ * unplugged, a call, another app taking the audio), and restarting that one
+ * would play out loud because the app was opened. Paused for want of data is.
  */
 export function checkPlaybackHealth(): void {
   if (!hooks || !wantsPlayback || inFlight) return;
-  const stale = Date.now() - lastProgressAt > STALE_PROGRESS_MS;
-  if (audio.paused || stale) void attemptRecovery();
+  const dead = audio.paused
+    ? inTrouble() || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    : Date.now() - lastProgressAt > STALE_PROGRESS_MS;
+  if (dead) void attemptRecovery();
 }
 
 /**
@@ -244,8 +255,7 @@ export function initRecovery(h: RecoveryHooks): () => void {
    * neither must an episode the system paused (unplugged headphones, a call).
    */
   const onOnline = (): void => {
-    if (!wantsPlayback) return;
-    if (waitingForNetwork || stallTimer || retryTimer || audio.error) void attemptRecovery();
+    if (wantsPlayback && inTrouble()) void attemptRecovery();
   };
   window.addEventListener('online', onOnline);
 
