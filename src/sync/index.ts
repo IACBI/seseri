@@ -2,7 +2,7 @@ import { onEngine, pbCurrent, pbPaused, pbSeekTo } from '../player/engine';
 import { playing } from '../player/session';
 import { queue } from '../state/queue';
 import { signal } from '../state/signals';
-import { local } from '../storage/local';
+import { local, onOtherTabWrite } from '../storage/local';
 import { playedRevision } from '../storage/played';
 import { saveProgressNow } from '../storage/progress';
 import { subscriptions } from '../storage/subscriptions';
@@ -60,6 +60,9 @@ const MAX_ENTRIES = 1500;
  * a count alone cannot promise a payload that fits. */
 const MAX_BLOB_BYTES = 128 * 1024;
 
+/** Longest a `retry-after` is believed for. */
+const MAX_BACKOFF_MS = 60 * 60 * 1000;
+
 const MAX_CONFLICT_RETRIES = 2;
 
 export type SyncStatus = 'idle' | 'syncing' | 'ok' | 'error' | 'unavailable' | 'unreadable';
@@ -104,6 +107,10 @@ let applying = false;
 let lastAttemptAt = 0;
 /** Entries per map that fit in one blob, lowered once a payload turned out too big. */
 let entryCap = MAX_ENTRIES;
+/** No automatic sync before this: the server asked for a pause. */
+let notBefore = 0;
+/** Set by `linkSync` until the first pull answers; see its use there. */
+let joining = false;
 
 function store(): void {
   const code = syncState().code;
@@ -171,6 +178,8 @@ async function adopt(codeText: string): Promise<boolean> {
   rev = 0;
   seen = 0;
   entryCap = MAX_ENTRIES;
+  notBefore = 0;
+  joining = false;
   syncState.set({ linked: true, code: codeText, status: 'idle', lastSyncAt: 0 });
   return true;
 }
@@ -189,6 +198,7 @@ export async function startSync(): Promise<string | null> {
 export async function linkSync(typed: string): Promise<boolean> {
   if (!SYNC_AVAILABLE) return false;
   if (!(await adopt(typed))) return false;
+  joining = true;
   store();
   await syncNow();
   return true;
@@ -196,13 +206,17 @@ export async function linkSync(typed: string): Promise<boolean> {
 
 /** Stop syncing on this device. Local listening history is untouched. */
 export function unlinkSync(): void {
+  dropPairing();
+  local.remove(STATE_KEY);
+}
+
+function dropPairing(): void {
   // The pending debounce belongs to the pairing being dropped.
   if (timer) clearTimeout(timer);
   timer = null;
   keys = null;
   rev = 0;
   seen = 0;
-  local.remove(STATE_KEY);
   syncState.set({ linked: false, code: null, status: 'idle', lastSyncAt: 0 });
 }
 
@@ -266,6 +280,15 @@ async function sealFitting(to: SyncKeys, payload: SyncPayload, seq: number): Pro
   }
 }
 
+/** The server named a time to come back: hold automatic syncs, then try again. */
+function backOff(retryAfterMs: number): void {
+  if (retryAfterMs <= 0) return;
+  notBefore = Date.now() + Math.min(retryAfterMs, MAX_BACKOFF_MS);
+  if (timer) clearTimeout(timer); // one already due sooner would jump the pause
+  timer = null;
+  syncSoon(0);
+}
+
 async function pushMerged(merged: SyncPayload): Promise<boolean> {
   if (!keys) return false;
   let payload = merged;
@@ -299,6 +322,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
       continue;
     }
     setStatus(res.kind === 'unavailable' ? 'unavailable' : 'error');
+    if (res.kind === 'error') backOff(res.retryAfterMs);
     return false;
   }
 }
@@ -331,6 +355,7 @@ export async function syncNow(): Promise<void> {
     return;
   }
   running = true;
+  notBefore = 0;
   lastAttemptAt = Date.now();
   setStatus('syncing');
 
@@ -346,6 +371,7 @@ export async function syncNow(): Promise<void> {
     }
     if (pulled.kind === 'error') {
       setStatus('error');
+      backOff(pulled.retryAfterMs);
       return;
     }
 
@@ -375,7 +401,12 @@ export async function syncNow(): Promise<void> {
       store();
     } else {
       rev = 0;
+      // Typed in from another device, yet nothing is stored: the row was
+      // deleted. Devices still paired remember its count, and one starting
+      // again at 1 would read to them as a replay until it caught up.
+      if (joining) seen = Math.max(seen, Math.floor(nowServer() / 1000));
     }
+    joining = false;
 
     const merged = applyLocally(
       mergePayload(readLocalPayload(getSkewMs()), remote, nowServer(), windowMs),
@@ -394,7 +425,8 @@ export async function syncNow(): Promise<void> {
     running = false;
     if (again) {
       again = false;
-      void syncNow();
+      // A backed-off cycle has already booked its own retry.
+      if (Date.now() >= notBefore) void syncNow();
     }
   }
 }
@@ -404,7 +436,7 @@ let timerDue = 0;
 /** Coalesce bursts of activity into one sync; a sooner request pulls it forward. */
 export function syncSoon(delayMs = DEBOUNCE_MS): void {
   if (!SYNC_AVAILABLE || !keys) return;
-  const due = Date.now() + delayMs;
+  const due = Math.max(Date.now() + delayMs, notBefore);
   if (timer) {
     if (due >= timerDue) return;
     clearTimeout(timer);
@@ -413,12 +445,13 @@ export function syncSoon(delayMs = DEBOUNCE_MS): void {
   timer = setTimeout(() => {
     timer = null;
     void syncNow();
-  }, delayMs);
+  }, due - Date.now());
 }
 
 /** Pull what the other device did while this one was in the background. */
 function syncOnReturn(): void {
-  if (!keys || Date.now() - lastAttemptAt < FOREGROUND_MIN_GAP_MS) return;
+  if (!keys || Date.now() < notBefore) return;
+  if (Date.now() - lastAttemptAt < FOREGROUND_MIN_GAP_MS) return;
   void syncNow();
 }
 
@@ -432,7 +465,7 @@ function syncOnReturn(): void {
  * rather than not at all, and a conflict is worth resolving straight away.
  */
 export function syncFlush(leaving = true): void {
-  if (!SYNC_AVAILABLE || !keys) return;
+  if (!SYNC_AVAILABLE || !keys || Date.now() < notBefore) return;
   if (timer) {
     clearTimeout(timer);
     timer = null;
@@ -493,9 +526,30 @@ function wire(): void {
   });
 }
 
+/**
+ * Another tab paired, unpaired or synced. Its unlink matters most: this tab
+ * still holding the keys would write the pairing back with its next sync.
+ */
+function followOtherTab(): void {
+  const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
+  if (!saved || typeof saved.code !== 'string') {
+    if (keys) dropPairing();
+  } else if (saved.code !== syncState().code) {
+    restorePairing();
+  } else {
+    if (typeof saved.rev === 'number') rev = Math.max(rev, saved.rev);
+    if (typeof saved.seq === 'number') seen = Math.max(seen, saved.seq);
+  }
+}
+
 export function initSync(): void {
   if (!SYNC_AVAILABLE) return;
   wire();
+  onOtherTabWrite([STATE_KEY], followOtherTab);
+  restorePairing();
+}
+
+function restorePairing(): void {
   const saved = local.get<Partial<Stored> | null>(STATE_KEY, null);
   if (!saved || typeof saved.code !== 'string') return;
   const code = saved.code;

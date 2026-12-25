@@ -49,9 +49,11 @@ vi.mock('./transport', () => ({
 
 import {
   initSync,
+  linkSync,
   startSync,
   syncFlush,
   syncNow,
+  syncSoon,
   syncState,
   unlinkSync,
 } from './index';
@@ -331,4 +333,47 @@ describe('a history too big for one row', () => {
     expect(kept[ids[0] as string]).toBeUndefined();
     setPlayedStamped({}, {});
   }, 20_000);
+});
+
+describe('a server that asks for a pause', () => {
+  it('gets one, and the sync that was due happens after it', async () => {
+    transport.nextPull = { kind: 'error', retryAfterMs: 120_000 };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    await syncNow();
+    await idle();
+    expect(syncState().status).toBe('error');
+
+    transport.pulls = 0;
+    syncSoon(1000);
+    vi.advanceTimersByTime(60_000);
+    window.dispatchEvent(new Event('focus'));
+    syncFlush(false);
+    await idle();
+    expect(transport.pulls).toBe(0);
+    expect(transport.keepalive).toEqual([]);
+
+    vi.advanceTimersByTime(60_000);
+    await until(() => transport.pulls === 1, 'the retry');
+    await idle();
+  });
+});
+
+describe('pairing with a code whose row was deleted', () => {
+  it('starts above any count the devices still paired can remember', async () => {
+    const code = syncState().code ?? '';
+    unlinkSync();
+    await linkSync(code);
+    await until(() => syncState().status === 'ok', 'the first sync');
+    expect((await opened())?.seq).toBeGreaterThan(1_000_000_000);
+  });
+});
+
+describe('another window of the app', () => {
+  it('turning sync off there stops it here, and is not undone', async () => {
+    localStorage.removeItem('pp_sync');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pp_sync' }));
+    expect(syncState().linked).toBe(false);
+    await syncNow();
+    expect(localStorage.getItem('pp_sync')).toBeNull();
+  });
 });
