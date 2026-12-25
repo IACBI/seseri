@@ -101,6 +101,8 @@ let seen = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let running = false;
 let again = false;
+/** True while the server is asked to delete the row, which a sync would write again. */
+let forgetting = false;
 let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
@@ -227,8 +229,13 @@ function dropPairing(): void {
 export async function forgetRemote(): Promise<boolean> {
   const target = keys;
   if (!target) return false;
+  forgetting = true;
   const ok = await deleteBlob(target.syncId);
+  forgetting = false;
+  const missed = again;
+  again = false;
   if (ok && keys === target) unlinkSync();
+  else if (missed) void syncNow();
   return ok;
 }
 
@@ -358,7 +365,7 @@ function withoutSeq(p: SyncPayload): SyncPayload {
 /** One full cycle. Safe to call at any time; overlapping calls are serialised. */
 export async function syncNow(): Promise<void> {
   if (!SYNC_AVAILABLE || !keys) return;
-  if (running) {
+  if (running || forgetting) {
     again = true;
     return;
   }
@@ -373,6 +380,11 @@ export async function syncNow(): Promise<void> {
     saveProgressNow();
 
     const pulled = await pullBlob(keys.syncId);
+    if (forgetting) {
+      // The answer may already be that nothing is stored.
+      again = true;
+      return;
+    }
     if (pulled.kind === 'unavailable') {
       setStatus('unavailable');
       return;

@@ -21,8 +21,8 @@ const transport = vi.hoisted(() => ({
   /** Whether each push asked for `keepalive`. */
   keepalive: [] as boolean[],
   skipKeepalive: false,
-  /** Whether the server carries out the next DELETE. */
-  deletes: true,
+  /** Whether the server carries out a DELETE; a promise holds its answer back. */
+  deletes: true as boolean | Promise<boolean>,
 }));
 vi.mock('./transport', () => ({
   SYNC_AVAILABLE: true,
@@ -396,6 +396,28 @@ describe('deleting the server data', () => {
     expect(await forgetRemote()).toBe(false);
     expect(syncState()).toMatchObject({ linked: true, code });
     expect(localStorage.getItem('pp_sync')).not.toBeNull();
+  });
+
+  it('holds back a sync until the answer, or it would write the row again', async () => {
+    let settle = (_ok: boolean): void => undefined;
+    transport.deletes = new Promise((r) => (settle = r));
+    const gone = forgetRemote();
+    await syncNow();
+    settle(true);
+    expect(await gone).toBe(true);
+    await syncNow();
+    expect([transport.pulls, transport.pushes]).toEqual([0, 0]);
+  });
+
+  it('runs the sync it held back when the row is still there', async () => {
+    let settle = (_ok: boolean): void => undefined;
+    transport.deletes = new Promise((r) => (settle = r));
+    const failed = forgetRemote();
+    await syncNow();
+    settle(false);
+    expect(await failed).toBe(false);
+    await until(() => transport.pulls === 1, 'the held-back sync');
+    await idle();
   });
 });
 
