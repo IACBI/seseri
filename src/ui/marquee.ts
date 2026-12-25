@@ -19,10 +19,14 @@ const DWELL_MS = 1800;
 const MIN_OVERFLOW_PX = 6;
 /** Width of the fade on the edge that is cutting text off. */
 const FADE_PX = 14;
+/** How long a fade takes to come or go: `--d-slow`, which signal-line.css uses. */
+const FADE_MS = 420;
 
 export interface Marquee {
   /** Replace the text, then re-measure and restart the drift if it overflows. */
   set(text: string): void;
+  /** Whether anyone can see it. While it is not active, nothing runs. */
+  setActive(on: boolean): void;
   /** Detach observers — for tests and teardown. */
   destroy(): void;
 }
@@ -40,14 +44,17 @@ export function initMarquee(host: HTMLElement): Marquee {
 
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
   let anim: Animation | null = null;
-  let fade: Animation | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
+  let active = true;
+  let destroyed = false;
 
   function stop(): void {
     anim?.cancel();
-    fade?.cancel();
     anim = null;
-    fade = null;
+    clearTimeout(timer);
+    host.style.removeProperty('--fade-s');
+    host.style.removeProperty('--fade-e');
     // Back to a plain inline run, which is what `text-overflow` needs to
     // draw the ellipsis — and what the measurement below assumes.
     host.classList.remove('marquee-on');
@@ -55,7 +62,7 @@ export function initMarquee(host: HTMLElement): Marquee {
 
   function measure(): void {
     stop();
-    if (reduce?.matches) return;
+    if (reduce?.matches || !active || document.hidden) return;
     const shift = host.scrollWidth - host.clientWidth;
     if (shift < MIN_OVERFLOW_PX) return;
 
@@ -72,8 +79,7 @@ export function initMarquee(host: HTMLElement): Marquee {
       (2 * DWELL_MS + travelMs) / total,
       1,
     ];
-    const timing = { duration: total, iterations: Infinity };
-    anim = track.animate(
+    const drift = track.animate(
       [
         { offset: at[0], transform: 'none', easing: 'ease-in-out' },
         { offset: at[1], transform: 'none', easing: 'ease-in-out' },
@@ -81,37 +87,58 @@ export function initMarquee(host: HTMLElement): Marquee {
         { offset: at[3], transform: away, easing: 'ease-in-out' },
         { offset: at[4], transform: 'none' },
       ],
-      timing,
+      { duration: total, iterations: Infinity },
     );
+    anim = drift;
+
     // The edge that has text running past it fades; the one that does not stays
-    // crisp, so a title at rest starts with a whole first letter. Same clock and
-    // easing as the drift. The custom properties are registered in
-    // signal-line.css; elsewhere they snap instead of fading, which is harmless.
-    const FADE = `${FADE_PX}px`;
-    fade = host.animate(
-      [
-        { offset: at[0], '--fade-s': '0px', '--fade-e': FADE, easing: 'ease-in-out' },
-        { offset: at[1], '--fade-s': '0px', '--fade-e': FADE, easing: 'ease-in-out' },
-        { offset: at[2], '--fade-s': FADE, '--fade-e': '0px', easing: 'ease-in-out' },
-        { offset: at[3], '--fade-s': FADE, '--fade-e': '0px', easing: 'ease-in-out' },
-        { offset: at[4], '--fade-s': '0px', '--fade-e': FADE },
-      ],
-      timing,
-    );
+    // crisp, so a title at rest starts with a whole first letter. A mask cannot
+    // be animated off the main thread, so the fades are switched at the few
+    // moments they change instead of being tied to every frame of the drift.
+    const lead = Math.min(FADE_MS, travelMs);
+    const phases = [
+      { until: DWELL_MS, start: false, end: true },
+      { until: DWELL_MS + travelMs - lead, start: true, end: true },
+      { until: 2 * DWELL_MS + travelMs, start: true, end: false },
+      { until: total - lead, start: true, end: true },
+      { until: total, start: false, end: true },
+    ];
+    const paintEdges = (): void => {
+      // Read off the drift, not counted here: a timer can come late.
+      const now = Number(drift.currentTime ?? 0) % total;
+      const phase = phases.find((p) => now < p.until);
+      if (!phase) return;
+      host.style.setProperty('--fade-s', phase.start ? `${FADE_PX}px` : '0px');
+      host.style.setProperty('--fade-e', phase.end ? `${FADE_PX}px` : '0px');
+      timer = setTimeout(paintEdges, Math.max(16, phase.until - now));
+    };
+    paintEdges();
+  }
+
+  /** Hold still where it is: snapping back would show while the sheet slides out. */
+  function freeze(): void {
+    anim?.pause();
+    clearTimeout(timer);
   }
 
   /** Coalesce the bursts a resize or a font swap fires. */
   function schedule(): void {
-    if (frame) return;
+    if (frame || destroyed) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       measure();
     });
   }
 
+  function onVisibility(): void {
+    if (document.hidden) freeze();
+    else schedule();
+  }
+
   const ro = new ResizeObserver(schedule);
   ro.observe(host);
   reduce?.addEventListener('change', schedule);
+  document.addEventListener('visibilitychange', onVisibility);
   // Webfonts land after first paint and change the text width, not the box's.
   void document.fonts?.ready.then(schedule);
 
@@ -123,10 +150,18 @@ export function initMarquee(host: HTMLElement): Marquee {
       host.title = text;
       schedule();
     },
+    setActive(on: boolean): void {
+      if (active === on) return;
+      active = on;
+      if (on) schedule();
+      else freeze();
+    },
     destroy(): void {
+      destroyed = true;
       stop();
       ro.disconnect();
       reduce?.removeEventListener('change', schedule);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (frame) cancelAnimationFrame(frame);
     },
   };
