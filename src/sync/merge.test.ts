@@ -356,6 +356,36 @@ describe('mergePayload — played marks', () => {
   });
 });
 
+describe('mergePayload with a window of 0 — the row is this device’s own last push', () => {
+  const own = (before: SyncPayload, after: SyncPayload) => mergePayload(after, before, NOW, 0);
+
+  it('keeps an undo made seconds after the change it undoes', () => {
+    const out = own(
+      payload({
+        progress: { e: prog(1800, T0) },
+        subs: { f1: { at: T0, meta: meta('f1') } },
+        queue: { list: [qi('f', 'A'), qi('f', 'B')], at: T0 },
+        played: { m: { at: T0, unplayed: true } },
+      }),
+      payload({
+        progress: { e: prog(120, T0 + 40_000) },
+        subs: { f1: { at: T0 + 40_000, removed: true } },
+        queue: { list: [qi('f', 'B')], at: T0 + 40_000 },
+        played: { m: { at: T0 + 40_000 } },
+      }),
+    );
+    expect(out.progress['e']?.t).toBe(120);
+    expect(out.subs['f1']?.removed).toBe(true);
+    expect(out.queue.list).toEqual([qi('f', 'B')]);
+    expect(out.played).toEqual({ m: { at: T0 + 40_000 } });
+  });
+
+  it('still takes what the row has and this device does not', () => {
+    const out = own(payload({ progress: { e: prog(300, T0) } }), payload());
+    expect(out.progress['e']?.t).toBe(300);
+  });
+});
+
 describe('labels filled in after the subscription was made', () => {
   const bare = { id: 'f1', name: 'Show', artist: '', art: '' };
   const filled = { ...bare, artist: 'Host', art: 'https://a.example/1.jpg', feedUrl: 'https://f.example/1' };
@@ -377,6 +407,18 @@ describe('labels filled in after the subscription was made', () => {
     expect(ab).toEqual(mergePayload(b, a, NOW));
     expect(mergePayload(ab, b, NOW)).toEqual(ab);
     expect(mergePayload(ab, a, NOW)).toEqual(ab);
+  });
+});
+
+describe('a replay started right after "mark unplayed"', () => {
+  it('does not inherit the other device’s old position', () => {
+    const here = payload({
+      progress: { e: prog(20, T0 + 25_000) },
+      played: { e: { at: T0, unplayed: true } },
+    });
+    const there = payload({ progress: { e: prog(3000, T0 - 20_000) } });
+    expect(mergePayload(here, there, NOW).progress['e']).toEqual(prog(20, T0 + 25_000));
+    expect(mergePayload(there, here, NOW).progress['e']).toEqual(prog(20, T0 + 25_000));
   });
 });
 

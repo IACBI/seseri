@@ -9,7 +9,7 @@ import { subscriptions } from '../storage/subscriptions';
 import { decodeCode, generateCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import type { SyncKeys } from './crypto';
-import { capPayload, emptyPayload, mergePayload } from './merge';
+import { SIMULTANEITY_MS, capPayload, emptyPayload, mergePayload } from './merge';
 import { applyPayload, readLocalPayload } from './snapshot';
 import {
   SYNC_AVAILABLE,
@@ -228,11 +228,11 @@ export async function forgetRemote(): Promise<boolean> {
  * Returning the result also keeps the push honest: what goes to the server is
  * what this device now holds.
  */
-function applyLocally(payload: SyncPayload): SyncPayload {
+function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPayload {
   applying = true;
   try {
     const mine = readLocalPayload(getSkewMs());
-    const fresh = mergePayload(mine, payload, nowServer());
+    const fresh = mergePayload(mine, payload, nowServer(), windowMs);
     applyPayload(fresh, getSkewMs(), excluded());
     adoptHeldPosition(mine, fresh);
     return fresh;
@@ -349,6 +349,9 @@ export async function syncNow(): Promise<void> {
       return;
     }
 
+    // Nobody has written since this device last did, so the row is an earlier
+    // state of this device and not a second opinion: the later stamp wins.
+    const windowMs = pulled.kind === 'ok' && pulled.rev === rev ? 0 : SIMULTANEITY_MS;
     let remote = emptyPayload();
     if (pulled.kind === 'ok') {
       const opened = await readRemote(pulled.blob);
@@ -374,7 +377,10 @@ export async function syncNow(): Promise<void> {
       rev = 0;
     }
 
-    const merged = applyLocally(mergePayload(readLocalPayload(getSkewMs()), remote, nowServer()));
+    const merged = applyLocally(
+      mergePayload(readLocalPayload(getSkewMs()), remote, nowServer(), windowMs),
+      windowMs,
+    );
 
     // Every return to the foreground pulls now; most of those find nothing
     // new, and re-sealing and rewriting an identical row is wasted work.
@@ -420,8 +426,12 @@ function syncOnReturn(): void {
  * Last-gasp push on the way out. Deliberately not a full cycle: there is no
  * time to pull and merge at unload, so this sends what we have and lets the
  * next launch resolve any conflict.
+ *
+ * `leaving` is false when the app was only hidden. The page is still running
+ * then, so a payload over the keepalive allowance goes as an ordinary request
+ * rather than not at all, and a conflict is worth resolving straight away.
  */
-export function syncFlush(): void {
+export function syncFlush(leaving = true): void {
   if (!SYNC_AVAILABLE || !keys) return;
   if (timer) {
     clearTimeout(timer);
@@ -429,9 +439,23 @@ export function syncFlush(): void {
   }
   saveProgressNow();
   const active = keys;
-  void sealFitting(active, readLocalPayload(getSkewMs()), seen + 1).then((sealed) =>
-    pushBlob(active.syncId, sealed, rev, { keepalive: true }),
-  );
+  const next = seen + 1;
+  const snapshot = readLocalPayload(getSkewMs());
+  void (async () => {
+    const sealed = await sealFitting(active, snapshot, next);
+    let res = await pushBlob(active.syncId, sealed, rev, { keepalive: true });
+    if (res.kind === 'skipped' && !leaving) res = await pushBlob(active.syncId, sealed, rev);
+    if (keys !== active) return;
+    if (res.kind === 'ok' && res.rev > rev) {
+      // The page outlived the push. Unrecorded, the next sync would take this
+      // device's own row for somebody else's.
+      rev = res.rev;
+      seen = Math.max(seen, next);
+      store();
+    } else if (res.kind === 'conflict' && !leaving) {
+      void syncNow();
+    }
+  })();
 }
 
 function wire(): void {

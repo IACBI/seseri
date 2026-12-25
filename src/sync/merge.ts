@@ -44,7 +44,10 @@ export const PAYLOAD_VERSION = 2;
  * existed — resolve sensibly, so there is no migration to run.
  *
  * The cost: deliberately restarting an episode on one device within a minute of
- * the other device's last write is discarded.
+ * the other device's last write is discarded. That only holds between two
+ * devices: when the stored row is this device's own last push, the two sides
+ * share a clock and `mergePayload` is called with a window of 0. Otherwise a
+ * change followed within a minute by its undo came back on the next sync.
  */
 export const SIMULTANEITY_MS = 60_000;
 
@@ -75,12 +78,12 @@ function clampT(t: number): number {
   return Number.isFinite(t) && t > 0 ? t : 0;
 }
 
-function concurrent(a: number, b: number): boolean {
-  return Math.abs(a - b) <= SIMULTANEITY_MS;
+function concurrent(a: number, b: number, windowMs: number): boolean {
+  return Math.abs(a - b) <= windowMs;
 }
 
-function mergeProgressEntry(a: ProgressEntry, b: ProgressEntry): ProgressEntry {
-  if (concurrent(a.at, b.at)) return { t: Math.max(a.t, b.t), at: Math.max(a.at, b.at) };
+function mergeProgressEntry(a: ProgressEntry, b: ProgressEntry, windowMs: number): ProgressEntry {
+  if (concurrent(a.at, b.at, windowMs)) return { t: Math.max(a.t, b.t), at: Math.max(a.at, b.at) };
   return a.at > b.at ? a : b;
 }
 
@@ -88,8 +91,9 @@ function mergeLastPlayedEntry(
   a: LastPlayedEntry,
   b: LastPlayedEntry,
   progress: Record<string, ProgressEntry>,
+  windowMs: number,
 ): LastPlayedEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.ep === b.ep) return { ep: a.ep, at };
   // Both devices claim a different "last" at the same moment. The one the user
@@ -132,8 +136,8 @@ function mergeMeta(a: FeedMeta, b: FeedMeta, first: FeedMeta | null): FeedMeta {
   };
 }
 
-function mergeSubEntry(a: SubEntry, b: SubEntry): SubEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+function mergeSubEntry(a: SubEntry, b: SubEntry, windowMs: number): SubEntry {
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.removed && b.removed) return { at, removed: true };
   // Least destructive inside the window: a removal racing a subscribe loses, so
@@ -159,8 +163,8 @@ function playedWithAt(e: PlayedEntry, at: number): PlayedEntry {
  * listener has no way to notice it is missing, while one wrongly marked unheard
  * simply shows up again and costs a tap.
  */
-function mergePlayedEntry(a: PlayedEntry, b: PlayedEntry): PlayedEntry {
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+function mergePlayedEntry(a: PlayedEntry, b: PlayedEntry, windowMs: number): PlayedEntry {
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (!!a.unplayed === !!b.unplayed) return playedWithAt(a, at);
   return { at, unplayed: true };
@@ -179,10 +183,10 @@ function queueKey(list: QueueSnapshot['list']): string {
   return list.map((i) => [i.feedId, i.trackId, i.title, i.feedName].join('\u0000')).join('\u0001');
 }
 
-function mergeQueue(a: QueueSnapshot, b: QueueSnapshot): QueueSnapshot {
+function mergeQueue(a: QueueSnapshot, b: QueueSnapshot, windowMs: number): QueueSnapshot {
   // Whole-list, never item by item: two independently reordered lists merged
   // element-wise produce an order neither user asked for.
-  if (!concurrent(a.at, b.at)) return a.at > b.at ? a : b;
+  if (!concurrent(a.at, b.at, windowMs)) return a.at > b.at ? a : b;
   const at = Math.max(a.at, b.at);
   if (a.list.length !== b.list.length) {
     return { list: a.list.length > b.list.length ? a.list : b.list, at };
@@ -250,6 +254,10 @@ function gcTombstones(subs: Record<string, SubEntry>, now: number): Record<strin
  * the other device still holds it, and the union would bring it straight back:
  * the episode reads as unheard yet resumes from the middle. A position no newer
  * than the mark is the one the mark meant to discard.
+ *
+ * Runs on both inputs before they are joined. Afterwards is too late: a replay
+ * started seconds after the mark is concurrent with the old position, and the
+ * join would hand it the old position's distance under its own newer stamp.
  */
 function dropUnplayedPositions(
   progress: Record<string, ProgressEntry>,
@@ -264,32 +272,37 @@ function dropUnplayedPositions(
   return out;
 }
 
-export function mergePayload(local: SyncPayload, remote: SyncPayload, now: number): SyncPayload {
+export function mergePayload(
+  local: SyncPayload,
+  remote: SyncPayload,
+  now: number,
+  windowMs = SIMULTANEITY_MS,
+): SyncPayload {
   const played = unionMerge(
     normPlayed(local.played, now),
     normPlayed(remote.played, now),
-    mergePlayedEntry,
+    (a, b) => mergePlayedEntry(a, b, windowMs),
   );
-  const progress = dropUnplayedPositions(
-    unionMerge(
-      normProgress(local.progress, now),
-      normProgress(remote.progress, now),
-      mergeProgressEntry,
-    ),
-    played,
+  const progress = unionMerge(
+    dropUnplayedPositions(normProgress(local.progress, now), played),
+    dropUnplayedPositions(normProgress(remote.progress, now), played),
+    (a, b) => mergeProgressEntry(a, b, windowMs),
   );
   const lastPlayed = unionMerge(
     normLastPlayed(local.lastPlayed, now),
     normLastPlayed(remote.lastPlayed, now),
-    (a, b) => mergeLastPlayedEntry(a, b, progress),
+    (a, b) => mergeLastPlayedEntry(a, b, progress, windowMs),
   );
   const subs = gcTombstones(
-    unionMerge(normSubs(local.subs, now), normSubs(remote.subs, now), mergeSubEntry),
+    unionMerge(normSubs(local.subs, now), normSubs(remote.subs, now), (a, b) =>
+      mergeSubEntry(a, b, windowMs),
+    ),
     now,
   );
   const queue = mergeQueue(
     { list: local.queue.list, at: clampAt(local.queue.at, now) },
     { list: remote.queue.list, at: clampAt(remote.queue.at, now) },
+    windowMs,
   );
   return { v: PAYLOAD_VERSION, progress, lastPlayed, subs, queue, played };
 }
