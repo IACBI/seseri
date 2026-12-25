@@ -75,8 +75,9 @@ You can expect an initial response within a week.
   public CORS proxies — they go only to the app's own Worker, and the feed
   fails with an explanatory message if no Worker is configured. Ordinary public
   feeds are unaffected. The Worker receives the feed URL in its query string,
-  so its logs are configured with `redact_query_string`: Cloudflare keeps the
-  path and status of each request, never the URL that carried the token.
+  so its logs are configured with `redact_query_string`, and Cloudflare's log of
+  each request (`invocation_logs`), which would record its headers, is switched
+  off. What is left is what the Worker reports itself, such as an error.
 
 ## Cross-device sync
 
@@ -91,8 +92,10 @@ The threat model, stated plainly:
 - **The code is a bearer token.** Anyone holding it can read and overwrite that
   row. This is inherent to silent background sync — the code has to be enough to
   re-derive the key and to pair a further device. It is kept out of URLs (a URL
-  reaches request logs, history and `Referer`) and out of the JSON backup file,
-  and it travels in the `x-sync-id` header.
+  reaches request logs, history and `Referer`) and out of the JSON backup file.
+  Only the id derived from it travels, in the `x-sync-id` header; that id alone
+  can still overwrite or delete the row, so request headers are not logged
+  either (see `invocation_logs` in `worker/wrangler.jsonc`).
 - **Losing the code loses the synced copy.** There is no recovery by design.
   Each device keeps its own local data regardless.
 - **Revocation** is `DELETE /v1/sync` plus generating a fresh code. The

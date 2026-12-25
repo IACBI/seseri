@@ -27,7 +27,7 @@
   <h2>İnternet Bağlantısı</h2>
   <ul>
     <li><strong>Arama:</strong> Apple'ın herkese açık iTunes Arama API'si, doğrudan ya da Seseri'nin sunucusu üzerinden.</li>
-    <li><strong>Beslemeler:</strong> Podcast beslemeleri Seseri'nin kendi sunucusu (Cloudflare Worker) üzerinden çekilir. Sunucu, istenen besleme adresini görür, ama bu adres kayıtlara yazılmaz: kayıtlar yalnızca isteğin yolunu ve sonucunu tutar.</li>
+    <li><strong>Beslemeler:</strong> Podcast beslemeleri Seseri'nin kendi sunucusu (Cloudflare Worker) üzerinden çekilir. Sunucu, istenen besleme adresini görür, ama günlüğe yazmaz: istekler günlüğe geçmez, yalnızca sunucunun kendi hataları yazılır.</li>
     <li><strong>Ses ve kapak görselleri:</strong> Doğrudan podcast'in kendi sunucusundan gelir; o sunucu, her web sitesinde olduğu gibi IP adresinizi görür.</li>
     <li><strong>Bölüm işaretleri ve konuşma metni:</strong> Önce podcast'in kendi sunucusundan istenir. O sunucu tarayıcıdan okunmasına izin vermiyorsa dosya Seseri'nin sunucusu üzerinden alınır; bu durumda sunucu dosyanın adresini görür, ama kaydetmez.</li>
     <li><strong>Yazı tipleri</strong> uygulamanın kendi adresinden yüklenir; üçüncü taraf bir yazı tipi hizmeti kullanılmaz.</li>
@@ -57,7 +57,7 @@
   <h2>Internet Access</h2>
   <ul>
     <li><strong>Search:</strong> Apple's public iTunes Search API, directly or through Seseri's server.</li>
-    <li><strong>Feeds:</strong> podcast feeds are fetched through Seseri's own server (a Cloudflare Worker). It sees the feed address it is asked for, but does not log it: logs keep only the path and outcome of each request.</li>
+    <li><strong>Feeds:</strong> podcast feeds are fetched through Seseri's own server (a Cloudflare Worker). It sees the feed address it is asked for, but does not log it: requests are not logged, only the server's own errors.</li>
     <li><strong>Audio and artwork</strong> come straight from each podcast's own host, which sees your IP address as any website does.</li>
     <li><strong>Chapters and transcripts</strong> are requested from the podcast's own host first. If that host does not let a browser read them, they are fetched through Seseri's server, which then sees the file's address but does not log it.</li>
     <li><strong>Typefaces</strong> are served from the app's own address; no third-party font service is used.</li>
