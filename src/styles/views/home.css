@@ -155,13 +155,12 @@
   font-size: var(--fs-sm);
   color: var(--text3);
 }
-.home-check:disabled {
+.home-check[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
 }
-/* The dismiss button is an affordance on a row that is itself a button, so it
-   only firms up on hover/focus — otherwise every row carries a second, equally
-   loud control. */
+/* The dismiss button sits beside a row-wide button, so it only firms up on
+   hover/focus — otherwise every row carries a second, equally loud control. */
 .home-new-x {
   min-width: 44px;
   min-height: 44px;

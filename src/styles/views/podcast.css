@@ -27,16 +27,19 @@
   inline-size: 72px;
   block-size: 72px;
   border-radius: var(--r);
-  object-fit: cover;
-  background: var(--surface2);
+  overflow: hidden;
   box-shadow: var(--shadow-sm);
   flex-shrink: 0;
-}
-.p-art:not(.has-art) {
-  /* No artwork yet — a calm placeholder tile, no broken-image glyph. */
+  /* What shows until the artwork does, or when there is none. */
   background:
     radial-gradient(circle at 30% 30%, var(--accent-soft), transparent 60%),
     var(--surface2);
+}
+.p-art img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
 }
 .p-meta {
   min-inline-size: 0;

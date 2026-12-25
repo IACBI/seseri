@@ -166,7 +166,7 @@ export function boot(): void {
     },
     openNowPlaying: () => nowPlayingSheet.open(),
   });
-  initQueueView();
+  initQueueView({ playEpisode: (req, trackId) => openEpisode(req, trackId) });
   initSettingsView({ onDataCleared: () => home.refresh() });
 
   // Static markup is in place — localize it (re-runs on language change).

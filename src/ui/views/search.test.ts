@@ -74,14 +74,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** `aria-disabled`: the button keeps the focus of whoever pressed it. */
+const busy = (): boolean => button.getAttribute('aria-disabled') === 'true';
+
 describe('a search that never answers', () => {
   it('ends in an error with the button usable again', async () => {
     search('history');
-    expect(button.disabled).toBe(true);
+    expect(busy()).toBe(true);
 
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(button.disabled).toBe(false);
+    expect(busy()).toBe(false);
     expect(list.getAttribute('aria-busy')).toBe('false');
     expect(list.querySelector('.empty-state--error')).not.toBeNull();
   });
@@ -100,7 +103,7 @@ describe('a search that never answers', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(list.textContent).toContain('Found It');
-    expect(button.disabled).toBe(false);
+    expect(busy()).toBe(false);
   });
 });
 
@@ -121,6 +124,6 @@ describe('a topic opened from Home while a search is still running', () => {
     expect(earlier.signal.aborted).toBe(true);
     expect(list.querySelectorAll('.row')).toHaveLength(1);
     expect(list.textContent).not.toContain('…');
-    expect(button.disabled).toBe(false);
+    expect(busy()).toBe(false);
   });
 });

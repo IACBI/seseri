@@ -17,6 +17,7 @@ import {
 } from '../playback-controller';
 import { registerView, viewEl, type View } from '../views';
 import { h, icon } from '../h';
+import { keepFocus } from '../keep-focus';
 import { stateBox } from '../states';
 import { fmtDate, fmtDur } from '../../lib/format';
 import { artAt, artSrcset } from '../../lib/art';
@@ -57,10 +58,10 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     <div class="view-inner p-inner">
       <div class="p-header">
         <button class="icon-btn p-back" id="backBtn" data-i18n-aria="btn_back" aria-label="Geri"><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-back"/></svg></button>
-        <img class="p-art" id="pThumb" alt="" loading="lazy" decoding="async" />
+        <div class="p-art"><img id="pThumb" alt="" loading="lazy" decoding="async" hidden /></div>
         <div class="p-meta">
-          <h1 class="p-title" id="pTitle" tabindex="-1">—</h1>
-          <div class="p-author" id="pAuthor"></div>
+          <h1 class="p-title" id="pTitle" dir="auto" tabindex="-1">—</h1>
+          <div class="p-author" id="pAuthor" dir="auto"></div>
           <div class="p-count" id="pCount" hidden><span id="pEpCount">0</span> <span id="pEpUnit"></span></div>
         </div>
         <div class="p-header-actions">
@@ -70,7 +71,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         </div>
       </div>
       <div class="p-about" id="pAbout" hidden>
-        <p class="p-about-text" id="pAboutText"></p>
+        <p class="p-about-text" id="pAboutText" dir="auto"></p>
         <button class="p-about-toggle" id="pAboutToggle" type="button" aria-expanded="false" aria-controls="pAboutText" hidden></button>
       </div>
       <div class="p-status" id="pStatus" aria-live="polite">
@@ -157,7 +158,8 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       s.downloadedIds.has(id) ? 1 : 0,
       state.pct.toFixed(1),
       state.played ? 1 : 0,
-      dlLabel(id),
+      // Whether, not how far: progress is written into the row it has.
+      dlLabel(id) ? 1 : 0,
       S.resumePos ? 1 : 0,
       S.showDl ? 1 : 0,
       ep.trackName,
@@ -190,6 +192,23 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     if (!isDownloading(id)) return '';
     const fraction = jobFraction(id);
     return fraction === null ? '…' : String(Math.round(fraction * 100));
+  }
+
+  /**
+   * Write the running download's progress into its row. In place, because it
+   * moves up to a hundred times per download: a rebuilt row would take the
+   * button out from under a finger or a screen reader every time.
+   */
+  function paintProgress(row: HTMLElement, id: string): void {
+    const running = dlLabel(id);
+    if (!running) return;
+    const known = running !== '…';
+    const pct = row.querySelector('.ep-dl-pct');
+    const bar = row.querySelector('.ep-dl-bar');
+    if (pct) pct.textContent = known ? running + '%' : running;
+    if (known) bar?.setAttribute('aria-valuenow', running);
+    const button = row.querySelector<HTMLElement>('.ep-dl-btn');
+    if (button) button.title = known ? t('dl_progress', running) : t('dl_working');
   }
 
   function episodeRow(
@@ -246,7 +265,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         attrs: { 'aria-label': t('ep_open', title, i + 1, s.filtered.length) },
       },
       num,
-      h('div', { className: 'ep-info' }, h('div', { className: 'ep-name', title }, title), dateDur),
+      h('div', { className: 'ep-info' }, h('div', { className: 'ep-name', title, attrs: { dir: 'auto' } }, title), dateDur),
     );
 
     const row = h(
@@ -254,7 +273,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       {
         className: 'ep-item' + (active ? ' active' : '') + (listened ? ' listened' : ''),
         role: 'listitem',
-        dataset: { idx: String(i) },
+        dataset: { idx: String(i), key: id },
         ...(active ? { attrs: { 'aria-current': 'true' } } : {}),
       },
       open,
@@ -262,6 +281,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
 
     const actions = h('div', { className: 'ep-actions' });
     const pos = qPos.get(id) ?? 0;
+    const queueLabel = pos ? t('queue_remove') : t('btn_queue');
     actions.append(
       h(
         'button',
@@ -285,7 +305,8 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
           className: 'ep-act ep-q-btn icon-btn' + (pos ? ' queued' : ''),
           tabIndex: -1,
           dataset: { idx: String(i), act: 'queue' },
-          attrs: { 'aria-label': t('btn_queue'), title: t('btn_queue') },
+          // Says what a press does in each state, as the download button does.
+          attrs: { 'aria-label': queueLabel, title: queueLabel },
         },
         pos ? h('span', { className: 'ep-q-pos' }, String(pos)) : icon('ic-queue'),
       ),
@@ -297,16 +318,12 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
        * Three states in one control: download, cancel (with a percentage), and
        * remove. A tap means the obvious thing in each of them, and the label
        * says which — it used to become an hourglass and stop responding.
-       */
-      /**
-       * Each state says what a tap will do. The finished state used to say
-       * "download this episode" on a button that deletes it, which is the one
-       * reading a listener must not be given.
+       *
+       * The finished state used to say "download this episode" on a button that
+       * deletes it, which is the one reading a listener must not be given.
        */
       const label = running
-        ? running === '…'
-          ? t('dl_working')
-          : t('dl_progress', running)
+        ? t('dl_cancel')
         : done
           ? t('lib_delete_download')
           : t('dl_label');
@@ -317,26 +334,31 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
             'ep-act ep-dl-btn icon-btn' + (done ? ' done' : '') + (running ? ' working' : ''),
           tabIndex: -1,
           dataset: { idx: String(i), act: 'dl' },
-          attrs: {
-            'aria-label': running ? t('dl_cancel') : label,
-            title: label,
-            ...(running && running !== '…'
-              ? {
-                  role: 'progressbar',
-                  'aria-valuenow': running,
-                  'aria-valuemin': '0',
-                  'aria-valuemax': '100',
-                }
-              : {}),
-          },
+          attrs: { 'aria-label': label, title: label },
         },
         running
-          ? h('span', { className: 'ep-dl-pct' }, running === '…' ? '…' : running + '%')
+          ? h('span', { className: 'ep-dl-pct' })
           : icon(done ? 'ic-download-done' : 'ic-download'),
       );
       actions.append(button);
+      if (running) {
+        // Beside the button, not on it: as a progress bar the button stopped
+        // being one, and nothing told a screen reader it could be pressed.
+        actions.append(
+          h('span', {
+            className: 'sr-only ep-dl-bar',
+            role: 'progressbar',
+            attrs: {
+              'aria-label': t('dl_working'),
+              'aria-valuemin': '0',
+              'aria-valuemax': '100',
+            },
+          }),
+        );
+      }
     }
     row.append(actions);
+    paintProgress(row, id);
 
     if (pct > 0 && !listened) {
       row.append(
@@ -440,6 +462,15 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   let windowKey = '';
 
   function renderList(s: PlaybackSession): void {
+    keepFocus(
+      epList,
+      () => paintList(s),
+      // Nothing left in the list: the filter that emptied it, else the title.
+      () => (s.episodes.length ? modeButtons.get(s.mode) : titleEl),
+    );
+  }
+
+  function paintList(s: PlaybackSession): void {
     const key = [s.meta?.id ?? '', s.sortAsc ? 'a' : 'd', s.mode, s.filter].join('\u0000');
     if (key !== windowKey) {
       windowKey = key;
@@ -509,7 +540,11 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       window.forEach((ep, i) => {
         const id = ids[i] as string;
         const sig = rowSignature(ep, i, s, S, qPos);
-        if (rowSigs.get(id) === sig) return;
+        if (rowSigs.get(id) === sig) {
+          const row = rowEls.get(id);
+          if (row) paintProgress(row, id);
+          return;
+        }
         const next = episodeRow(ep, i, s, S, qPos);
         rowEls.get(id)?.replaceWith(next);
         rowEls.set(id, next);
@@ -530,6 +565,12 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   }
 
   // ── reactive header + status render ──────────────────────────────
+  let deadArt = '';
+  thumbEl.addEventListener('error', () => {
+    deadArt = thumbEl.getAttribute('src') ?? '';
+    thumbEl.hidden = true;
+  });
+
   function render(s: PlaybackSession): void {
     const meta = s.meta;
     const loading = s.status.kind === 'loading';
@@ -553,7 +594,8 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       thumbEl.removeAttribute('srcset');
       thumbEl.removeAttribute('src');
     }
-    thumbEl.classList.toggle('has-art', !!art);
+    // Without a picture the tile shows; Chrome frames an <img> that has none.
+    thumbEl.hidden = !art || art === deadArt;
     const count = s.episodes.length || (loading ? (preview?.count ?? 0) : 0);
     countEl.textContent = String(count);
     countUnitEl.textContent = t('ep_count_unit', count);

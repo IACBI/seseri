@@ -16,6 +16,7 @@ import { currentLang, t } from '../../i18n';
 import { artTile, ROW_ART_PX } from '../art-tile';
 import { errorText } from '../error-text';
 import { h } from '../h';
+import { keepFocus } from '../keep-focus';
 import { stateBox } from '../states';
 import { rememberPreview } from '../feed-preview';
 import { must } from '../shell';
@@ -60,12 +61,22 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
           data-i18n-aria="search_label" aria-label="Podcast ara" />
         <button class="btn btn-primary search-btn" id="searchBtn" data-i18n="btn_search">Ara →</button>
       </div>
-      <div class="results-list" id="resultsList" aria-live="polite"></div>
+      <div class="sr-only" role="status" id="searchStatus"></div>
+      <div class="results-list" id="resultsList"></div>
     </div>`;
 
   const input = must<HTMLInputElement>('searchInput');
   const btn = must<HTMLButtonElement>('searchBtn');
   const list = must('resultsList');
+  const status = must('searchStatus');
+
+  /**
+   * One short line for a screen reader. The list itself used to be the live
+   * region, which read out every row of it, name and author, on each search.
+   */
+  function announce(text: string): void {
+    status.textContent = text;
+  }
 
   let searchAbort: AbortController | null = null;
   // The row the user activated to open a feed — restored on back navigation.
@@ -91,6 +102,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   }
 
   function resultRow(opts: {
+    id: string;
     art: string;
     name: string;
     author: string;
@@ -99,13 +111,13 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   }): HTMLElement {
     const row = h(
       'div',
-      { className: 'row', role: 'button', tabIndex: 0 },
+      { className: 'row', role: 'button', tabIndex: 0, dataset: { key: opts.id, act: 'open' } },
       rowArt(opts.art),
       h(
         'div',
         { className: 'row-info' },
-        h('div', { className: 'row-name' }, opts.name || '—'),
-        h('div', { className: 'row-sub' }, opts.author || ''),
+        h('div', { className: 'row-name', attrs: { dir: 'auto' } }, opts.name || '—'),
+        h('div', { className: 'row-sub', attrs: { dir: 'auto' } }, opts.author || ''),
       ),
       opts.count ? h('div', { className: 'row-meta' }, opts.count) : null,
     );
@@ -122,9 +134,13 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     return row;
   }
 
+  const resultText = (n: number): string => (n ? t('search_count', n) : t('no_results'));
+
   /** The chips, and whatever the open one found. Rebuilt on every change. */
   function renderTopics(state: 'idle' | 'loading' | 'error' = 'idle', failure = ''): void {
     if (input.value.trim()) return; // the reader has moved on to searching
+    const found = openTopic ? topicCache.get(t(openTopic)) : undefined;
+    announce(state === 'loading' ? t('searching') : found ? resultText(found.length) : '');
     const box = h('div');
     box.append(h('div', { className: 'search-hint' }, t('sec_browse')));
 
@@ -137,6 +153,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
           {
             className: 'p-mode topic-chip' + (on ? ' active' : ''),
             type: 'button',
+            dataset: { act: key },
             attrs: { 'aria-pressed': String(on) },
             on: { click: () => openTopicNamed(key) },
           },
@@ -146,17 +163,17 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     }
     box.append(chips);
 
-    const rows = openTopic ? topicCache.get(t(openTopic)) : undefined;
     if (state === 'loading') box.append(stateBox('loading', t('searching')));
     else if (state === 'error' && openTopic) {
       const retry = openTopic;
       box.append(
         stateBox('error', t('status_err') + failure, { onRetry: () => openTopicNamed(retry) }),
       );
-    } else if (rows?.length) {
-      for (const p of rows) {
+    } else if (found?.length) {
+      for (const p of found) {
         box.append(
           resultRow({
+            id: String(p.collectionId),
             art: p.artworkUrl100,
             name: p.collectionName,
             author: p.artistName,
@@ -165,11 +182,16 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
           }),
         );
       }
-    } else if (rows) {
+    } else if (found) {
       box.append(stateBox('empty', t('no_results')));
     }
 
-    list.replaceChildren(box);
+    keepFocus(
+      list,
+      () => list.replaceChildren(box),
+      // Retry was pressed and is gone: its topic is what is loading.
+      () => chips.querySelector<HTMLElement>('[aria-pressed="true"]') ?? input,
+    );
   }
 
   /** Tapping the open topic closes it, so the chips are a toggle, not a mode. */
@@ -221,7 +243,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
 
   /** The search box is ready again: button live, list no longer busy. */
   function idle(): void {
-    btn.disabled = false;
+    btn.setAttribute('aria-disabled', 'false');
     btn.textContent = t('btn_search');
     list.setAttribute('aria-busy', 'false');
   }
@@ -242,10 +264,16 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       ctrl.abort();
     }, SEARCH_DEADLINE_MS);
 
-    btn.disabled = true;
+    // Not `disabled`: that would take the focus away from the button just pressed.
+    btn.setAttribute('aria-disabled', 'true');
     btn.textContent = '...';
     list.setAttribute('aria-busy', 'true');
-    list.replaceChildren(stateBox('loading', t('searching')));
+    announce(t('searching'));
+    keepFocus(
+      list,
+      () => list.replaceChildren(stateBox('loading', t('searching'))),
+      () => btn,
+    );
 
     // Direct input: Apple id / RSS URL
     const direct = parseDirectInput(raw);
@@ -267,6 +295,8 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       if (signal.aborted && !timedOut) return;
       if (!podsDone) return;
       idle();
+      // A failure announces itself: its box is an alert.
+      announce(podsErr ? '' : resultText(podsBox.querySelectorAll('.row').length));
       if (!podsBox.hasChildNodes()) {
         list.replaceChildren(
           podsErr
@@ -287,6 +317,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
           for (const p of podcasts) {
             podsBox.append(
               resultRow({
+                id: String(p.collectionId),
                 art: p.artworkUrl100,
                 name: p.collectionName,
                 author: p.artistName,
@@ -310,7 +341,9 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void doSearch();
   });
-  btn.addEventListener('click', () => void doSearch());
+  btn.addEventListener('click', () => {
+    if (btn.getAttribute('aria-disabled') !== 'true') void doSearch();
+  });
   input.addEventListener('input', () => {
     if (input.value.trim()) return;
     // Cleared the box: back to the topics rather than to an empty screen. The

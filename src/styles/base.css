@@ -25,6 +25,17 @@
 }
 ::selection { background: var(--accent-soft); color: var(--text); }
 
+/* Read out, never drawn. */
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ─ Icon system — one consistent SVG set referenced via <use> ─ */
 .icon {
   width: 18px; height: 18px;
