@@ -160,12 +160,6 @@ export function clearInbox(): void {
   persistInbox([]);
 }
 
-/** Test seam: forget the check marks so the next sweep starts from scratch. */
-export function resetSeen(): void {
-  seen = {};
-  persistSeen();
-}
-
 /**
  * Episodes in `list` that are newer than the recorded mark.
  *

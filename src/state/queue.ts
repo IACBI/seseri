@@ -12,7 +12,7 @@ import { signal } from './signals';
  */
 
 export interface QueueItem {
-  /** `<itunesId>` | `rss:<url>` | `yt:<type>:<id>` — see feeds/feed-id.ts. */
+  /** `<itunesId>` | `rss:<url>` — see feeds/feed-id.ts. */
   feedId: string;
   trackId: string;
   /** Captured at enqueue time: the queue must render without loading the feed. */

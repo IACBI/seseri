@@ -34,7 +34,6 @@ import {
   loadInbox,
   newSince,
   pendingInbox,
-  resetSeen,
   sweepMessage,
   sweepSubscriptions,
 } from './inbox';
@@ -74,7 +73,6 @@ beforeEach(() => {
   loadProgress();
   loadPlayed();
   loadInbox();
-  resetSeen();
   clearInbox();
   resolveFeed.mockReset();
   putCachedFeed.mockClear();
