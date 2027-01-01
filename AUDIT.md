@@ -211,6 +211,7 @@ with the reason.
 | 107 | P3 | The search button on an empty Home lost the focus when Home was drawn again | X | fixed |
 | 108 | P3 | The migration smoke could read the time of the episode before | X | fixed: it reads the player itself |
 | 109 | P3 | README promised a minimum of five cached feeds that the age limit does not keep | X | fixed |
+| 110 | P3 | On a phone, a resume badge that wraps (Turkish, German, Russian up to 375 px) lay on the progress line under it | S | fixed: 3 px clear |
 
 Looked at and left:
 
@@ -226,6 +227,36 @@ Looked at and left:
   what is on the device; one unreadable entry is no reason to refuse the others.
 - *A feed refused with "slow down" still tries the Worker's second route* (X). One
   extra request per feed; the next feeds wait.
+
+## Result
+
+Same machine and commands as the baseline, on the last state of the branch.
+
+| Check | Before | After |
+| --- | --- | --- |
+| `npm run verify` | pass | pass |
+| Client unit tests | 1564 in 108 files | 1701 in 113 files |
+| Worker tests | 252 | 252 |
+| Smokes | 125 / 125 | 125 / 125 |
+| Client against a local Worker, `node scripts/smoke-p4-worker.cjs` | not run | 8 / 8 |
+| `npm audit` (root, worker, desktop) | 0 | 0 |
+| `cargo audit` | 4 vulnerabilities, 3 warnings | 0 and 0 |
+| `node scripts/audit-layout.cjs --quick` | 0 errors, 36 warnings | 0 errors, 36 warnings |
+| Main script | 233.34 kB (76.79 gzip) | 245.58 kB (81.50 gzip) |
+| Styles | 69.75 kB (12.57 gzip) | 69.94 kB (12.70 gzip) |
+| Precache | 685.75 KiB | 704.24 KiB |
+| Screens, 16 × 3 widths × 3 themes | 144, no page errors | 144, no page errors |
+
+The smokes ran just before the last change, which is one padding value (110). The
+script grew by 5 % with the code for these fixes.
+
+Changed with the behaviour they test: the sync smoke makes a real change before it
+forces a conflict, the migration smoke reads the player and blocks the audio host,
+the marquee test expects one pass, and the Home focus test expects the search
+button. No test was removed or skipped.
+
+Not verified: real Safari and iOS, Firefox, browsers without `color-mix`, a screen
+reader, the built Windows app, and the deployed site and Worker (`smoke-live`).
 
 ## Design direction
 
