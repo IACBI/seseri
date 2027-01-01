@@ -163,6 +163,13 @@ frequency line. What weakens it is everything competing with it. So:
 
 ## Still to do
 
+- `smoke-shell` fails one check, "the tab bar and the dock blur the list behind
+  them": the new bars are opaque and have no blur. Either the blur comes back or
+  the check changes; that is the owner's call.
+- `smoke-p6-sync` fails one check, "a stale push recovers": a sync with nothing
+  new no longer pushes, so the forced conflict never happens. The smoke has to
+  change something on the device first. Until then recovery is covered only by
+  the unit tests.
 - Capture the final build in Arabic and German and at 320 px, and run
   `node scripts/audit-layout.cjs --quick` on it. The last edits to the tabs,
   empty states, Settings and the wide Now Playing sheet came after the last capture.
