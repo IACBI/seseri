@@ -168,11 +168,14 @@ onEpisodeRemap((feedId, pairs) => {
  * everything in between.
  */
 let followed = new Set<string>();
+/** Dropped since the sweep that is running began, whose finds must not bring them back. */
+const droppedMeanwhile = new Set<string>();
 subscriptions.subscribe((subs) => {
   const now = new Set(subs.map((s) => String(s.id)));
   const dropped = new Set([...followed].filter((id) => !now.has(id)));
   followed = now;
   if (!dropped.size) return;
+  for (const id of dropped) droppedMeanwhile.add(id);
   if (inbox().some((i) => dropped.has(i.feedId))) {
     persistInbox(inbox().filter((i) => !dropped.has(i.feedId)));
   }
@@ -363,7 +366,7 @@ async function checkFeed(sub: Subscription, now: number): Promise<InboxItem[] | 
   } finally {
     clearTimeout(deadline);
   }
-  if (!episodes.length) return [];
+  if (!episodes.length || droppedMeanwhile.has(feedId)) return [];
 
   // An episode dated ahead of now (a typo in the year, a scheduled release)
   // would stay "the newest" and hide everything published until that day. It
@@ -448,6 +451,7 @@ async function runSweep(
 ): Promise<SweepResult> {
   const result: SweepResult = { checked: 0, skipped: 0, found: 0, failed: 0 };
   foundEpisodes = [];
+  droppedMeanwhile.clear();
   try {
     const due = subs.filter((s) => {
       const feedId = String(s.id);
@@ -467,15 +471,17 @@ async function runSweep(
     const settled: Array<InboxItem[] | null> = [];
     const queue = due.entries();
     const lane = async (): Promise<void> => {
+      // A long list of shows spends the Worker's budget for the minute, and the
+      // rest of it used to be reported as unreachable.
+      const workerReady = async (): Promise<boolean> => {
+        const pause = workerBusyMs();
+        if (pause) await new Promise((done) => setTimeout(done, pause));
+        return pause > 0;
+      };
       for (const [i, sub] of queue) {
+        if (workerBusyMs()) await workerReady(); // another lane was told to wait
         let items = await checkFeed(sub, now);
-        // A long list of shows spends the Worker's budget for the minute, and
-        // the rest of it used to be reported as unreachable.
-        const pause = items ? 0 : workerBusyMs();
-        if (pause) {
-          await new Promise((done) => setTimeout(done, pause));
-          items = await checkFeed(sub, now);
-        }
+        if (!items && (await workerReady())) items = await checkFeed(sub, now);
         settled[i] = items;
       }
     };
@@ -484,7 +490,7 @@ async function runSweep(
       if (items === null) result.failed++;
       else {
         result.checked++;
-        found.push(...items);
+        found.push(...items.filter((item) => !droppedMeanwhile.has(item.feedId)));
       }
     }
 
@@ -505,7 +511,7 @@ async function runSweep(
     // sweep announce the same episodes again next time. And not waited for: the
     // sweep has its answer, and "Checking…" stayed up for as long as tens of
     // megabytes took to arrive.
-    const batch = foundEpisodes;
+    const batch = foundEpisodes.filter((f) => !droppedMeanwhile.has(f.feedId));
     autoDownloads = autoDownloads.then(() => autoDownload(batch));
     return result;
   } finally {

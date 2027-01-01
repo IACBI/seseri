@@ -117,6 +117,13 @@ describe('buildEpisodeRemap', () => {
     expect(buildEpisodeRemap(apple, archive)).toEqual([]);
   });
 
+  it('leaves out an id that names a different episode in the other list', () => {
+    const at = (n: number): string => `https://cdn.example.com/${n}.mp3`;
+    const apple = [ep('101', at(1)), ep('102', at(2)), ep('104', at(4))];
+    const archive = [ep('102', at(1)), ep('103', at(2)), ep('g4', at(4))];
+    expect(buildEpisodeRemap(apple, archive)).toEqual([['104', 'g4']]);
+  });
+
   it('produces nothing from episodes with no enclosure', () => {
     expect(buildEpisodeRemap([ep('1001', '')], [ep('guid-a', '')])).toEqual([]);
   });

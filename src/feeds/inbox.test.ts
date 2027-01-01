@@ -318,6 +318,32 @@ describe('a show that is no longer followed', () => {
   });
 });
 
+describe('a show unfollowed while it is being checked', () => {
+  it('stays gone, whether its answer was in yet or not', async () => {
+    const both = [sub('f1'), sub('f2')];
+    subscriptions.set(both);
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(1, req.id + '-')),
+    );
+    await sweepSubscriptions(both, { now: NOW });
+
+    let answerF2: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answerF2 = r));
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      if (req.id === 'f2') await held;
+      return feed(req.id, episodes(3, req.id + '-'));
+    });
+    const sweep = sweepSubscriptions(both, { now: NOW + CHECK_EVERY_MS + 1 });
+    await new Promise((r) => setTimeout(r, 5)); // f1 has answered, f2 has not
+    subscriptions.set([]);
+    answerF2();
+    await sweep;
+
+    expect(inbox()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('pp_seen') ?? '{}')).toEqual({});
+  });
+});
+
 describe('what the rail shows', () => {
   it('hides an episode that has been heard, wherever it was heard', async () => {
     // The played marks sync; the inbox does not. So an episode listened to on

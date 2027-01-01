@@ -69,7 +69,9 @@ export type IdPair = readonly [from: string, to: string];
 
 /**
  * Episode id pairs to migrate: Apple's id → the feed's id, for every episode
- * both lists describe. Pairs where the id is unchanged are left out.
+ * both lists describe. Pairs where the id is unchanged are left out, and so is
+ * one whose id names a different episode in the other list: these run again on
+ * every open, and would then move that episode's history as well.
  */
 export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly Episode[]): IdPair[] {
   const byAudio = new Map<string, string>();
@@ -81,6 +83,8 @@ export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly E
     if (key && id && !byAudio.has(key)) byAudio.set(key, id);
   }
 
+  const appleIds = new Set(apple.map((ep) => String(ep.trackId ?? '')));
+  const archiveIds = new Set(archive.map((ep) => String(ep.trackId ?? '')));
   const applePaths = solePaths(apple);
   const archivePaths = solePaths(archive);
   const pairs: IdPair[] = [];
@@ -92,6 +96,7 @@ export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly E
     const short = archivePaths.get(path) ? applePaths.get(path) : undefined;
     const from = byAudio.get(key) ?? (short ? byAudio.get(short) : undefined);
     if (!from || !to || from === to || seen.has(from)) continue;
+    if (appleIds.has(to) || archiveIds.has(from)) continue;
     seen.add(from);
     pairs.push([from, to]);
   }
