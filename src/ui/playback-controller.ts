@@ -531,7 +531,6 @@ export function createPlaybackController(): PlaybackController {
         });
         clearTimeout(timeout);
         if (sig.aborted) return;
-        applyResolved(resolved, true);
         /**
          * Read again, because this resolve may have renamed them. The archive
          * switch re-keys downloads onto the feed's ids while it runs
@@ -540,11 +539,14 @@ export function createPlaybackController(): PlaybackController {
          * not downloaded, the Downloaded filter as empty, and tapping the
          * button would have fetched a file already on the device. It came back
          * on the next visit, which is exactly the kind of bug nobody reports.
+         * Before the list is painted: under its old id a saved episode would
+         * look like one the feed had dropped, and be listed twice.
          */
-        const migrated = await savedFor(feedId);
+        copies = await savedFor(feedId);
         void putCachedFeed(resolved);
         if (sig.aborted) return;
-        showDownloaded(idsOf(migrated));
+        showDownloaded(idsOf(copies));
+        applyResolved(resolved, true);
       } catch (e) {
         clearTimeout(timeout);
         const err = e as Error;

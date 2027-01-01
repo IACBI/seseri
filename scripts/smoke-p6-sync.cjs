@@ -386,7 +386,9 @@ async function scrubSeconds(page, minSeconds = 0) {
     // ── unlinking is local only ──────────────────────────────────────
     await openSettings(b);
     await b.click('#btnSyncUnlink');
-    await new Promise((r) => setTimeout(r, 300));
+    await b.waitForSelector('.confirm-ok', { timeout: 8000 });
+    await b.click('.confirm-ok');
+    await b.waitForFunction(() => !document.querySelector('.confirm-dialog[open]'), { timeout: 8000 });
     const stillHasData = await progOf(b, '111');
     ok('unlinking keeps local data', (await store(b, 'pp_sync')) === null && stillHasData !== null, `t=${stillHasData}`);
 
