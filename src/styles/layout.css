@@ -49,7 +49,7 @@ body:has(.offline-banner:not([hidden])) .app-frame { padding-block-start: 0; }
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   /* room for the mini dock + tab bar (mobile) — desktop overrides below */
-  --covered: calc(var(--tabbar-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px));
+  --covered: calc(var(--tabbar-h) + 1px + var(--dock-h) + env(safe-area-inset-bottom, 0px));
   padding-block-end: calc(var(--covered) + var(--s-5));
   /* The same for what the browser scrolls to by itself: a control reached with
      Tab used to stop underneath the dock. */
@@ -308,7 +308,8 @@ body.has-track { --dock-h: var(--mini-h); }
 .mini-player {
   position: fixed;
   inset-inline: 0;
-  inset-block-end: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+  /* 1px: the tab bar's own top line. */
+  inset-block-end: calc(var(--tabbar-h) + 1px + env(safe-area-inset-bottom, 0px));
   block-size: var(--mini-h);
   z-index: var(--z-mini);
   display: none;

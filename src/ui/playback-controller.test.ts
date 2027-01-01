@@ -445,7 +445,7 @@ describe('a feed that never answers', () => {
  * seeked, all behind the backdrop.
  */
 describe('global transport keys', () => {
-  function press(key: string, target: Element = document.body): KeyboardEvent {
+  function press(key: string, target: EventTarget = document.body): KeyboardEvent {
     const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     target.dispatchEvent(e);
     return e;
@@ -462,6 +462,26 @@ describe('global transport keys', () => {
     press('ArrowDown');
 
     await waitFor(() => (playing()?.index ?? 0) > 0, 'the next episode');
+  });
+
+  it('takes a key sent to the document itself', async () => {
+    await open(FEED_A.url, 3);
+    await play(0, 'a1');
+
+    expect(press('ArrowRight', document).defaultPrevented).toBe(true);
+  });
+
+  it('leaves the arrows to a box of text that scrolls', async () => {
+    await open(FEED_A.url, 3);
+    await play(0, 'a1');
+    const notes = document.createElement('div');
+    notes.dataset.ownKeys = '';
+    const link = document.createElement('a');
+    notes.append(link);
+    document.body.append(notes);
+
+    expect(press('ArrowDown', link).defaultPrevented).toBe(false);
+    expect(playing()?.index).toBe(0);
   });
 
   it('leaves the transport alone while a dialog is open', async () => {

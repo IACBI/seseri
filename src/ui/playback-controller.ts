@@ -1421,12 +1421,13 @@ export function createPlaybackController(): PlaybackController {
     // page; claiming them would make those shortcuts seek or skip a track.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!shortcutsApply(e)) return;
-    const target = e.target as HTMLElement;
+    // A key can also be sent to the document itself, which is inside nothing.
+    const inside = (sel: string): boolean => e.target instanceof Element && !!e.target.closest(sel);
     // A box of text that scrolls by itself: these are the keys that read it.
-    if (target.closest('[data-own-keys]')) return;
+    if (inside('[data-own-keys]')) return;
     // Space must activate a focused button (e.g. #npClose) or open a focused
     // <summary> (the sheet's notes), not toggle playback.
-    if (e.key === ' ' && target.closest('button, [role="button"], a, summary')) return;
+    if (e.key === ' ' && inside('button, [role="button"], a, summary')) return;
     // Transport keys follow what is PLAYING, so they keep working on Home,
     // Search and Library — they used to require the feed view to be open.
     if (!playing()) return;

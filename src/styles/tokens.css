@@ -104,3 +104,7 @@
   --z-panel: 101;
   --z-toast: 300;
 }
+
+/* The mono face has no Arabic letters, and the system's own is a typewriter
+   face that breaks their joins. It still draws the digits. */
+:root:lang(ar) { --font-mono: 'Spline Sans Mono', system-ui, sans-serif; }

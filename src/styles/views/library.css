@@ -1,4 +1,4 @@
-/* Library view — owned by WP-C. Compose controls.css primitives (.tabs, .tab,
+/* Library view. Compose controls.css primitives (.tabs, .tab,
    .row, .empty-state, .icon-btn); tokens only, logical properties only.
    Layout (centered column) comes from .view-inner in layout.css. */
 
@@ -19,7 +19,8 @@
   margin-block-end: var(--s-2);
 }
 .lib-head .view-title { margin-block-end: 0; }
-.lib-queue { margin-inline-end: calc(-1 * var(--s-3)); }
+/* `auto` keeps it at the end of the line when a long label takes its own. */
+.lib-queue { margin-inline: auto calc(-1 * var(--s-3)); }
 .lib-queue-count {
   min-inline-size: 20px;
   padding-inline: 5px;
