@@ -122,6 +122,7 @@ const rowByTitle = (title) => `
   const { ok, finish } = results();
   let browser;
   let limited = false; // stage 1 until we say otherwise
+  let hostGone = false; // the audio host, for playing what was downloaded
   try {
     await waitServer(ORIGIN + '/');
     browser = await puppeteer.launch(launchOptions());
@@ -149,7 +150,9 @@ const rowByTitle = (title) => `
             .respond({ status: 200, contentType: 'application/rss+xml', headers: CORS, body })
             .catch(() => {});
         }
-        if (u.includes('cdn.example.com')) return respondAudio(req);
+        if (u.includes('cdn.example.com')) {
+          return hostGone ? req.abort('failed').catch(() => {}) : respondAudio(req);
+        }
         return req.continue().catch(() => {});
       } catch {
         /* the page moved on */
@@ -367,7 +370,9 @@ const rowByTitle = (title) => `
     // The downloaded copy has to be playable, not merely badged: the Cache API
     // entry was re-keyed too, and a stale key reads as a download with no file.
     // The dock has to be on this episode first: until it is, the time shown is
-    // still the one from the episode before, and would pass for playback.
+    // still the one from the episode before, and would pass for playback. And
+    // the host is gone by now, or the stream would pass for the download.
+    hostGone = true;
     await page.evaluate(`${rowByTitle('One')}.querySelector('.ep-open').click()`);
     const offlinePlays = await page
       .waitForFunction(
