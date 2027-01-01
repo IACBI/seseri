@@ -1,6 +1,5 @@
-/* Settings view — owned by WP-F. Ported .s-row/.s-label/.s-select/.s-toggle
-   markup keeps working via controls.css; view-specific layout here.
-   Tokens only, logical properties only. */
+/* Settings view: its sections and rows. The controls in them (.s-toggle,
+   .seri-select, .btn) live in controls.css. */
 
 .s-section + .s-section { margin-block-start: var(--s-7); }
 

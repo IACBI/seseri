@@ -364,11 +364,31 @@ async function scrubSeconds(page, minSeconds = 0) {
     ok('unsubscribe propagates and stays gone', !!favsA && !favsA.includes('777000111'), `A_at=${atA} A_rm=${rmA} B_rm=${rmB}`);
 
     // ── the stale-push path ──────────────────────────────────────────
+    // A device with nothing new pushes nothing, so it needs a change to push,
+    // and that change has to come out the other side of the conflict. The
+    // refusal is armed first: leaving the page sends it before the button does.
     const beforeConflict = await progOf(a, '111');
+    await a.goto(`${ORIGIN}/?podcast=777000111`, { waitUntil: 'networkidle2' });
+    await a.waitForSelector('.ep-played-btn', { timeout: 15000 });
+    const marksBefore = Object.keys(JSON.parse((await store(a, 'pp_played')) || '{}'));
     forceConflictOnce = true;
+    await a.evaluate(() => document.querySelector('.ep-played-btn:not(.done)').click());
+    await a.waitForFunction(
+      (n) => Object.keys(JSON.parse(localStorage.getItem('pp_played') || '{}')).length > n,
+      { timeout: 8000 },
+      marksBefore.length,
+    );
+    const marked = Object.keys(JSON.parse(await store(a, 'pp_played'))).find((id) => !marksBefore.includes(id));
+    await openSettings(a);
     await syncNow(a);
+    await syncNow(b);
     const afterConflict = await progOf(a, '111');
-    ok('a stale push recovers without losing ground', wire.conflicts >= 1 && afterConflict >= beforeConflict, `conflicts=${wire.conflicts} ${beforeConflict}→${afterConflict}`);
+    const markOnB = !!JSON.parse((await store(b, 'pp_played')) || '{}')[marked];
+    ok(
+      'a stale push recovers without losing ground',
+      wire.conflicts >= 1 && afterConflict >= beforeConflict && markOnB,
+      `conflicts=${wire.conflicts} ${beforeConflict}→${afterConflict} mark ${marked} on B=${markOnB}`,
+    );
 
     // ── the end-to-end encryption claim ──────────────────────────────
     const leaks = [];

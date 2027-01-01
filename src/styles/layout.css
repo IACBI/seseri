@@ -130,6 +130,8 @@ body.has-track { --dock-h: var(--mini-h); }
     inset-inline: 0;
     inset-block-end: 0;
     border-block-start: 1px solid var(--border);
+    background: var(--bar);
+    backdrop-filter: blur(18px);
     padding-block-end: env(safe-area-inset-bottom, 0px);
     padding-inline: var(--safe-start) var(--safe-end);
   }

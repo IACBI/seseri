@@ -140,7 +140,7 @@ rated it differently the text says so. Source: **S** own reading, **X** Codex,
 | 37 | The privacy policy did not say that public proxies can see search terms | X, B | fixed |
 | 38 | Retired `yt:` subscriptions showed as rows that do nothing | X | fixed |
 | 39 | Four dialogs each carried their own copy of open, close and backdrop handling | S | fixed |
-| 40 | Stale comments (`downloads.ts`, prune note, orphaned doc comment in `fatal.ts`) | S, A, B | partly fixed: the notes at the top of `archive.ts` and `settings.css` remain |
+| 40 | Stale comments (`downloads.ts`, prune note, orphaned doc comment in `fatal.ts`) | S, A, B | fixed |
 | 67 | Duplicate components that had drifted: two selects, two text inputs, two buttons, four chip-like controls | S, B | fixed |
 | 68 | Exports with no caller outside tests or their own module | A | fixed |
 | 69 | The list's early-load margin is measured against the viewport, not the scroller | A | fixed |

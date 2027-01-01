@@ -147,7 +147,8 @@
   /* The seek line's reach, which the controls never enter: 12 + 44 + 8 is
      --mini-h. */
   padding-block: 12px 8px;
-  background: var(--bg2);
+  background: var(--bar);
+  backdrop-filter: blur(18px);
 }
 @media (max-width: 899px) {
   .mini-player { padding-inline: max(var(--s-4), var(--safe-start)) max(var(--s-2), var(--safe-end)); }

@@ -22,8 +22,9 @@
  *   - The feed keeps its Apple identity (`meta.id` stays the numeric id), so
  *     subscriptions, the last-played pointer, the feed cache key and queued
  *     items all keep working. Only the per-episode ids move.
- *   - It only runs when Apple admits the list is short, so a show whose whole
- *     archive fits in the lookup response costs no extra request.
+ *   - It only replaces Apple's list when the feed's own is longer. Where Apple
+ *     already returned everything, the feed is read for the show's extras only
+ *     (see `resolve.ts`).
  */
 
 import type { Episode } from './types';

@@ -140,6 +140,7 @@ img { max-width: 100%; }
     --border: var(--border-ui) !important;
     --border2: var(--border-ui) !important;
     --text3: var(--text2) !important;
+    --bar: var(--bg2);
   }
   :focus-visible { outline-width: 3px; }
 }

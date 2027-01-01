@@ -117,7 +117,8 @@ function startServer({ port, mode = 'preview', env } = {}) {
   return spawn(process.execPath, args, {
     cwd: ROOT,
     shell: false,
-    stdio: 'ignore',
+    // Vite's reason for not starting; without it a smoke just times out.
+    stdio: ['ignore', 'ignore', 'inherit'],
     env: { ...process.env, ...env },
   });
 }

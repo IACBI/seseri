@@ -30,6 +30,9 @@
 
   /* ─ What dims the page behind a dialog ─ */
   --scrim: rgba(8,6,4,0.62);
+  /* What floats over a list: 6% is the most that keeps every text step at
+     4.5:1 whatever scrolls under it. */
+  --bar: color-mix(in srgb, var(--bg2) 94%, transparent);
 
   /* ─ Typography ─ */
   --font-display: 'Bricolage Grotesque', 'Schibsted Grotesk', sans-serif;
