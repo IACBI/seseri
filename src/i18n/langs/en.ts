@@ -204,6 +204,7 @@ const en: Lang = {
   toast_sync_forgotten: "Server sync data deleted.",
   toast_sync_forget_failed: "Could not delete the server data. Sync is still on; try again later.",
   confirm_sync_forget: "Delete the sync data on the server? Other devices will stop syncing; the episodes and progress on this device stay.",
+  confirm_sync_stop: "Stop syncing on this device? The pairing code is removed from here; to link again you will need it from another device.",
   fatal_title: "Seseri could not start",
   fatal_body: "Something went wrong while starting up. Reloading usually fixes it. If it keeps happening you can clear the local data — subscriptions, downloads and saved positions are deleted.",
   fatal_reload: "Reload",

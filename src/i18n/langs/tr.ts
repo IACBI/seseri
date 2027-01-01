@@ -204,6 +204,7 @@ const tr: Lang = {
   toast_sync_forgotten: "Sunucudaki eşitleme verisi silindi.",
   toast_sync_forget_failed: "Sunucu verisi silinemedi. Eşitleme hâlâ açık; daha sonra tekrar dene.",
   confirm_sync_forget: "Sunucudaki eşitleme verisi silinsin mi? Diğer cihazlar eşitlemeyi durdurur; bu cihazdaki bölümler ve ilerleme kalır.",
+  confirm_sync_stop: "Bu cihazda eşitleme durdurulsun mu? Eşleştirme kodu buradan silinir; yeniden bağlanmak için koda başka bir cihazdan bakman gerekir.",
   fatal_title: "Uygulama açılamadı",
   fatal_body: "Başlarken beklenmeyen bir hata oluştu. Genellikle yeniden yüklemek yeterlidir. Sürerse yerel verileri temizleyebilirsin — abonelikler, indirilenler ve kaldığın yerler silinir.",
   fatal_reload: "Yeniden yükle",

@@ -127,3 +127,26 @@ describe('a topic opened from Home while a search is still running', () => {
     expect(busy()).toBe(false);
   });
 });
+
+describe('the topic chips', () => {
+  const chip = (i: number): HTMLButtonElement =>
+    list.querySelectorAll<HTMLButtonElement>('.topic-chip')[i] as HTMLButtonElement;
+  beforeEach(() => view.onShow?.());
+
+  it('work with text in the box, which they replace', async () => {
+    input.value = 'half a wo';
+    chip(1).click();
+    await vi.waitFor(() => expect(list.querySelectorAll('.row')).toHaveLength(1));
+    expect(input.value).toBe('');
+    expect(chip(1).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('load again on coming back to a topic that had failed', async () => {
+    topicShows.mockRejectedValueOnce(new Error('down'));
+    chip(0).click();
+    await vi.waitFor(() => expect(list.querySelector('[role="alert"]')).not.toBeNull());
+
+    view.onShow?.();
+    await vi.waitFor(() => expect(list.querySelectorAll('.row')).toHaveLength(1));
+  });
+});

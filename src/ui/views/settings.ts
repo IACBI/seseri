@@ -645,8 +645,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     });
 
     pick('btnSyncUnlink').addEventListener('click', () => {
-      // Local only: this device stops syncing and keeps everything it has.
-      unlinkSync();
+      // Local only: this device stops syncing and keeps everything it has. Asked
+      // first because the pairing code goes too, and this may be its only copy.
+      void confirmDialog('confirm_sync_stop').then((ok) => {
+        if (ok) unlinkSync();
+      });
     });
 
     pick('btnSyncForget').addEventListener('click', () => {

@@ -204,6 +204,7 @@ const es: Lang = {
   toast_sync_forgotten: "Datos de sincronización del servidor eliminados.",
   toast_sync_forget_failed: "No se pudieron eliminar los datos del servidor. La sincronización sigue activa; inténtalo más tarde.",
   confirm_sync_forget: "¿Eliminar los datos de sincronización del servidor? Los demás dispositivos dejarán de sincronizarse; los episodios y el progreso de este dispositivo se mantienen.",
+  confirm_sync_stop: "¿Dejar de sincronizar en este dispositivo? El código de vinculación se elimina de aquí; para volver a vincularlo lo necesitarás desde otro dispositivo.",
   fatal_title: "Seseri no pudo iniciarse",
   fatal_body: "Se produjo un error al iniciar. Recargar suele solucionarlo. Si continúa, puedes borrar los datos locales — se eliminarán suscripciones, descargas y posiciones guardadas.",
   fatal_reload: "Recargar",

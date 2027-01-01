@@ -155,7 +155,12 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
             type: 'button',
             dataset: { act: key },
             attrs: { 'aria-pressed': String(on) },
-            on: { click: () => openTopicNamed(key) },
+            on: {
+              click: () => {
+                leaveSearch();
+                openTopicNamed(key);
+              },
+            },
           },
           t(key),
         ),
@@ -238,7 +243,19 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       topicCache.clear();
       openTopic = null;
     }
-    renderTopics();
+    // A topic that never loaded has nothing to show but its chip.
+    if (openTopic && !topicCache.has(t(openTopic))) openTopicNamed(openTopic);
+    else renderTopics();
+  }
+
+  /**
+   * As clearing the box by hand does: a search still in flight would otherwise
+   * settle later and write its empty or error state over the topic.
+   */
+  function leaveSearch(): void {
+    input.value = '';
+    searchAbort?.abort();
+    idle();
   }
 
   /** The search box is ready again: button live, list no longer busy. */
@@ -367,11 +384,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   const view: SearchView = {
     name: 'search',
     showTopic(key) {
-      input.value = '';
-      // As clearing the box by hand does: a search still in flight would
-      // otherwise settle later and write its empty or error state over the topic.
-      searchAbort?.abort();
-      idle();
+      leaveSearch();
       showBrowse();
       // openTopicNamed toggles, and a second tap on the same chip closes it.
       if (openTopic !== key) openTopicNamed(key);

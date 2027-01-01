@@ -204,6 +204,7 @@ const de: Lang = {
   toast_sync_forgotten: "Synchronisierungsdaten auf dem Server gelöscht.",
   toast_sync_forget_failed: "Serverdaten konnten nicht gelöscht werden. Die Synchronisierung ist weiter aktiv; versuche es später erneut.",
   confirm_sync_forget: "Die Synchronisierungsdaten auf dem Server löschen? Andere Geräte synchronisieren nicht mehr; Episoden und Fortschritt auf diesem Gerät bleiben erhalten.",
+  confirm_sync_stop: "Synchronisierung auf diesem Gerät beenden? Der Kopplungscode wird hier entfernt; zum erneuten Verbinden brauchst du ihn von einem anderen Gerät.",
   fatal_title: "Seseri konnte nicht starten",
   fatal_body: "Beim Start ist ein Fehler aufgetreten. Ein Neuladen hilft meistens. Wenn es weiterhin auftritt, kannst du die lokalen Daten löschen — Abos, Downloads und gespeicherte Positionen werden entfernt.",
   fatal_reload: "Neu laden",

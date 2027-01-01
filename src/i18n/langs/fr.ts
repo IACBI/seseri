@@ -204,6 +204,7 @@ const fr: Lang = {
   toast_sync_forgotten: "Données de synchronisation supprimées du serveur.",
   toast_sync_forget_failed: "Impossible de supprimer les données du serveur. La synchronisation reste active ; réessayez plus tard.",
   confirm_sync_forget: "Supprimer les données de synchronisation sur le serveur ? Les autres appareils cesseront de se synchroniser ; les épisodes et la progression de cet appareil sont conservés.",
+  confirm_sync_stop: "Arrêter la synchronisation sur cet appareil ? Le code d’association est supprimé d’ici ; pour le relier à nouveau, il faudra le récupérer sur un autre appareil.",
   fatal_title: "Seseri n'a pas pu démarrer",
   fatal_body: "Une erreur s'est produite au démarrage. Recharger suffit généralement. Si le problème persiste, vous pouvez effacer les données locales — abonnements, téléchargements et positions enregistrées seront supprimés.",
   fatal_reload: "Recharger",
