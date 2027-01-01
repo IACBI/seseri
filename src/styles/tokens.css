@@ -108,3 +108,8 @@
 /* The mono face has no Arabic letters, and the system's own is a typewriter
    face that breaks their joins. It still draws the digits. */
 :root:lang(ar) { --font-mono: 'Spline Sans Mono', system-ui, sans-serif; }
+
+/* Without color-mix the bars would have no background at all. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --bar: var(--bg2); }
+}

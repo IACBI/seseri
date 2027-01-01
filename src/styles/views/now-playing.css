@@ -33,7 +33,7 @@
   min-inline-size: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--text2);
+  color: var(--text); /* it sits on the artwork's colour */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -54,9 +54,8 @@
 }
 
 /* ─ Ambient wash sampled from the artwork (ui/ambient.ts) ─
-   Sits behind everything in the sheet and never tints text: the sheet's own
-   surface stays on top at full opacity, so contrast is unchanged in all four
-   themes. Absent tokens (unsupported host, or the setting is off) simply mean
+   Sits behind everything in the sheet and tints the surface its upper half is
+   read on, so what stands there is in --text, not a dimmer step. Absent tokens (unsupported host, or the setting is off) simply mean
    no wash — nothing else depends on them. */
 .np-inner { position: relative; }
 .np-inner::before {
@@ -123,7 +122,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  transition: opacity 0.15s var(--ease-smooth);
+  transition: opacity var(--d-fast) var(--ease-smooth);
 }
 .np-title.swapping { opacity: 0; }
 

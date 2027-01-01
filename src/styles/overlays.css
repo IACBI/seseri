@@ -54,7 +54,8 @@ body:has(.np-sheet.open) .toast-host {
   transition: opacity var(--d-fast) var(--ease-out), transform var(--d-fast) var(--ease-out);
 }
 .confirm-dialog.open { opacity: 1; transform: none; }
-.confirm-dialog::backdrop { background: var(--scrim); }
+/* The fallback is for browsers whose ::backdrop does not see the root's tokens. */
+.confirm-dialog::backdrop { background: var(--scrim, rgba(8,6,4,0.62)); }
 .confirm-title { font-size: var(--fs-xl); line-height: 1.2; margin-block-end: var(--s-3); }
 .confirm-msg { color: var(--text2); font-size: var(--fs-md); line-height: 1.55; margin-block-end: var(--s-5); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s-3); }
