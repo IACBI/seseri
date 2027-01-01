@@ -3,7 +3,7 @@ import { artAt, artSrcset } from '../lib/art';
 import { dprWidths, MINI_ART_PX } from './art-tile';
 import { fmtTime } from '../lib/format';
 import { scrubFraction, seekDirection } from '../lib/scrub';
-import { onEngine, pbScrubLength, pbSeekTo, pbSetRate } from '../player/engine';
+import { onEngine, pbCurrent, pbScrubLength, pbSeekTo, pbSetRate } from '../player/engine';
 import { initMarquee } from './marquee';
 import { initSleepControl } from './sleep-control';
 import { initVolumeControl } from './volume-control';
@@ -62,7 +62,9 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
     slider: must<HTMLInputElement>('miniVolRange'),
   });
 
+  let iconShowsPlaying = false;
   function setIcon(playing: boolean): void {
+    iconShowsPlaying = playing;
     const u = btnPlay.querySelector('use');
     if (u) u.setAttribute('href', playing ? '#ic-pause' : '#ic-play');
     btnPlay.setAttribute('aria-label', playing ? t('pause') : t('play'));
@@ -101,8 +103,12 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
   playing.subscribe(renderTrack);
   // The title can be a localized "Episode N" placeholder, so it is re-derived
   // on a language switch rather than frozen at play time.
-  currentLang.subscribe(renderTrack);
+  currentLang.subscribe(() => {
+    renderTrack();
+    setIcon(iconShowsPlaying);
+  });
   renderTrack();
+  setIcon(false);
 
   onEngine((e) => {
     switch (e.type) {
@@ -116,6 +122,9 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
       case 'error':
         document.body.classList.remove('is-playing');
         setIcon(false);
+        break;
+      case 'duration':
+        scrub.setAttribute('aria-valuetext', fmtTime(pbCurrent()) + ' / ' + fmtTime(e.duration));
         break;
       case 'timeupdate': {
         // 4 Hz, and nothing here is observable while the tab is hidden.
@@ -179,7 +188,8 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
     progress.style.transform = `scaleX(${f})`;
   }
   scrub.addEventListener('pointerdown', (e) => {
-    if (!pbScrubLength()) return;
+    // The right button opens the context menu; it must not seek as well.
+    if (e.button || !pbScrubLength()) return;
     scrubbing = true;
     try {
       scrub.setPointerCapture(e.pointerId);
@@ -200,9 +210,14 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
     // Alt/Cmd+arrow is Back/Forward; the browser keeps its own shortcuts.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const dir = seekDirection(e.key);
-    if (dir === 0) return;
-    e.preventDefault();
-    playback.seekRel(dir < 0 ? -settings().skipBack : settings().skipForward);
+    const length = pbScrubLength();
+    if (dir !== 0) {
+      e.preventDefault();
+      playback.seekRel(dir < 0 ? -settings().skipBack : settings().skipForward);
+    } else if (length && (e.key === 'Home' || e.key === 'End')) {
+      e.preventDefault();
+      pbSeekTo(e.key === 'Home' ? 0 : Math.max(0, length - 1));
+    }
   });
 
   // ── expand to the full Now Playing sheet ─────────────────────────

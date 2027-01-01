@@ -70,6 +70,23 @@ describe.each([
     expect(seeks).toEqual([300]);
   });
 
+  it('leaves the other mouse buttons to the browser', () => {
+    duration = 600;
+    const bar = build();
+    bar.getBoundingClientRect = () => ({ left: 0, width: 200 }) as DOMRect;
+    bar.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, button: 2 }));
+    expect(seeks).toEqual([]);
+  });
+
+  it('goes to either end from the keyboard', () => {
+    duration = 600;
+    const bar = build();
+    bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    expect(seeks[0]).toBe(0);
+    expect(seeks[1]).toBeGreaterThan(590);
+  });
+
   it('ignores a tap while there is no length to measure against', () => {
     duration = Infinity;
     tapMiddle(build());

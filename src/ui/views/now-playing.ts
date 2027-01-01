@@ -103,7 +103,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
         <div class="np-transport">
           <button class="icon-btn np-tp" id="btnPrev" data-i18n-aria="btn_prev" aria-label="Önceki"><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-prev"/></svg></button>
           <button class="icon-btn np-tp" id="btnSkipBack"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-rewind"/><text class="skip-n" id="lblSkipBack" x="12" y="12" text-anchor="middle" dominant-baseline="central">15</text></svg></button>
-          <button class="np-play" id="btnPlay" data-i18n-aria="play" aria-label="Oynat"><svg class="icon icon-fill" aria-hidden="true"><use href="#ic-play"/></svg></button>
+          <button class="np-play" id="btnPlay" type="button"><svg class="icon icon-fill" aria-hidden="true"><use href="#ic-play"/></svg></button>
           <button class="icon-btn np-tp" id="btnSkipFwd"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-forward"/><text class="skip-n" id="lblSkipFwd" x="12" y="12" text-anchor="middle" dominant-baseline="central">30</text></svg></button>
           <button class="icon-btn np-tp" id="btnNext" data-i18n-aria="btn_next" aria-label="Sonraki"><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-next"/></svg></button>
         </div>
@@ -133,17 +133,17 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
 
         <details class="np-notes np-chapters" id="npChapters" hidden>
           <summary class="np-notes-toggle" id="npChaptersToggle">Bölüm işaretleri</summary>
-          <div class="np-chapter-list" id="npChapterList"></div>
+          <div class="np-chapter-list" id="npChapterList" data-own-keys></div>
         </details>
 
         <details class="np-notes np-transcript" id="npTranscript" hidden>
           <summary class="np-notes-toggle" data-i18n="np_transcript">Konuşma metni</summary>
-          <div class="np-transcript-body" id="npTranscriptBody"></div>
+          <div class="np-transcript-body" id="npTranscriptBody" data-own-keys></div>
         </details>
 
         <details class="np-notes" id="npNotes" hidden>
           <summary class="np-notes-toggle" data-i18n="np_notes">Bölüm notları</summary>
-          <div class="np-notes-body" id="npNotesBody"></div>
+          <div class="np-notes-body" id="npNotesBody" data-own-keys role="region" tabindex="0" data-i18n-aria="np_notes" aria-label="Bölüm notları"></div>
         </details>
         </div>
       </div>
@@ -274,6 +274,9 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     shareBtn.setAttribute('aria-label', label);
     shareBtn.title = label;
   }
+
+  // The moment it names moves while the sheet is open.
+  for (const type of ['pointerenter', 'focus']) shareBtn.addEventListener(type, refreshShareLabel);
 
   shareBtn.addEventListener('click', () => {
     const payload = sharePayload();
@@ -494,9 +497,17 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
 
     /** Fetched on first open — see the note above about half-megabyte files. */
     loadTranscript = (): void => {
-      if (transcriptState !== 'idle') return;
+      // Opening the panel again is a second try.
+      if (transcriptState !== 'idle' && transcriptState !== 'failed') return;
       transcriptState = 'loading';
-      transcriptBody.replaceChildren(h('p', { className: 'np-note-p' }, t('np_transcript_loading')));
+      const wait = h(
+        'p',
+        { className: 'np-note-p', role: 'status', tabIndex: -1 },
+        t('np_transcript_loading'),
+      );
+      const pressed = transcriptBody.contains(document.activeElement);
+      transcriptBody.replaceChildren(wait);
+      if (pressed) wait.focus(); // the retry button it was on is gone
       const load = new AbortController();
       transcriptLoad = load;
       void fetchTranscript(pick.url, load.signal).then((list) => {
@@ -504,9 +515,17 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
         if (load.signal.aborted) return;
         if (!list.length) {
           transcriptState = 'failed';
-          transcriptBody.replaceChildren(
-            h('p', { className: 'np-note-p' }, t('np_transcript_failed')),
+          const retry = h(
+            'button',
+            { className: 'btn', type: 'button', on: { click: () => loadTranscript?.() } },
+            t('btn_retry'),
           );
+          const hadFocus = transcriptBody.contains(document.activeElement);
+          transcriptBody.replaceChildren(
+            h('p', { className: 'np-note-p', role: 'alert' }, t('np_transcript_failed')),
+            retry,
+          );
+          if (hadFocus) retry.focus();
           return;
         }
         cues = list;
@@ -575,7 +594,10 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     btnPrev.disabled = !s || s.index <= 0;
     btnNext.disabled = !s || s.index >= s.episodes.length - 1;
     refreshShareLabel();
-    applyNotes(ep?.description);
+    // Every write to the session lands here, and the notes of a listing that
+    // came without them are fetched below: wiping them each time closed the
+    // panel under whoever was reading it.
+    if (changed || ep?.description) applyNotes(ep?.description);
     /**
      * `changed` has to be read before `lastKey` moves above; comparing
      * afterwards was always false, so this ran on every `playing` write for
@@ -743,6 +765,12 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
         setPlayIcon(false);
         player.classList.remove('playing');
         break;
+      case 'duration':
+        // Known as soon as the episode loads; while it is paused no
+        // `timeupdate` comes to say so.
+        elTTot.textContent = fmtTime(e.duration);
+        renderChapterMarks();
+        break;
       case 'timeupdate': {
         // The sheet is only ever visibility:hidden when dismissed, never
         // display:none, so guard explicitly rather than relying on layout.
@@ -828,6 +856,14 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     setPlayIcon(iconShowsPlaying);
     applySkipLabels(settings());
     applySleepPlusLabel();
+    if (chapters.length) {
+      const at = activeChapter;
+      renderChapters();
+      activeChapter = -1;
+      markChapter(at);
+    }
+    // Its text is in the old language, and another one's may exist in the new.
+    if (transcriptState === 'idle' || transcriptState === 'failed') transcriptState = 'none';
     // The sleep control relabels itself (sleep-control.ts). The title can be a
     // localized "Episode N" placeholder, so re-derive it too.
     applyPlaying(playing());

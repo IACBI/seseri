@@ -21,6 +21,7 @@ vi.mock('../../player/transcript', async (importOriginal) => ({
   fetchTranscript,
 }));
 
+import { t } from '../../i18n';
 import { renderShell } from '../shell';
 import { initNowPlaying } from './now-playing';
 import { playing, type PlayingSession } from '../../player/session';
@@ -97,6 +98,20 @@ describe('the transcript panel', () => {
     expect(fetchTranscript).toHaveBeenCalledTimes(1);
     expect(fetchTranscript.mock.calls[0]?.[0]).toBe('https://t.example.com/b.vtt');
     expect(panel.textContent).toContain('from https://t.example.com/b.vtt');
+  });
+
+  it('can be asked for again after it failed', async () => {
+    const list = [ep('d', vtt('d'))];
+    fetchTranscript.mockResolvedValueOnce([]); // how the loader reports a failure
+    playing.set(session(list, 0));
+    openPanel();
+    await settle();
+    expect(panel.textContent).toContain(t('np_transcript_failed'));
+
+    panel.querySelector<HTMLButtonElement>('.btn')?.click();
+    await settle();
+    expect(fetchTranscript).toHaveBeenCalledTimes(2);
+    expect(panel.textContent).toContain('from https://t.example.com/d.vtt');
   });
 
   it('stays open, with its text, when the playing feed is refreshed', async () => {

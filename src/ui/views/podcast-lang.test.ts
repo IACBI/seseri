@@ -10,6 +10,7 @@
  * the feed was reopened.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FeedRequest } from '../../feeds/types';
 import { applyLang, t } from '../../i18n';
 import { DEFAULT_SETTINGS, settings } from '../../state/settings';
 import { createPlaybackController } from '../playback-controller';
@@ -47,6 +48,29 @@ afterEach(async () => {
 });
 
 describe('episode rows', () => {
+  it('take a date the feed corrected, and say it with the title', async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    renderShell(document.getElementById('app') as HTMLElement);
+    const playback = createPlaybackController();
+    initPodcastView({ playback, onBack: () => undefined, openNowPlaying: () => undefined });
+    playback.openFeed({ kind: 'rss', url: FEED });
+    await waitFor(() => playback.session().filtered.length === 2);
+
+    const described = (): string => {
+      const open = document.querySelector('.ep-item .ep-open-btn, .ep-item [data-act="open"]');
+      return document.getElementById(open?.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    };
+    expect(described()).toContain('2024');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(XML.replaceAll(' 2024 ', ' 2023 '), { status: 200 })),
+    );
+    // The refresh the controller runs behind a list that is already up.
+    const refresh = playback.openFeed as (req: FeedRequest, refresh: boolean) => void;
+    refresh({ kind: 'rss', url: FEED }, true);
+    await waitFor(() => described().includes('2023'));
+  });
+
   it('are relabelled when the interface language changes', async () => {
     document.body.innerHTML = '<div id="app"></div>';
     renderShell(document.getElementById('app') as HTMLElement);
