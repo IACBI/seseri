@@ -19,7 +19,7 @@ const putCachedFeed = vi.hoisted(() => vi.fn(async (_feed: ResolvedFeed) => unde
 const getCachedFeed = vi.hoisted(() =>
   vi.fn(async (_id: string): Promise<{ feed: ResolvedFeed } | undefined> => undefined),
 );
-const startDownload = vi.hoisted(() => vi.fn(async () => 'ok'));
+const startDownload = vi.hoisted(() => vi.fn(async (_ep: unknown, _feedId: string) => 'ok'));
 
 vi.mock('./resolve', () => ({ resolveFeed }));
 vi.mock('../storage/db', () => ({
@@ -356,7 +356,55 @@ describe('a show unfollowed while it is being checked', () => {
     await sweep;
 
     expect(inbox()).toEqual([]);
-    expect(JSON.parse(localStorage.getItem('pp_seen') ?? '{}')).toEqual({});
+    expect(JSON.parse(localStorage.getItem('pp_feed_seen') ?? '{}')).toEqual({});
+  });
+});
+
+describe('a show unfollowed while "check now" waits for the running check', () => {
+  it('is not looked at again', async () => {
+    const both = [sub('f1'), sub('f2')];
+    subscriptions.set(both);
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      await held;
+      return feed(req.id, episodes(1, req.id + '-'));
+    });
+    const automatic = sweepSubscriptions(both, { now: NOW });
+    const manual = sweepSubscriptions(both, { now: NOW, force: true });
+    subscriptions.set([sub('f2')]);
+    answer();
+    await Promise.all([automatic, manual]);
+
+    expect(Object.keys(JSON.parse(localStorage.getItem('pp_feed_seen') ?? '{}'))).toEqual(['f2']);
+    subscriptions.set([]);
+  });
+});
+
+describe('an automatic download waiting its turn', () => {
+  it('is not made for a show unfollowed meanwhile', async () => {
+    const both = [sub('f1'), sub('f2')];
+    settings.set({ ...settings(), autoDownload: 'always' });
+    subscriptions.set(both);
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(1, req.id + '-')),
+    );
+    await sweepSubscriptions(both, { now: NOW });
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(2, req.id + '-')),
+    );
+    const from: string[] = [];
+    startDownload.mockImplementation(async (_ep: unknown, feedId: string) => {
+      from.push(feedId);
+      subscriptions.set([sub(feedId)]); // the other one goes during this transfer
+      return 'ok';
+    });
+    await sweepSubscriptions(both, { now: NOW + CHECK_EVERY_MS + 1 });
+    await autoDownloadsSettled();
+    expect(from).toHaveLength(1);
+    subscriptions.set([]);
+    startDownload.mockImplementation(async () => 'ok');
+    settings.set({ ...DEFAULT_SETTINGS });
   });
 });
 
