@@ -27,9 +27,10 @@ import { onEpisodeRemap } from './archive';
 import { requestFromFeedId } from './feed-id';
 import { t } from '../i18n';
 import { chronological } from './order';
+import { workerBusyMs } from './proxy-chain';
 import { resolveFeed } from './resolve';
 import { getCachedFeed, putCachedFeed } from '../storage/db';
-import { refreshSubscription } from '../storage/subscriptions';
+import { refreshSubscription, subscriptions } from '../storage/subscriptions';
 import { isPlayed } from '../storage/played';
 import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from '../state/settings';
@@ -159,6 +160,25 @@ onEpisodeRemap((feedId, pairs) => {
       ),
     );
   }
+});
+
+/**
+ * A show that is no longer followed takes its news with it, and the mark of
+ * where it was up to: followed again months later, it would otherwise announce
+ * everything in between.
+ */
+let followed = new Set<string>();
+subscriptions.subscribe((subs) => {
+  const now = new Set(subs.map((s) => String(s.id)));
+  const dropped = new Set([...followed].filter((id) => !now.has(id)));
+  followed = now;
+  if (!dropped.size) return;
+  if (inbox().some((i) => dropped.has(i.feedId))) {
+    persistInbox(inbox().filter((i) => !dropped.has(i.feedId)));
+  }
+  const marked = [...dropped].filter((id) => id in seen);
+  for (const id of marked) delete seen[id];
+  if (marked.length) persistSeen();
 });
 
 function persistInbox(list: InboxItem[]): void {
@@ -447,7 +467,17 @@ async function runSweep(
     const settled: Array<InboxItem[] | null> = [];
     const queue = due.entries();
     const lane = async (): Promise<void> => {
-      for (const [i, sub] of queue) settled[i] = await checkFeed(sub, now);
+      for (const [i, sub] of queue) {
+        let items = await checkFeed(sub, now);
+        // A long list of shows spends the Worker's budget for the minute, and
+        // the rest of it used to be reported as unreachable.
+        const pause = items ? 0 : workerBusyMs();
+        if (pause) {
+          await new Promise((done) => setTimeout(done, pause));
+          items = await checkFeed(sub, now);
+        }
+        settled[i] = items;
+      }
     };
     await Promise.all(Array.from({ length: CONCURRENCY }, lane));
     for (const items of settled) {

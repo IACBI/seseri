@@ -52,6 +52,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('gives up on an Apple that never answers', async () => {
+  vi.stubEnv('VITE_API_BASE', '');
+  vi.resetModules();
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        }),
+    ),
+  );
+  const { itunesFetch } = await import('./proxy-chain');
+  const outcome = itunesFetch(LOOKUP).then(
+    () => 'answered',
+    () => 'gave up',
+  );
+  await vi.advanceTimersByTimeAsync(60_000);
+  vi.useRealTimers();
+  await expect(Promise.race([outcome, Promise.resolve('still waiting')])).resolves.toBe('gave up');
+});
+
 describe('itunesFetch and an Apple that refuses the Worker', () => {
   it.each([403, 429])('skips the Worker after it reports upstream %s', async (status) => {
     const calls = network(() => refused(status));

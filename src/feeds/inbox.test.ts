@@ -11,7 +11,7 @@
  *   - A feed must not re-announce what it already announced. The sweep runs on
  *     every app open and on every return to the foreground.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Episode, ResolvedFeed, Subscription } from './types';
 
 const resolveFeed = vi.hoisted(() => vi.fn());
@@ -28,6 +28,11 @@ vi.mock('../storage/db', () => ({
   listDownloads: async () => [],
 }));
 vi.mock('../player/download-jobs', () => ({ startDownload }));
+let busyMs = 0;
+vi.mock('./proxy-chain', async (original) => ({
+  ...(await original<typeof import('./proxy-chain')>()),
+  workerBusyMs: () => busyMs,
+}));
 
 import {
   CHECK_EVERY_MS,
@@ -47,6 +52,7 @@ import { applyLang } from '../i18n';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { loadProgress } from '../storage/progress';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
+import { subscriptions } from '../storage/subscriptions';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -242,6 +248,73 @@ describe('failures are not news', () => {
     expect(resolveFeed).not.toHaveBeenCalled();
     expect(result.checked).toBe(0);
     expect(result.failed).toBe(0);
+  });
+});
+
+describe('a sweep the Worker has told to slow down', () => {
+  afterEach(() => {
+    busyMs = 0;
+    vi.useRealTimers();
+  });
+
+  it('waits and asks again instead of calling the rest unreachable', async () => {
+    vi.useFakeTimers();
+    resolveFeed.mockImplementationOnce(async () => {
+      busyMs = 30_000;
+      throw new Error('fetch failed');
+    });
+    resolveFeed.mockResolvedValue(feed('f1', episodes(2)));
+
+    const sweep = sweepSubscriptions([sub('f1')], { now: NOW });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(resolveFeed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await sweep).toMatchObject({ checked: 1, failed: 0 });
+    expect(resolveFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks a second time only', async () => {
+    vi.useFakeTimers();
+    busyMs = 30_000;
+    resolveFeed.mockRejectedValue(new Error('fetch failed'));
+    const sweep = sweepSubscriptions([sub('f1')], { now: NOW });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await sweep).toMatchObject({ checked: 0, failed: 1 });
+    expect(resolveFeed).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a show that is no longer followed', () => {
+  const grown = (): ResolvedFeed => feed('f1', [...episodes(2), ...episodes(1, 'new')]);
+
+  it('takes its news with it, and announces nothing old when followed again', async () => {
+    subscriptions.set([sub('f1'), sub('f2')]);
+    resolveFeed.mockImplementation(async (req: { id: string }) => feed(req.id, episodes(2)));
+    await sweepSubscriptions([sub('f1'), sub('f2')], { now: NOW });
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, [
+        ...episodes(2),
+        {
+          trackId: req.id + '-new',
+          trackName: 'New',
+          releaseDate: new Date(NOW).toUTCString(),
+          episodeUrl: 'https://cdn.example.com/new.mp3',
+          trackTimeMillis: 1000,
+        },
+      ]),
+    );
+    const later = NOW + CHECK_EVERY_MS + 1;
+    await sweepSubscriptions([sub('f1'), sub('f2')], { now: later });
+    expect(inbox().map((i) => i.feedId).sort()).toEqual(['f1', 'f2']);
+
+    subscriptions.set([sub('f2')]);
+    expect(inbox().map((i) => i.feedId)).toEqual(['f2']);
+
+    subscriptions.set([sub('f1'), sub('f2')]);
+    resolveFeed.mockImplementation(async () => grown());
+    await sweepSubscriptions([sub('f1')], { now: later + CHECK_EVERY_MS + 1, force: true });
+    expect(inbox().map((i) => i.feedId)).toEqual(['f2']);
+    subscriptions.set([]);
   });
 });
 
