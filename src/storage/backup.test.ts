@@ -8,9 +8,9 @@
  * nothing looks wrong.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
-import { BACKUP_KEYS, exportBackup, restoreBackup } from './backup';
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../state/settings';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BACKUP_KEYS, exportBackup, isBackup, restoreBackup } from './backup';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, settings } from '../state/settings';
 import { loadProgress, saveProgressNow } from './progress';
 
 const NOW = 1_700_000_000_000;
@@ -28,6 +28,7 @@ function seedSyncedDevice(): void {
   localStorage.setItem('pp_played_rm', JSON.stringify({ '222': NOW }));
   localStorage.setItem('pp_feed_speed', JSON.stringify({ f1: 1.5 }));
   localStorage.setItem('pp_feed_trim', JSON.stringify({ f1: { intro: 30, outro: 15 } }));
+  localStorage.setItem('pp_sort_auto', 'true');
 }
 
 /** What a backup taken before sync existed looks like: values, no stamps. */
@@ -95,6 +96,63 @@ describe('restoreBackup', () => {
 
     expect(restoreBackup(text)).toBe(false);
     expect(JSON.parse(localStorage.getItem('pp_prog') ?? '{}')).toEqual({ '111': 900 });
+  });
+});
+
+describe('a damaged file', () => {
+  it.each([
+    ['a string where the subscriptions go', { pp_favs: 'broken' }],
+    ['subscriptions none of which can be read', { pp_favs: [null, 'x', {}] }],
+    ['a list where the positions go', { pp_favs: [], pp_prog: [1, 2] }],
+    ['a queue of something else', { pp_prog: {}, pp_queue: [{ id: 1 }] }],
+    ['settings that are a number', { pp_settings: 3, pp_prog: {} }],
+  ])('with %s is refused whole', (_label, file) => {
+    seedSyncedDevice();
+    const before = { ...localStorage };
+
+    expect(restoreBackup(JSON.stringify(file))).toBe(false);
+    expect(isBackup(JSON.stringify(file))).toBe(false);
+    expect({ ...localStorage }).toEqual(before);
+  });
+});
+
+describe('a backup that does not fit', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('leaves everything as it was and says it was not restored', () => {
+    seedSyncedDevice();
+    localStorage.setItem('pp_last_f1', '111');
+    const before = { ...localStorage };
+    const file = JSON.stringify({
+      pp_favs: [{ id: 'f2', name: 'B', artist: '', art: '' }],
+      pp_prog: { '999': 1 },
+      pp_queue: [],
+      lastPlayed: { f2: '999' },
+    });
+    const real = Storage.prototype.setItem;
+    let writes = 0;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k, v) {
+      if (++writes === 3) throw new DOMException('full', 'QuotaExceededError');
+      real.call(this, k, v);
+    });
+
+    expect(restoreBackup(file)).toBe(false);
+    expect(isBackup(file)).toBe(true);
+    expect({ ...localStorage }).toEqual(before);
+  });
+});
+
+describe('the default sort order', () => {
+  it('stays "oldest first" on the new device when that was a choice', () => {
+    localStorage.setItem('pp_settings', JSON.stringify({ ...DEFAULT_SETTINGS, defaultSort: 'asc' }));
+    localStorage.setItem('pp_sort_auto', 'true');
+    const file = exportBackup();
+    localStorage.clear();
+
+    expect(restoreBackup(file)).toBe(true);
+    expect(settings().defaultSort).toBe('asc');
   });
 });
 

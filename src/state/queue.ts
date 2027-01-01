@@ -62,15 +62,11 @@ export function setQueueStamped(list: QueueItem[], at: number): void {
   local.set(AT_KEY, at);
 }
 
-/** Restore the persisted queue. Malformed entries are dropped, not thrown on. */
-export function loadQueue(): void {
-  const saved = local.get<unknown>(STORE_KEY, []);
-  if (!Array.isArray(saved)) {
-    queue.set([]);
-    return;
-  }
+/** The entries of a stored queue that can be used. Drops the rest, never throws. */
+export function sanitizeQueue(raw: unknown): QueueItem[] {
+  if (!Array.isArray(raw)) return [];
   const clean: QueueItem[] = [];
-  for (const row of saved) {
+  for (const row of raw) {
     if (!row || typeof row !== 'object') continue;
     const r = row as Partial<QueueItem>;
     if (typeof r.feedId !== 'string' || typeof r.trackId !== 'string') continue;
@@ -83,7 +79,11 @@ export function loadQueue(): void {
       feedName: typeof r.feedName === 'string' ? r.feedName : '',
     });
   }
-  queue.set(clean);
+  return clean;
+}
+
+export function loadQueue(): void {
+  queue.set(sanitizeQueue(local.get<unknown>(STORE_KEY, [])));
   const at = local.get<unknown>(AT_KEY, 0);
   queueAt = typeof at === 'number' && Number.isFinite(at) ? at : 0;
 }

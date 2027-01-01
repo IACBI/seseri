@@ -218,13 +218,18 @@ export function lastPlayedPointers(): Record<string, string> {
   return out;
 }
 
-/** Replace the stored pointers with a backup's, dropping whatever does not fit. */
-export function restoreLastPlayed(pointers: object): void {
-  for (const feedId of pointerFeeds()) local.remove(LAST_PREFIX + feedId);
+/**
+ * The writes that replace the stored pointers with a backup's, for
+ * `local.writeAll`. Whatever does not fit is left out.
+ */
+export function pointerWrites(pointers: object): Map<string, string | null> {
+  const writes = new Map<string, string | null>();
+  for (const feedId of pointerFeeds()) writes.set(LAST_PREFIX + feedId, null);
   for (const [feedId, ep] of Object.entries(pointers)) {
     if (!feedId || feedId === 'at' || feedId === 'feed') continue;
-    if (typeof ep === 'string' && ep) local.rawSet(LAST_PREFIX + feedId, ep);
+    if (typeof ep === 'string' && ep) writes.set(LAST_PREFIX + feedId, ep);
   }
+  return writes;
 }
 
 /**

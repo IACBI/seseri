@@ -34,7 +34,7 @@ import {
 import { clearFeedTrims, feedTrimCount, feedTrimRevision } from '../../state/feed-trim';
 import { saveProgressNow } from '../../storage/progress';
 import { hardReset } from '../../storage/reset';
-import { exportBackup, restoreBackup } from '../../storage/backup';
+import { exportBackup, isBackup, restoreBackup } from '../../storage/backup';
 import { exportOpml, parseOpml, unfollowedEntries } from '../../storage/opml';
 import { addSubscriptions, subscriptions } from '../../storage/subscriptions';
 import { pbSetRate } from '../../player/engine';
@@ -702,7 +702,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     if (!f) return;
     void f.text().then((text) => {
       if (!restoreBackup(text)) {
-        toast(t('json_invalid'), 'error');
+        toast(t(isBackup(text) ? 'json_no_space' : 'json_invalid'), 'error');
         return;
       }
       // Reload rather than re-deriving every signal by hand: the loaders run
