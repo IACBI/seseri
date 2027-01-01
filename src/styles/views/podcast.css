@@ -90,7 +90,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.p-fav:hover { background: color-mix(in srgb, var(--accent) 55%, var(--accent-press)); }
+.p-fav:hover { background: var(--accent-hover); }
 .p-fav.faved {
   background: var(--surface);
   border-color: var(--border-ui);

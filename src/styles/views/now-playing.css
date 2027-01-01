@@ -170,7 +170,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
   transition: transform var(--d-fast) var(--ease-spring), background var(--d-fast) var(--ease-smooth);
 }
 .np-play svg { inline-size: 28px; block-size: 28px; }
-.np-play:hover { background: color-mix(in srgb, var(--accent) 55%, var(--accent-press)); }
+.np-play:hover { background: var(--accent-hover); }
 .np-play:active { transform: scale(0.95); }
 
 /* ─ Volume row ─

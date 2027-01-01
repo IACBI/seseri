@@ -18,6 +18,12 @@
   }
   .range::-webkit-slider-thumb { background: ButtonText; border: 1px solid Canvas; }
   .range::-moz-range-thumb { background: ButtonText; border: 1px solid Canvas; }
+  .range:focus-visible { outline-color: Highlight; }
+  /* Silent: an empty track, whatever level it will come back to. */
+  .is-muted .range::-webkit-slider-runnable-track { background: GrayText; }
+  .is-muted .range::-moz-range-track { background: GrayText; }
+  .is-muted .range::-webkit-slider-thumb { background: ButtonText; }
+  .is-muted .range::-moz-range-thumb { background: ButtonText; }
   /* Selected was said with a wash and a colour, and both are gone here. */
   .p-mode.active,
   .nav-item.active,
@@ -45,6 +51,10 @@
     border: 2px solid ButtonText;
   }
   .s-color-swatch.active { outline: 3px solid Highlight; outline-offset: 2px; }
+  .s-color-swatch:focus-visible { outline: 3px dashed CanvasText; outline-offset: 2px; }
+  /* Its ring is a shadow, which is not drawn here. */
+  .lang-menu-opt:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .lang-menu-opt.selected:focus-visible { outline-color: HighlightText; }
   .signal-base i, .mini-progress-track, .home-progress, .ep-progress {
     forced-color-adjust: none;
     background: GrayText;

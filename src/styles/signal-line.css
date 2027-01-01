@@ -330,7 +330,7 @@ select.mini-wide2 { display: none; }
   transition: transform var(--d-fast) var(--ease-spring), background var(--d-fast) var(--ease-smooth);
 }
 .mini-play svg { inline-size: 19px; block-size: 19px; }
-.mini-play:hover { background: color-mix(in srgb, var(--accent) 55%, var(--accent-press)); }
+.mini-play:hover { background: var(--accent-hover); }
 .mini-play:active { transform: scale(0.92); }
 
 /* ─ Marquee edge fade (ui/marquee.ts switches --fade-s / --fade-e) ─

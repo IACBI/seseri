@@ -126,6 +126,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         {
           className: 'btn btn-primary home-first-cta',
           type: 'button',
+          dataset: { act: 'find' }, // what keeps the focus on it when Home is drawn again
           on: { click: () => deps.openSearch() },
         },
         icon('ic-search'),

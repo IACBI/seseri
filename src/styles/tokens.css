@@ -17,6 +17,7 @@
   --accent: #f2a33c;
   /* the accent held down; the button's label clears AA on it as well */
   --accent-press: #bd7f2f;
+  --accent-hover: color-mix(in srgb, var(--accent) 55%, var(--accent-press));
   --accent-soft: rgba(242,163,60,0.10);
   --accent-text: #1a1510;
   /* accent for text and rings: JS recomputes it per theme for >=4.5:1 */
@@ -109,7 +110,7 @@
    face that breaks their joins. It still draws the digits. */
 :root:lang(ar) { --font-mono: 'Spline Sans Mono', system-ui, sans-serif; }
 
-/* Without color-mix the bars would have no background at all. */
+/* Without color-mix these would be no colour at all. */
 @supports not (color: color-mix(in srgb, red, blue)) {
-  :root { --bar: var(--bg2); }
+  :root { --bar: var(--bg2); --accent-hover: var(--accent-press); }
 }

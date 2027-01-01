@@ -31,7 +31,7 @@
   color: var(--accent-text);
   font-weight: 600;
 }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 55%, var(--accent-press)); }
+.btn-primary:hover { background: var(--accent-hover); }
 .btn-primary:active { background: var(--accent-press); }
 .btn-quiet {
   padding: 0 var(--s-3);

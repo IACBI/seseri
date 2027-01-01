@@ -77,6 +77,18 @@ afterEach(() => {
 /** `aria-disabled`: the button keeps the focus of whoever pressed it. */
 const busy = (): boolean => button.getAttribute('aria-disabled') === 'true';
 
+describe('coming to Search again after a show was opened from it', () => {
+  it('puts the keyboard in the box, not on the old result', async () => {
+    search('hello');
+    pending[0]?.resolve([ROW]);
+    await vi.advanceTimersByTimeAsync(0);
+    const row = list.querySelector<HTMLElement>('.row');
+    expect(row).not.toBeNull();
+    row?.click();
+    expect(view.focusTarget?.()).toBe(input);
+  });
+});
+
 describe('a search that never answers', () => {
   it('ends in an error with the button usable again', async () => {
     search('history');
