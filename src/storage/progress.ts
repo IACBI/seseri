@@ -202,6 +202,11 @@ export function getLastPlayed(feedId: string): string | null {
   return local.rawGet(LAST_PREFIX + feedId);
 }
 
+/** When this feed was last played; 0 when that was before it was recorded. */
+export function lastPlayedAt(feedId: string): number {
+  return lastAt[feedId] ?? 0;
+}
+
 export function setLastPlayed(feedId: string, episodeId: string): void {
   local.rawSet(LAST_PREFIX + feedId, episodeId);
   lastAt[feedId] = Date.now();

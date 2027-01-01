@@ -8,7 +8,7 @@ import type { Episode, FeedMeta, FeedRequest, Subscription } from '../../feeds/t
 import { feedIdOf, requestFromFeedId } from '../../feeds/feed-id';
 import { subscriptions } from '../../storage/subscriptions';
 import { isPlayed } from '../../storage/played';
-import { getLastPlayed, getProgress } from '../../storage/progress';
+import { getLastPlayed, getProgress, lastPlayedAt } from '../../storage/progress';
 import { getCachedFeed, getResume } from '../../storage/db';
 import { local } from '../../storage/local';
 
@@ -36,7 +36,8 @@ export interface ContinueItem {
  * Collect resumable episodes across subscribed feeds using ONLY cached data:
  * for each subscription → getLastPlayed(feedId) → getProgress(episodeId) →
  * episode metadata from getCachedFeed(feedId). Feeds never cached are skipped
- * (no network). Sorted most-recently-meaningful first, capped at `limit`.
+ * (no network). The show opened last comes first, then the others by when they
+ * were played; capped at `limit`.
  */
 export async function continueListening(limit = 6): Promise<ContinueItem[]> {
   const out: ContinueItem[] = [];
@@ -64,7 +65,10 @@ export async function continueListening(limit = 6): Promise<ContinueItem[]> {
       return req ? buildItem(String(sub.id), req, sub) : Promise.resolve(null);
     }),
   );
-  subs.forEach((sub, i) => collect(built[i] ?? null, String(sub.id)));
+  built
+    .filter((item) => item !== null)
+    .sort((a, b) => lastPlayedAt(feedIdOf(b.req)) - lastPlayedAt(feedIdOf(a.req)))
+    .forEach((item) => collect(item, feedIdOf(item.req)));
 
   return out.slice(0, limit);
 }

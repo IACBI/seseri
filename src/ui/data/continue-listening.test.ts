@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   lastFeed: null as FeedRequest | null,
   /** feedId → last-played episodeId */
   lastPlayed: new Map<string, string>(),
+  /** feedId → when it was played */
+  playedAt: new Map<string, number>(),
   /** episodeId → saved seconds */
   progress: new Map<string, number>(),
   /** feedId → CachedFeed */
@@ -31,6 +33,7 @@ vi.mock('../../storage/subscriptions', () => ({
 }));
 
 vi.mock('../../storage/progress', () => ({
+  lastPlayedAt: (feedId: string) => state.playedAt.get(feedId) ?? 0,
   getLastPlayed: vi.fn((feedId: string) => state.lastPlayed.get(feedId) ?? null),
   getProgress: vi.fn((id: string) => state.progress.get(id) ?? 0),
 }));
@@ -156,6 +159,18 @@ describe('continueListening — ordering & dedupe', () => {
 });
 
 describe('continueListening — limit', () => {
+  it('keeps the shows heard last when there are more than fit', async () => {
+    for (const [i, id] of ['100', '200', '300', '400'].entries()) {
+      seedFeed(id, { lastPlayed: 'e' + id, progressSec: 42 });
+      state.playedAt.set(id, [20, 40, 10, 30][i] as number);
+    }
+    state.subs = ['100', '200', '300', '400'].map(meta);
+
+    const out = await continueListening(3);
+    expect(out.map((i) => i.feed.id)).toEqual(['200', '400', '100']);
+    state.playedAt.clear();
+  });
+
   it('caps the result at the requested limit', async () => {
     for (const id of ['100', '200', '300', '400']) {
       seedFeed(id, { lastPlayed: 'e' + id, progressSec: 42 });

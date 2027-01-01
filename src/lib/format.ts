@@ -49,6 +49,7 @@ export function fmtDate(s: string): string {
 export function fmtDur(ms: number): string {
   if (!ms) return '';
   const s = Math.floor(ms / 1000);
+  if (s > 0 && s < 60) return t('unit_sec', s);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return h > 0 ? `${h}${t('dur_h')} ${String(m).padStart(2, '0')}${t('dur_m')}` : `${m}${t('dur_m')}`;
