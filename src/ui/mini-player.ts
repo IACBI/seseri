@@ -21,9 +21,6 @@ import { must } from './shell';
  * scrubber, sleep timer and queue.
  */
 
-/** Slim frequency-line bars drawn on the mini dock (animated via CSS while
- * body.is-playing; a clean static line when paused or under reduced motion). */
-const MINI_BARS = 24;
 export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () => void }): void {
   const { playback } = deps;
   const main = must('miniMain');
@@ -42,11 +39,6 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
   const expand = must<HTMLButtonElement>('miniExpand');
   const scrub = must('miniScrub');
   const progress = must('miniProgress');
-  const signal = must('miniSignal');
-
-  const bars = document.createDocumentFragment();
-  for (let i = 0; i < MINI_BARS; i++) bars.appendChild(document.createElement('i'));
-  signal.replaceChildren(bars);
 
   for (const v of SPEEDS) {
     const o = document.createElement('option');
@@ -113,7 +105,7 @@ export function initMiniPlayer(deps: { playback: PlaybackController; onOpen: () 
   onEngine((e) => {
     switch (e.type) {
       case 'play':
-        // Own body.is-playing so the frequency line animates regardless of
+        // Own body.is-playing so the level meter in the list moves regardless of
         // which module drove playback (idempotent add/remove — safe to share).
         document.body.classList.add('is-playing');
         setIcon(true);

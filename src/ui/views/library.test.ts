@@ -35,6 +35,7 @@ const show = (n: number) => ({ id: String(n), name: 'Show ' + n, artist: '', art
 
 const playEpisode = vi.fn<(req: FeedRequest, trackId: string) => void>();
 const openQueue = vi.fn();
+const openSearch = vi.fn();
 let view: View;
 
 const all = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
@@ -55,9 +56,26 @@ beforeEach(async () => {
   queue.set([]);
   document.body.innerHTML = '<div id="app"></div>';
   renderShell(document.getElementById('app') as HTMLElement);
-  view = initLibraryView({ openFeed: vi.fn(), playEpisode, openQueue });
+  view = initLibraryView({ openFeed: vi.fn(), playEpisode, openQueue, openSearch });
   view.onShow?.();
   await settle();
+});
+
+describe('a library with nothing in it', () => {
+  it('offers the way to the first show', () => {
+    subscriptions.set([]);
+    nth('#lib-panel-subs .btn-primary', 0).click();
+    expect(openSearch).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a show from a source the app no longer reads', () => {
+  it('has no row, and stays stored', () => {
+    const retired = { ...show(3), id: 'yt:channel:abc' };
+    subscriptions.set([show(1), retired]);
+    expect(all('.lib-sub-row').map((r) => r.dataset.key)).toEqual([show(1).id]);
+    expect(subscriptions()).toContain(retired);
+  });
 });
 
 describe('a downloaded episode', () => {

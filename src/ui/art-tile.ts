@@ -9,6 +9,7 @@
  */
 
 import { artAt, artSrcset } from '../lib/art';
+import { brandMark } from './brand-mark';
 import { h } from './h';
 
 /** `.row-art` — 44px in controls.css. Search, continue-listening, library rows. */
@@ -39,7 +40,8 @@ export function dprWidths(px: number): number[] {
  */
 export function artTile(className: string, url: string | undefined | null, px: number): HTMLElement {
   const src = artAt(url, px);
-  if (!src) return h('div', { className });
+  const none = (): HTMLElement => h('div', { className: className + ' art-none' }, brandMark());
+  if (!src) return none();
 
   const img = h('img', {
     className,
@@ -53,6 +55,6 @@ export function artTile(className: string, url: string | undefined | null, px: n
     img.sizes = `${px}px`;
   }
   // A dead CDN URL should look like missing art, not like a broken image.
-  img.addEventListener('error', () => img.replaceWith(h('div', { className })), { once: true });
+  img.addEventListener('error', () => img.replaceWith(none()), { once: true });
   return img;
 }

@@ -23,7 +23,7 @@ const MIN_OVERFLOW_PX = 6;
 /** Width of the fade on the edge that is cutting text off. */
 const FADE_PX = 14;
 /** How long a fade takes to come or go: `--d-slow`, which signal-line.css uses. */
-const FADE_MS = 420;
+const FADE_MS = 300;
 
 export interface Marquee {
   /** Replace the text, then re-measure and restart the drift if it overflows. */

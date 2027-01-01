@@ -2,30 +2,31 @@
    markup keeps working via controls.css; view-specific layout here.
    Tokens only, logical properties only. */
 
-.settings-inner {
-  max-width: 640px;
-}
+.s-section + .s-section { margin-block-start: var(--s-7); }
 
-.s-section {
-  margin-block-end: var(--s-6);
-}
-.s-section:last-child {
-  margin-block-end: 0;
-}
-
-/* Small-caps section label, echoing controls.css .search-hint. An h2 now:
-   the display face, UA margins and line-height are reset to the old div's. */
+/* The same heading as above any list (controls.css .search-hint). */
 .s-section-title {
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: inherit;
-  text-transform: uppercase;
-  color: var(--text3);
-  margin-block: 0 var(--s-2);
-  padding-block-end: var(--s-2);
-  border-block-end: 1px solid var(--border);
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  margin-block-end: var(--s-2);
+}
+/* On a window with room for it the heading stands beside its settings, and
+   which section a row belongs to is never a screen away. */
+@media (min-width: 1200px) {
+  .s-section {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr);
+    column-gap: var(--s-6);
+  }
+  .s-section > * { grid-column: 2; }
+  .s-section > .s-section-title {
+    grid-column: 1;
+    /* Spans the rows beside it instead of stretching the first of them. */
+    grid-row: 1 / span 20;
+    align-self: start;
+    padding-block-start: var(--s-4);
+  }
 }
 
 /* Setting row: label block on the start, control on the end */
@@ -34,11 +35,15 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s-4);
-  min-block-size: 44px;
-  padding-block: var(--s-1);
+  min-block-size: 56px;
+  padding-block: var(--s-2);
+  border-block-end: 1px solid var(--border);
 }
+.s-section > .s-row:last-child { border-block-end: 0; }
+/* The swatches belong to the label over them. */
+.s-row:has(+ .s-color-row) { border-block-end: 0; }
 .s-label {
-  font-size: var(--player-font-size);
+  font-size: var(--fs-md);
   color: var(--text);
 }
 .s-sublabel {
@@ -57,7 +62,7 @@
   justify-content: center;
   flex: 1;
 }
-.s-row .s-select {
+.s-row .seri-select {
   /* Gives way only once the label is down to its longest word: at 320px a
      long option pushed the row off the screen. */
   flex: 0 1 auto;
@@ -72,7 +77,8 @@
   flex-wrap: wrap;
   /* 16px apart, so the 44px targets below meet rather than overlap. */
   gap: var(--s-4);
-  padding-block: var(--s-2) var(--s-4);
+  padding-block: 0 var(--s-4);
+  border-block-end: 1px solid var(--border);
 }
 .s-color-swatch {
   position: relative;
@@ -109,27 +115,24 @@
     0 0 0 2px var(--accent-ink);
 }
 
-/* Data section: frequent actions first; the destructive ones sit behind a rule
-   and a larger gap so a thumb aimed at "Export" cannot land on "Delete". */
+/* Actions side by side, each as wide as what it says. The destructive ones sit
+   behind a rule and a larger gap so a thumb aimed at "Export" cannot land on
+   "Delete". */
 .s-data-btns {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--s-2);
-  margin-block-start: var(--s-3);
-}
-.s-data-btns .s-btn {
-  justify-content: flex-start;
+  margin-block-start: var(--s-4);
 }
 .s-data-btns.is-danger {
-  gap: var(--s-3);
   margin-block-start: var(--s-5);
-  padding-block-start: var(--s-4);
+  padding-block-start: var(--s-3);
   border-block-start: 1px solid var(--border);
 }
-.s-data-btns .s-btn .icon {
-  inline-size: 16px;
-  block-size: 16px;
-}
+/* Text only, so the label and not the box lines up with the text above, on
+   whichever line it lands. */
+.s-data-btns.is-danger { column-gap: 0; }
+.s-data-btns.is-danger .btn { margin-inline: calc(-1 * var(--s-3)) var(--s-5); }
 
 /* Cross-device sync: the code is read aloud and retyped, so it gets a mono
    face and generous tracking rather than the body font. */
@@ -139,8 +142,7 @@
   letter-spacing: 0.08em;
   color: var(--text);
   background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   padding: var(--s-1) var(--s-2);
   user-select: all;
   overflow-wrap: anywhere;
@@ -151,14 +153,4 @@
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text);
-  background: var(--surface2);
-  border: 1px solid var(--border-ui);
-  border-radius: var(--r-sm);
-  padding: var(--s-2);
-  min-block-size: 44px;
-}
-.sync-input:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 2px;
 }

@@ -22,6 +22,7 @@ import { stateBox } from '../states';
 import { fmtDate, fmtDur } from '../../lib/format';
 import { artAt, artSrcset } from '../../lib/art';
 import { dprWidths, HEADER_ART_PX } from '../art-tile';
+import { brandMark } from '../brand-mark';
 import { currentLang, t } from '../../i18n';
 import { getProgress } from '../../storage/progress';
 import { isExplicitlyUnplayed, isPlayed } from '../../storage/played';
@@ -60,7 +61,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     <div class="view-inner p-inner">
       <div class="p-header">
         <button class="icon-btn p-back" id="backBtn" data-i18n-aria="btn_back" aria-label="Geri"><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-back"/></svg></button>
-        <div class="p-art"><img id="pThumb" alt="" loading="lazy" decoding="async" hidden /></div>
+        <div class="p-art art-none"><img id="pThumb" alt="" loading="lazy" decoding="async" hidden /></div>
         <div class="p-meta">
           <h1 class="p-title" id="pTitle" dir="auto" tabindex="-1">—</h1>
           <div class="p-author" id="pAuthor" dir="auto"></div>
@@ -99,6 +100,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   const titleEl = q('pTitle');
   const authorEl = q('pAuthor');
   const thumbEl = q<HTMLImageElement>('pThumb');
+  thumbEl.before(brandMark());
   const countEl = q('pEpCount');
   const countUnitEl = q('pEpUnit');
   const countWrap = q('pCount');
@@ -433,7 +435,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     const btn = h(
       'button',
       {
-        className: 's-btn ep-more',
+        className: 'btn btn-quiet ep-more',
         type: 'button',
         on: { click: () => grow() },
       },

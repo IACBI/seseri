@@ -26,7 +26,11 @@ symbol * {
   display: flex;
   flex: 1;
   min-height: 0;
+  /* Installed on iOS the page reaches under the status bar. The offline strip
+     sits above the frame and keeps clear of it on its own. */
+  padding-block-start: env(safe-area-inset-top, 0px);
 }
+body:has(.offline-banner:not([hidden])) .app-frame { padding-block-start: 0; }
 
 /* ───────────────────────── main / views ───────────────────────── */
 .app-main {
@@ -45,13 +49,17 @@ symbol * {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   /* room for the mini dock + tab bar (mobile) — desktop overrides below */
-  padding-block-end: calc(var(--tabbar-h) + var(--mini-h) + env(safe-area-inset-bottom, 0px) + var(--s-4));
+  --covered: calc(var(--tabbar-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px));
+  padding-block-end: calc(var(--covered) + var(--s-5));
+  /* The same for what the browser scrolls to by itself: a control reached with
+     Tab used to stop underneath the dock. */
+  scroll-padding-block: var(--s-4) calc(var(--covered) + var(--s-4));
 }
-.view[hidden] { display: none; }
+body.has-track { --dock-h: var(--mini-h); }
 
 /* Shared content column inside a view */
 .view-inner {
-  max-width: 720px;
+  max-width: var(--col);
   margin-inline: auto;
   padding: var(--s-5) var(--s-4);
   padding-inline: max(var(--s-4), var(--safe-start)) max(var(--s-4), var(--safe-end));
@@ -60,8 +68,9 @@ symbol * {
 /* View headline convention */
 .view-title {
   font-family: var(--font-display);
-  font-size: var(--fs-xl);
+  font-size: var(--fs-2xl);
   font-weight: 700;
+  line-height: 1.15;
   letter-spacing: -0.02em;
   margin-block-end: var(--s-4);
 }
@@ -76,8 +85,7 @@ symbol * {
 /* ───────────────────────── navigation ─────────────────────────── */
 .app-nav {
   z-index: var(--z-nav);
-  background: var(--glass);
-  backdrop-filter: blur(18px);
+  background: var(--bg2);
 }
 .nav-brand { display: none; }
 .nav-collapse { display: none; }
@@ -121,7 +129,7 @@ symbol * {
     position: fixed;
     inset-inline: 0;
     inset-block-end: 0;
-    border-block-start: 1px solid var(--hairline);
+    border-block-start: 1px solid var(--border);
     padding-block-end: env(safe-area-inset-bottom, 0px);
     padding-inline: var(--safe-start) var(--safe-end);
   }
@@ -146,14 +154,12 @@ symbol * {
   .app-nav {
     position: absolute;
     inset-block: 0;
-    inset-inline-start: 0;
+    inset-inline-start: var(--safe-start);
     inline-size: var(--nav-w);
     display: flex;
     flex-direction: column;
     padding: var(--s-5) var(--s-3);
     border-inline-end: 1px solid var(--border);
-    background: var(--bg2);
-    backdrop-filter: none;
     /* x clips the labels while the rail is narrow; y keeps the destinations
        reachable if the window is ever shorter than the list. */
     overflow-x: hidden;
@@ -161,7 +167,7 @@ symbol * {
     transition: inline-size var(--d-base) var(--ease-out), box-shadow var(--d-base) var(--ease-out);
   }
   .app-main {
-    margin-inline-start: var(--nav-w);
+    margin-inline-start: calc(var(--nav-w) + var(--safe-start));
     transition: margin-inline-start var(--d-base) var(--ease-out);
   }
   .nav-brand {
@@ -176,7 +182,7 @@ symbol * {
   }
   /* flex-shrink: the wordmark stays in the flow while the rail is narrow, and
      would otherwise squeeze the mark off its centre before being clipped. */
-  .nav-brand-logo { width: 28px; height: 28px; color: var(--accent); flex-shrink: 0; }
+  .nav-brand-logo { width: 28px; height: 28px; color: var(--accent-ink); flex-shrink: 0; }
   .nav-brand-name {
     font-family: var(--font-display);
     font-size: 19px;
@@ -193,7 +199,8 @@ symbol * {
     gap: var(--s-3);
     /* 17px lines the icon up with the brand mark's centre, in both widths, so
        expanding the rail does not shift the icons under the pointer. */
-    padding: 0 var(--s-3) 0 17px;
+    padding-block: 0;
+    padding-inline: 17px var(--s-3);
     font-size: var(--fs-md);
     inline-size: 100%;
   }
@@ -206,14 +213,17 @@ symbol * {
   /* The column keeps the place it has beside the open rail for as long as
      the window has room for it, so collapsing, peeking and expanding never
      move the page. The offset grows as the rail shrinks, on the same curve,
-     and gives way only where the widest column (860px) would not fit — on a
+     and gives way only where the column would not fit — on a
      narrow window, room is what collapsing is for. */
   .view {
-    padding-block-end: calc(var(--mini-h) + env(safe-area-inset-bottom, 0px) + var(--s-4));
-    padding-inline-start: clamp(0px, 100% - 860px, var(--nav-w-full) - var(--nav-w));
+    --covered: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px));
+    padding-inline-start: clamp(0px, 100% - var(--col), var(--nav-w-full) - var(--nav-w));
     transition: padding-inline-start var(--d-base) var(--ease-out);
   }
-  .view-inner { padding: var(--s-6) var(--s-6); }
+  .view-inner {
+    padding-block: var(--s-6);
+    padding-inline: var(--s-6) max(var(--s-6), var(--safe-end));
+  }
 
   /* ─ Collapse toggle ─
      Top of the rail, next to the wordmark: the corner people already look at
@@ -291,11 +301,12 @@ symbol * {
 
 /* ───────────────────── mini-player dock frame ─────────────────── */
 /* Placement only — the mini player's inner look lives in signal-line.css /
-   overlays. Shown while a track is loaded (body.has-track). */
+   overlays. Shown while a track is loaded (body.has-track). It closes up with
+   the edge below it: afloat, it left a strip where the page showed through. */
 .mini-player {
   position: fixed;
-  inset-inline: max(var(--s-2), var(--safe-start)) max(var(--s-2), var(--safe-end));
-  inset-block-end: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--s-2));
+  inset-inline: 0;
+  inset-block-end: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
   block-size: var(--mini-h);
   z-index: var(--z-mini);
   display: none;
@@ -304,9 +315,10 @@ body.has-track .mini-player { display: flex; }
 
 @media (min-width: 900px) {
   .mini-player {
-    inset-inline-start: calc(var(--nav-w) + var(--s-3));
-    inset-inline-end: var(--s-3);
-    inset-block-end: var(--s-3);
+    inset-inline-start: calc(var(--nav-w) + var(--safe-start));
+    inset-block-end: 0;
+    box-sizing: content-box;
+    border-block-end: env(safe-area-inset-bottom, 0px) solid var(--bg2);
     transition: inset-inline-start var(--d-base) var(--ease-out);
   }
 }

@@ -71,7 +71,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_default_speed">Varsayılan Hız</div>
         <div class="s-sublabel" data-i18n="s_speed_sub">Bölümler arası korunur</div>
       </div>
-      <select class="s-select" id="s_defaultSpeed">
+      <select class="seri-select" id="s_defaultSpeed">
         <option value="0.5">0.5×</option>
         <option value="0.75">0.75×</option>
         <option value="1" selected>1×</option>
@@ -88,7 +88,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_feed_speeds">Şova özel hızlar</div>
         <div class="s-sublabel" id="feedSpeedInfo"></div>
       </div>
-      <button class="s-btn" id="btnResetFeedSpeeds" data-i18n="btn_reset_feed_speeds">Sıfırla</button>
+      <button class="btn" id="btnResetFeedSpeeds" data-i18n="btn_reset_feed_speeds">Sıfırla</button>
     </div>
 
     <div class="s-row">
@@ -96,12 +96,12 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_feed_trims">Giriş/kapanış atlamaları</div>
         <div class="s-sublabel" id="feedTrimInfo"></div>
       </div>
-      <button class="s-btn" id="btnResetFeedTrims" data-i18n="btn_reset_feed_trims">Sıfırla</button>
+      <button class="btn" id="btnResetFeedTrims" data-i18n="btn_reset_feed_trims">Sıfırla</button>
     </div>
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_skip_back">Geri Atla (saniye)</div></div>
-      <select class="s-select" id="s_skipBack">
+      <select class="seri-select" id="s_skipBack">
         <option value="5">5s</option>
         <option value="10">10s</option>
         <option value="15" selected>15s</option>
@@ -112,7 +112,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_skip_fwd">İleri Atla (saniye)</div></div>
-      <select class="s-select" id="s_skipForward">
+      <select class="seri-select" id="s_skipForward">
         <option value="10">10s</option>
         <option value="15">15s</option>
         <option value="30" selected>30s</option>
@@ -160,7 +160,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_font_size">Yazı Boyutu</div></div>
-      <select class="s-select" id="s_fontSize">
+      <select class="seri-select" id="s_fontSize">
         <option value="11px" data-i18n="size_small">Küçük</option>
         <option value="13px" selected data-i18n="size_normal">Normal</option>
         <option value="15px" data-i18n="size_large">Büyük</option>
@@ -170,7 +170,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_row_height">Liste Satır Yüksekliği</div></div>
-      <select class="s-select" id="s_rowHeight">
+      <select class="seri-select" id="s_rowHeight">
         <option value="42px" data-i18n="row_compact">Sıkı</option>
         <option value="54px" selected data-i18n="size_normal">Normal</option>
         <option value="66px" data-i18n="row_spacious">Geniş</option>
@@ -179,7 +179,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_theme_label">Karanlık / Açık Tema</div></div>
-      <select class="s-select" id="s_theme">
+      <select class="seri-select" id="s_theme">
         <option value="auto" selected data-i18n="theme_auto">Otomatik (sistem)</option>
         <option value="dark" data-i18n="theme_dark">Karanlık</option>
         <option value="light" data-i18n="theme_light">Açık</option>
@@ -204,7 +204,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_default_sort">Varsayılan Sıralama</div></div>
-      <select class="s-select" id="s_defaultSort">
+      <select class="seri-select" id="s_defaultSort">
         <option value="auto" selected data-i18n="sort_auto">Podcast'e göre (önerilen)</option>
         <option value="asc" data-i18n="sort_asc">Eskiden → Yeniye</option>
         <option value="desc" data-i18n="sort_desc">Yeniden → Eskiye</option>
@@ -224,7 +224,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_prefetch">Çalarken önbelleğe al</div>
         <div class="s-sublabel" data-i18n="s_prefetch_sub">Çalan bölümün yerel bir kopyasını tutar; böylece ekran kilitlendiğinde ses kesilmez. Otomatik olarak silinir.</div>
       </div>
-      <select class="s-select" id="s_prefetchAudio">
+      <select class="seri-select" id="s_prefetchAudio">
         <option value="always" data-i18n="s_prefetch_always">Her zaman</option>
         <option value="wifi" selected data-i18n="s_prefetch_wifi">Yalnızca Wi-Fi</option>
         <option value="never" data-i18n="s_prefetch_never">Asla</option>
@@ -236,7 +236,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_auto_download">Yeni bölümleri indir</div>
         <div class="s-sublabel" data-i18n="s_auto_download_sub">Abone olduğun şovlarda çıkan bölümler arka planda iner; her denetlemede en fazla 5 tanesi.</div>
       </div>
-      <select class="s-select" id="s_autoDownload">
+      <select class="seri-select" id="s_autoDownload">
         <option value="always" data-i18n="s_prefetch_always">Her zaman</option>
         <option value="wifi" data-i18n="s_prefetch_wifi">Yalnızca Wi-Fi</option>
         <option value="never" selected data-i18n="s_prefetch_never">Asla</option>
@@ -291,21 +291,21 @@ const MARKUP = `
       <code class="sync-code" id="syncCode"></code>
     </div>
     <div class="s-row" id="syncLinkRow" hidden>
-      <input class="sync-input" id="syncCodeInput" type="text" autocomplete="off"
+      <input class="text-input sync-input" id="syncCodeInput" type="text" autocomplete="off"
              spellcheck="false" autocapitalize="characters"
              data-i18n-ph="s_sync_code_ph" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
              data-i18n-aria="sync_code_label" aria-label="Eşleştirme kodu">
-      <button class="s-btn" id="btnSyncLinkGo" data-i18n="btn_sync_link_go">Bağlan</button>
+      <button class="btn" id="btnSyncLinkGo" data-i18n="btn_sync_link_go">Bağlan</button>
     </div>
     <div class="s-data-btns">
-      <button class="s-btn" id="btnSyncStart" data-i18n="btn_sync_start">Eşitlemeyi Başlat</button>
-      <button class="s-btn" id="btnSyncLink" aria-expanded="false" aria-controls="syncLinkRow" data-i18n="btn_sync_link">Kod Gir</button>
-      <button class="s-btn" id="btnSyncNow" data-i18n="btn_sync_now">Şimdi Eşitle</button>
-      <button class="s-btn" id="btnSyncCopy" data-i18n="btn_sync_copy">Kodu Kopyala</button>
+      <button class="btn" id="btnSyncStart" data-i18n="btn_sync_start">Eşitlemeyi Başlat</button>
+      <button class="btn" id="btnSyncLink" aria-expanded="false" aria-controls="syncLinkRow" data-i18n="btn_sync_link">Kod Gir</button>
+      <button class="btn" id="btnSyncNow" data-i18n="btn_sync_now">Şimdi Eşitle</button>
+      <button class="btn" id="btnSyncCopy" data-i18n="btn_sync_copy">Kodu Kopyala</button>
     </div>
     <div class="s-data-btns is-danger">
-      <button class="s-btn danger" id="btnSyncUnlink" data-i18n="btn_sync_unlink">Bu Cihazda Durdur</button>
-      <button class="s-btn danger" id="btnSyncForget" data-i18n="btn_sync_forget">Sunucudaki Veriyi Sil</button>
+      <button class="btn btn-quiet btn-danger" id="btnSyncUnlink" data-i18n="btn_sync_unlink">Bu Cihazda Durdur</button>
+      <button class="btn btn-quiet btn-danger" id="btnSyncForget" data-i18n="btn_sync_forget">Sunucudaki Veriyi Sil</button>
     </div>
   </section>
 
@@ -319,18 +319,18 @@ const MARKUP = `
       <span class="s-sublabel" id="storageUsage">—</span>
     </div>
     <div class="s-data-btns">
-      <button class="s-btn" id="btnOpmlExport" data-i18n="btn_opml_export">OPML Dışa Aktar</button>
-      <button class="s-btn" id="btnOpmlImport" data-i18n="btn_opml_import">OPML İçe Aktar</button>
-      <button class="s-btn" id="btnJsonExport" data-i18n="btn_json_export">JSON Yedeği İndir</button>
-      <button class="s-btn" id="btnJsonImport" data-i18n="btn_json_import">JSON Yedeğini Geri Yükle</button>
-      <button class="s-btn" id="btnDiagnostics" data-i18n="btn_diagnostics">Teşhis Bilgisini Kopyala</button>
+      <button class="btn" id="btnOpmlExport" data-i18n="btn_opml_export">OPML Dışa Aktar</button>
+      <button class="btn" id="btnOpmlImport" data-i18n="btn_opml_import">OPML İçe Aktar</button>
+      <button class="btn" id="btnJsonExport" data-i18n="btn_json_export">JSON Yedeği İndir</button>
+      <button class="btn" id="btnJsonImport" data-i18n="btn_json_import">JSON Yedeğini Geri Yükle</button>
+      <button class="btn" id="btnDiagnostics" data-i18n="btn_diagnostics">Teşhis Bilgisini Kopyala</button>
       <input type="file" id="opmlFile" accept=".opml,.xml,text/xml,application/xml" hidden>
       <input type="file" id="jsonFile" accept=".json,application/json" hidden>
     </div>
     <div class="s-data-btns is-danger">
-      <button class="s-btn danger" id="btnClearDownloads"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_downloads">İndirilenleri Sil</span></button>
-      <button class="s-btn danger" id="btnClearProgress"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_progress">Tüm İlerlemeyi Sıfırla</span></button>
-      <button class="s-btn danger" id="btnClearAll"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_all">Tüm Verileri Temizle</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearDownloads"><span data-i18n="btn_clear_downloads">İndirilenleri Sil</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearProgress"><span data-i18n="btn_clear_progress">Tüm İlerlemeyi Sıfırla</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearAll"><span data-i18n="btn_clear_all">Tüm Verileri Temizle</span></button>
     </div>
   </section>
 </div>`;
@@ -473,7 +473,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   // switch's label also flips it (a 44px-tall row is a far easier target than
   // the track).
   for (const row of el.querySelectorAll<HTMLElement>('.s-row')) {
-    const control = row.querySelector<HTMLElement>('.s-toggle input, select.s-select');
+    const control = row.querySelector<HTMLElement>('.s-toggle input, select.seri-select');
     const label = row.querySelector<HTMLElement>('.s-label');
     if (!control || !label) continue;
     label.id ||= 'lbl_' + control.id;
