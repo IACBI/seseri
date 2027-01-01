@@ -113,3 +113,28 @@ describe('itunesFetch and an Apple that refuses the Worker', () => {
     expect(calls).toEqual({ worker: 2, apple: 0 });
   });
 });
+
+it('asks Apple directly when the Worker does not answer, in time for the page', async () => {
+  const { itunesFetch } = await load();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).startsWith(API)
+          ? new Promise((_, reject) =>
+              init?.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              ),
+            )
+          : Promise.resolve(Response.json(APPLE)),
+      ),
+    );
+    const answer = itunesFetch(LOOKUP);
+    // A page gives the whole lookup ten seconds.
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(answer).resolves.toEqual(APPLE);
+  } finally {
+    vi.useRealTimers();
+  }
+});

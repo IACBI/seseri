@@ -525,7 +525,10 @@ export function createPlaybackController(): PlaybackController {
       }
 
       try {
-        const resolved = await resolveFeed(req, { signal: sig });
+        const resolved = await resolveFeed(req, {
+          signal: sig,
+          onListed: () => clearTimeout(timeout),
+        });
         clearTimeout(timeout);
         if (sig.aborted) return;
         applyResolved(resolved, true);

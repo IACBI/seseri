@@ -32,6 +32,7 @@ vi.mock('../player/download-jobs', () => ({ startDownload }));
 import {
   CHECK_EVERY_MS,
   applyAppBadge,
+  autoDownloadsSettled,
   clearInbox,
   dismissInboxItem,
   inbox,
@@ -396,7 +397,11 @@ describe('the newest come first', () => {
 });
 
 describe('auto-download', () => {
-  const publish = (n: number): Promise<void> => publishAll({ f1: published(n) });
+  const publishSettled = async (...args: Parameters<typeof publishAll>): Promise<void> => {
+    await publishAll(...args);
+    await autoDownloadsSettled();
+  };
+  const publish = (n: number): Promise<void> => publishSettled({ f1: published(n) });
   const downloaded = (): string[] =>
     (startDownload.mock.calls as unknown as Array<[Episode, string]>).map((c) =>
       String(c[0].trackId),
@@ -431,7 +436,7 @@ describe('auto-download', () => {
 
   it('picks the newest across all shows, not show by show', async () => {
     settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
-    await publishAll({ f1: published(8, 'daily'), f2: published(1, 'weekly', 20) });
+    await publishSettled({ f1: published(8, 'daily'), f2: published(1, 'weekly', 20) });
     expect(downloaded()).toEqual(['weekly0', 'daily7', 'daily6', 'daily5', 'daily4']);
   });
 
@@ -441,7 +446,7 @@ describe('auto-download', () => {
       feed: { ...feed(id, []), serial: id === 'f1' },
     }));
     // A season at once, and one newer episode of an ordinary show.
-    await publishAll({ f1: published(8, 's'), f2: published(1, 'talk', 20) });
+    await publishSettled({ f1: published(8, 's'), f2: published(1, 'talk', 20) });
     expect(downloaded()).toEqual(['talk0', 's0', 's1', 's2', 's3']);
   });
 
@@ -451,6 +456,20 @@ describe('auto-download', () => {
     await publish(2);
     expect(startDownload).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('does not hold up the answer to "check now"', async () => {
+    settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
+    let arrive = (_: string): void => undefined;
+    startDownload.mockImplementationOnce(() => new Promise((r) => (arrive = r)));
+    await publishAll({ f1: published(2) });
+
+    // The sweep is over with the first transfer still running.
+    await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(1));
+    expect(pendingInbox()).toHaveLength(2);
+    arrive('ok');
+    await autoDownloadsSettled();
+    expect(startDownload).toHaveBeenCalledTimes(2);
   });
 
   it('still records what it found when a download fails', async () => {

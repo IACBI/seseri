@@ -64,6 +64,16 @@ export function fetchWithTimeout(
   );
 }
 
+/**
+ * How long each of the Worker's routes has to start answering. Together they
+ * stay well inside the time a page or a sweep gives the whole chain: the later
+ * routes are there for a Worker that hangs, and used to be given up on before
+ * their turn came.
+ */
+const PARSE_TIMEOUT_MS = 12_000;
+const FEED_TIMEOUT_MS = 6000;
+const ITUNES_TIMEOUT_MS = 4000;
+
 /** What `/v1/parse` answers with: the feed, already parsed, minus the bulk. */
 export interface ParsedFeedResponse {
   /** `about` and `serial` are absent from a Worker deployed before they existed. */
@@ -90,7 +100,10 @@ export interface ParsedFeedResponse {
 export async function fetchParsedFeed(
   url: string,
   signal?: AbortSignal,
-  { notes = false, perTimeout = 20000 }: { notes?: boolean; perTimeout?: number } = {},
+  {
+    notes = false,
+    perTimeout = PARSE_TIMEOUT_MS,
+  }: { notes?: boolean; perTimeout?: number } = {},
 ): Promise<ParsedFeedResponse | null> {
   if (!API_BASE) return null;
   if (signal?.aborted) throw abortError();
@@ -141,15 +154,14 @@ const MAX_PARSED_EPISODES = 20_000;
 
 /**
  * The show notes for a single episode, from the document the Worker has
- * already parsed and cached. `''` when there are none, or when the notes
- * cannot be reached — the caller cannot tell the difference and does not need
- * to; both mean "nothing to render".
+ * already parsed and cached. `''` when there are none; null when that could not
+ * be found out, which is worth asking again.
  */
 export async function fetchEpisodeNotes(
   url: string,
   trackId: string,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<string | null> {
   if (!API_BASE || !trackId) return '';
   try {
     const res = await fetchWithTimeout(
@@ -157,11 +169,11 @@ export async function fetchEpisodeNotes(
       signal,
       10000,
     );
-    if (!res.ok) return '';
+    if (!res.ok) return null;
     const body = (await res.json()) as ParsedFeedResponse;
     return body?.episodes?.[0]?.description ?? '';
   } catch {
-    return '';
+    return null;
   }
 }
 
@@ -181,7 +193,7 @@ export async function fetchTextProxied(
       const res = await fetchWithTimeout(
         `${API_BASE}/v1/feed?url=${encodeURIComponent(url)}`,
         outerSignal,
-        perTimeout,
+        Math.min(perTimeout, FEED_TIMEOUT_MS),
       );
       if (res.ok) {
         const txt = await res.text();
@@ -277,7 +289,7 @@ export async function itunesFetch<T = unknown>(url: string, signal?: AbortSignal
       const res = await fetchWithTimeout(
         `${API_BASE}/v1/itunes?url=${encodeURIComponent(url)}`,
         signal,
-        10000,
+        ITUNES_TIMEOUT_MS,
       );
       if (res.ok) return (await res.json()) as T;
       if (await appleRefusedWorker(res)) itunesBypassUntil = Date.now() + ITUNES_BYPASS_MS;

@@ -263,6 +263,12 @@ export function sweepMessage(r: SweepResult): [string, 'info' | 'error'] {
  */
 const AUTO_DOWNLOAD_PER_SWEEP = 5;
 
+/** Automatic downloads, one batch after another. */
+let autoDownloads: Promise<void> = Promise.resolve();
+
+/** Test seam: resolves once the downloads the sweeps so far asked for are over. */
+export const autoDownloadsSettled = (): Promise<void> => autoDownloads;
+
 async function autoDownload(found: ReadonlyArray<{ ep: Episode; feedId: string }>): Promise<void> {
   const policy = settings().autoDownload;
   if (policy === 'never' || !found.length) return;
@@ -466,8 +472,11 @@ async function runSweep(
     }
     persistSeen();
     // After the marks are written: a download that fails must not make the
-    // sweep announce the same episodes again next time.
-    await autoDownload(foundEpisodes);
+    // sweep announce the same episodes again next time. And not waited for: the
+    // sweep has its answer, and "Checking…" stayed up for as long as tens of
+    // megabytes took to arrive.
+    const batch = foundEpisodes;
+    autoDownloads = autoDownloads.then(() => autoDownload(batch));
     return result;
   } finally {
     foundEpisodes = [];

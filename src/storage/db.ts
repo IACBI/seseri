@@ -365,13 +365,16 @@ function schedulePrune(keepId: string): void {
 
 export async function putCachedFeed(feed: ResolvedFeed): Promise<void> {
   try {
+    const tx = (await db()).transaction(['feeds', 'feedStats'], 'readwrite');
+    const stored = feed.notesDeferred
+      ? withStoredNotes(feed, await tx.objectStore('feeds').get(feed.meta.id))
+      : feed;
     const record: CachedFeed = {
       id: feed.meta.id,
-      feed,
+      feed: stored,
       fetchedAt: Date.now(),
-      bytes: estimateJsonChars(feed),
+      bytes: estimateJsonChars(stored),
     };
-    const tx = (await db()).transaction(['feeds', 'feedStats'], 'readwrite');
     void tx.objectStore('feeds').put(record);
     void tx.objectStore('feedStats').put({
       id: record.id,
@@ -383,6 +386,24 @@ export async function putCachedFeed(feed: ResolvedFeed): Promise<void> {
   } catch {
     /* cache is best-effort */
   }
+}
+
+/**
+ * A list that came without notes keeps the ones already read on this device:
+ * they are there so an episode can be read about offline, and every refresh
+ * used to drop them.
+ */
+function withStoredNotes(feed: ResolvedFeed, prior: CachedFeed | undefined): ResolvedFeed {
+  const notes = new Map<string, string>();
+  for (const e of prior?.feed.episodes ?? []) {
+    if (e.description) notes.set(String(e.trackId), e.description);
+  }
+  if (!notes.size) return feed;
+  const episodes = feed.episodes.map((e) => {
+    const description = e.description ? undefined : notes.get(String(e.trackId));
+    return description ? { ...e, description } : e;
+  });
+  return { ...feed, episodes };
 }
 
 export interface FeedCacheInfo {

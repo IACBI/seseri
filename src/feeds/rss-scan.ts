@@ -286,6 +286,14 @@ export function scanRss(xml: string): ParsedRss {
     if (!capture) capture = { sink, depth, buf: '' };
   };
 
+  /**
+   * `<title/>` has no closing tag to end on, and the capture it started took in
+   * the rest of the feed.
+   */
+  const endEmptyCapture = (depth: number): void => {
+    if (capture?.depth === depth) endCapture();
+  };
+
   const endCapture = (): void => {
     if (!capture) return;
     const value = capture.buf.trim();
@@ -561,6 +569,8 @@ export function scanRss(xml: string): ParsedRss {
     if (!selfClosing) {
       stack.push(name);
       open.set(name, (open.get(name) ?? 0) + 1);
+    } else {
+      endEmptyCapture(depth);
     }
   }
 

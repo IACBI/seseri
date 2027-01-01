@@ -161,6 +161,24 @@ describe('pruning reads the stats, not the archives', () => {
   );
 });
 
+describe('a show with a saved episode', () => {
+  it('stays listed offline however long ago it was opened', { timeout: 15_000 }, async () => {
+    const long = Date.now() - 40 * DAY;
+    const old = await seedVersion2([
+      { id: 'saved', fetchedAt: long, bytes: 10 },
+      { id: 'prefetched', fetchedAt: long, bytes: 10 },
+    ]);
+    old.close();
+    const copy = { title: '', bytes: 1, addedAt: 1 };
+    await putDownload({ ...copy, id: 's1', feedId: 'saved' });
+    await putDownload({ ...copy, id: 'p1', feedId: 'prefetched', ephemeral: true });
+    for (const id of ['f1', 'f2', 'f3', 'f4', 'f5']) await putCachedFeed(feed(id));
+
+    await until(async () => !(await getCachedFeed('prefetched')), 'the other one to be pruned');
+    expect(await getCachedFeed('saved')).toBeDefined();
+  });
+});
+
 describe('an upgrade another tab is blocking', () => {
   it(
     'fails fast instead of hanging, then recovers when the tab lets go',
@@ -184,4 +202,22 @@ describe('an upgrade another tab is blocking', () => {
       expect((await db()).version).toBe(3);
     },
   );
+});
+
+describe('notes read on this device', () => {
+  it('survive a refresh that came without notes', async () => {
+    await putCachedFeed({ ...feed('f'), notesDeferred: true });
+    await patchCachedEpisode('f', 'f-1', { description: '<p>read</p>' });
+    await putCachedFeed({ ...feed('f', 3), notesDeferred: true });
+
+    const stored = (await getCachedFeed('f'))?.feed.episodes;
+    expect(stored?.map((e) => e.description)).toEqual([undefined, '<p>read</p>', undefined]);
+  });
+
+  it('give way to a list that carries its own', async () => {
+    await putCachedFeed({ ...feed('f'), notesDeferred: true });
+    await patchCachedEpisode('f', 'f-1', { description: '<p>old</p>' });
+    await putCachedFeed(feed('f'));
+    expect((await getCachedFeed('f'))?.feed.episodes[1]?.description).toBeUndefined();
+  });
 });
