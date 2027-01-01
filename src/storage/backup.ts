@@ -55,7 +55,7 @@ const SHAPES = {
   pp_played: isMapOf(isStamp),
   pp_played_rm: isMapOf(isStamp),
   pp_feed_speed: isMapOf(isStamp),
-  pp_feed_trim: isMapOf(isMap),
+  pp_feed_trim: isMapOf((v) => isMap(v) && Object.values(v as object).some(isStamp)),
 } as const satisfies Record<string, (v: unknown) => boolean>;
 
 export const BACKUP_KEYS = Object.keys(SHAPES) as ReadonlyArray<keyof typeof SHAPES>;
@@ -112,7 +112,9 @@ function readBackup(text: string): Record<string, unknown> | null {
     known = true;
   }
   const pointers = dump[POINTERS_FIELD];
-  if (isMap(pointers) && !isMapOf((v) => typeof v === 'string' && !!v)(pointers)) return null;
+  if (isMap(pointers) && Object.keys(pointers as object).length) {
+    if (![...pointerWrites(pointers as object)].some(([, raw]) => raw !== null)) return null;
+  }
   // A file with none of the keys is somebody else's JSON, not a backup.
   return known ? dump : null;
 }
