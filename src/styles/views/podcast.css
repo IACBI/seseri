@@ -443,7 +443,7 @@ body.is-playing .ep-eq i:nth-child(3) { transform: scaleY(0.75); animation-delay
     /* A badge wraps to a second line here; centred as a block and padded, it
        stays clear of the divider and the progress hairline under it. */
     align-content: center;
-    padding-block: var(--s-1);
+    padding-block: var(--s-2);
     padding-inline-end: calc(3 * 44px + var(--s-3));
   }
   .ep-actions {
