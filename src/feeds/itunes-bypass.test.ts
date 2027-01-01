@@ -144,7 +144,7 @@ it('asks Apple directly when the Worker does not answer, in time for the page', 
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).startsWith(API)
+        new URL(String(input)).origin === API
           ? new Promise((_, reject) =>
               init?.signal?.addEventListener('abort', () =>
                 reject(new DOMException('aborted', 'AbortError')),

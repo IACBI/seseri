@@ -160,7 +160,7 @@ const rowByTitle = (title) => `
             .respond({ status: 200, contentType: 'application/rss+xml', headers: CORS, body })
             .catch(() => {});
         }
-        if (u.includes('cdn.example.com')) {
+        if (new URL(u).hostname === 'cdn.example.com') {
           return hostGone ? req.abort('failed').catch(() => {}) : respondAudio(req);
         }
         return req.continue().catch(() => {});
