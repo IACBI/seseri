@@ -168,7 +168,7 @@ first column continues the list.
 | 81 | P3 | Pressing play offline sent the queued episode to the end of the queue | A | fixed |
 | 82 | P1 | After one oversized sync, every later one was cut to the same smaller size | X | fixed |
 | 83 | P2 | Unfollowing a show while it was being checked brought its episodes and its mark back | X, A | fixed |
-| 84 | P2 | The Worker's "slow down" was heeded only by the lane that got it | X | fixed; not tested on its own |
+| 84 | P2 | The Worker's "slow down" was heeded only by the lane that got it | X | fixed |
 | 85 | P2 | The play button in Now Playing had no name until playback first changed | X, B | fixed |
 | 86 | P2 | In forced colours the selected tab, filter, chapter and language lost to later styles; on a phone the playing row had no mark at all | X, B | fixed, checked on screen |
 | 87 | P2 | The desktop dock was 84px tall where the page reserved 64px | X, B | fixed, checked on screen |

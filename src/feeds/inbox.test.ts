@@ -273,6 +273,22 @@ describe('a sweep the Worker has told to slow down', () => {
     expect(resolveFeed).toHaveBeenCalledTimes(2);
   });
 
+  it('holds the other shows too, not only the one that was refused', async () => {
+    vi.useFakeTimers();
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      // Refused by the Worker, and answered by another route all the same.
+      if (req.id === '1') busyMs = 30_000;
+      return feed(req.id, episodes(1));
+    });
+    const ids = ['1', '2', '3', '4', '5', '6'];
+    const sweep = sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(resolveFeed.mock.calls.length).toBeLessThanOrEqual(3);
+    busyMs = 0;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await sweep).checked).toBe(6);
+  });
+
   it('asks a second time only', async () => {
     vi.useFakeTimers();
     busyMs = 30_000;
