@@ -118,7 +118,7 @@ let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
 let lastAttemptAt = 0;
-/** Entries per map that fit in one blob, lowered once a payload turned out too big. */
+/** Entries per map in the last payload that fitted: how the server's row was cut. */
 let entryCap = MAX_ENTRIES;
 /** No automatic sync before this: the server asked for a pause. */
 let notBefore = 0;
@@ -344,14 +344,17 @@ async function sealFitting(
   payload: SyncPayload,
   seq: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  for (;;) {
-    const capped = { ...capPayload(payload, entryCap), seq };
+  // From the top each time: what did not fit once may since have been removed.
+  for (let cap = MAX_ENTRIES; ; cap = Math.floor(cap * 0.8)) {
+    const capped = { ...capPayload(payload, cap), seq };
     if (fitsPlaintext(capped)) {
       const sealed = await sealPayload(to, capped);
-      if (sealed.byteLength <= MAX_BLOB_BYTES) return sealed;
+      if (sealed.byteLength <= MAX_BLOB_BYTES) {
+        entryCap = cap;
+        return sealed;
+      }
     }
-    if (entryCap <= 50) return null;
-    entryCap = Math.floor(entryCap * 0.8);
+    if (cap <= 50) return null;
   }
 }
 

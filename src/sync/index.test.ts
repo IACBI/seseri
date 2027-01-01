@@ -22,6 +22,8 @@ const transport = vi.hoisted(() => ({
     | { kind: 'deleted' }
     | Promise<{ kind: 'empty' }>
     | null,
+  /** Refuse the next push, handing back what another device wrote meanwhile. */
+  conflict: null as Uint8Array | null,
   /** Answer every push as a server whose row was deleted. */
   pushGone: false,
   /** Holds back the answer to every push sent while it is set. */
@@ -61,6 +63,11 @@ vi.mock('./transport', () => ({
     await transport.pushHeld;
     transport.arrived.push('push');
     if (gone) return { kind: 'deleted' };
+    if (transport.conflict) {
+      const theirs = transport.conflict;
+      transport.conflict = null;
+      return { kind: 'conflict', blob: theirs, rev: ++transport.rev };
+    }
     return { kind: 'ok', rev: ++transport.rev };
   },
   deleteBlob: async () => {
@@ -687,6 +694,52 @@ describe('a push sealed while a newer row was being pulled', () => {
     await idle();
     expect(transport.bases).toContain(before);
   });
+});
+
+describe('a push another device got in ahead of', () => {
+  it('is merged into what that device wrote, and sent again on top of it', async () => {
+    const at = Date.now();
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    transport.conflict = await sealPayload(keys, {
+      ...emptyPayload(),
+      played: { theirs: { at } },
+      seq: 1000,
+    });
+    transport.bases = [];
+    const theirRev = transport.rev + 1;
+    setPlayedStamped({ mine: at }, {});
+
+    await syncNow();
+    await idle();
+
+    expect(syncState().status).toBe('ok');
+    expect(transport.pushes).toBe(2);
+    expect(transport.bases).toEqual([expect.any(Number), theirRev]);
+    const sent = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(Object.keys(sent?.played ?? {}).sort()).toEqual(['mine', 'theirs']);
+    expect(sent?.seq).toBe(1001);
+    expect(isPlayed('theirs')).toBe(true);
+    setPlayedStamped({}, {});
+  });
+});
+
+describe('a history that was too big once', () => {
+  it('goes whole again when what made it big is gone', async () => {
+    const at = Date.now();
+    const many = (prefix: string): Record<string, number> =>
+      Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [prefix + i, at - i]));
+    setPlayedStamped(many('x'.repeat(900)), {});
+    await syncNow();
+    await idle();
+    setPlayedStamped(many('e'), {});
+    await syncNow();
+    await idle();
+
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    const sent = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(Object.keys(sent?.played ?? {})).toHaveLength(1500);
+    setPlayedStamped({}, {});
+  }, 20_000);
 });
 
 describe('a history that only compresses well', () => {
