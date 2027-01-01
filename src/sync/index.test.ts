@@ -28,6 +28,8 @@ const transport = vi.hoisted(() => ({
   pushHeld: null as Promise<void> | null,
   /** The server's side of it, in the order things arrived. */
   arrived: [] as string[],
+  /** The revision each push said it was built on. */
+  bases: [] as number[],
   /** Whether each push asked for `keepalive`. */
   keepalive: [] as boolean[],
   skipKeepalive: false,
@@ -49,7 +51,8 @@ vi.mock('./transport', () => ({
       ? { kind: 'ok', blob: transport.remote, rev: transport.rev }
       : { kind: 'empty' };
   },
-  pushBlob: async (_id: string, blob: Uint8Array, _rev: number, o?: { keepalive?: boolean }) => {
+  pushBlob: async (_id: string, blob: Uint8Array, rev: number, o?: { keepalive?: boolean }) => {
+    transport.bases.push(rev);
     transport.keepalive.push(o?.keepalive === true);
     if (o?.keepalive && transport.skipKeepalive) return { kind: 'skipped' };
     transport.pushes++;
@@ -81,6 +84,8 @@ import { decodeCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import { emptyPayload } from './merge';
 import type { SyncPayload } from './types';
+import { audio } from '../player/engine';
+import { playing } from '../player/session';
 import { isPlayed, loadPlayed, markPlayed, setPlayedStamped } from '../storage/played';
 import { clearProgress, getProgress, loadProgress, setProgress } from '../storage/progress';
 
@@ -609,4 +614,78 @@ describe('another window of the app', () => {
     await syncNow();
     expect(localStorage.getItem('pp_sync')).toBeNull();
   });
+});
+
+/** A row as another device of this pairing would have written it. */
+async function fromElsewhere(payload: Partial<SyncPayload>): Promise<Uint8Array> {
+  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+  return sealPayload(keys, { ...emptyPayload(), ...payload });
+}
+
+describe('an episode marked unplayed on another device', () => {
+  afterEach(() => playing.set(null));
+
+  it('starts over here too, when it is loaded and paused', async () => {
+    const episode = {
+      trackId: 'again',
+      trackName: 'Again',
+      releaseDate: '',
+      episodeUrl: 'https://cdn.example.com/again.mp3',
+      trackTimeMillis: 0,
+    };
+    playing.set({
+      feedId: 'f',
+      meta: { id: 'f', name: 'F', artist: '', art: '' },
+      episodes: [episode],
+      index: 0,
+      trackId: 'again',
+    });
+    setProgress('again', 300);
+    audio.currentTime = 300;
+    transport.remote = await fromElsewhere({
+      played: { again: { at: Date.now() + 5000, unplayed: true } },
+    });
+
+    await syncNow();
+    await idle();
+    expect(getProgress('again')).toBe(0);
+    expect(audio.currentTime).toBe(0);
+  });
+});
+
+describe('a push sealed while a newer row was being pulled', () => {
+  it('names the row it was built on, not the newer one', async () => {
+    transport.bases = [];
+    const before = transport.rev;
+    setProgress('here', 120);
+    transport.remote = await fromElsewhere({ progress: { there: { t: 60, at: Date.now() } } });
+    transport.rev = before + 5;
+
+    syncFlush(false); // reads this device, then seals
+    await syncNow(); // moves on to the newer row meanwhile
+    await until(() => transport.bases.length >= 2, 'both pushes');
+    await idle();
+    expect(transport.bases).toContain(before);
+  });
+});
+
+describe('a history that only compresses well', () => {
+  it('is trimmed to what the other devices will open', async () => {
+    // Long ids that are almost all alike: tiny sealed, over the limit opened.
+    const at = Date.now();
+    const long = 'x'.repeat(900);
+    setPlayedStamped(
+      Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [long + i, at - i])),
+      {},
+    );
+    await syncNow();
+    await idle();
+
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    const opened = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(opened).not.toBeNull();
+    expect(Object.keys(opened?.played ?? {}).length).toBeLessThan(1500);
+    expect(opened?.played?.[long + 0]).toBeDefined();
+    setPlayedStamped({}, {});
+  }, 20_000);
 });

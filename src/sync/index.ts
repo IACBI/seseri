@@ -7,7 +7,7 @@ import { playedRevision } from '../storage/played';
 import { saveProgressNow } from '../storage/progress';
 import { subscriptions } from '../storage/subscriptions';
 import { decodeCode, generateCode } from './code';
-import { deriveKeys, openPayload, sealPayload } from './crypto';
+import { deriveKeys, fitsPlaintext, openPayload, sealPayload } from './crypto';
 import type { SyncKeys } from './crypto';
 import { SIMULTANEITY_MS, capPayload, emptyPayload, mergePayload } from './merge';
 import { applyPayload, readLocalPayload } from './snapshot';
@@ -168,8 +168,12 @@ function adoptHeldPosition(local: SyncPayload, merged: SyncPayload): void {
   const id = playing()?.trackId;
   if (!id || !pbPaused()) return;
   const next = merged.progress[id];
-  if (!next) return;
   const before = local.progress[id];
+  if (!next) {
+    // Marked unplayed elsewhere, which means from the start.
+    if (before && merged.played?.[id]?.unplayed) pbSeekTo(0);
+    return;
+  }
   if (before && next.at <= before.at) return;
   if (Math.abs(pbCurrent() - next.t) > 2) pbSeekTo(next.t);
 }
@@ -272,12 +276,18 @@ function endPairing(): void {
   setStatus('deleted');
 }
 
+/**
+ * `base` is the revision the payload was built on, read before it was sealed.
+ * A pull that lands during the sealing moves `rev` on, and sending that one
+ * would tell the server this payload had taken the newer row into account.
+ */
 function push(
   to: SyncKeys,
   sealed: Uint8Array<ArrayBuffer>,
+  base: number,
   opts?: { keepalive?: boolean },
 ): Promise<PushResult> {
-  const sent = pushBlob(to.syncId, sealed, rev, opts);
+  const sent = pushBlob(to.syncId, sealed, base, opts);
   pushing.add(sent);
   return sent.finally(() => pushing.delete(sent));
 }
@@ -321,15 +331,22 @@ function rolledBack(p: SyncPayload): boolean {
   return false;
 }
 
-/** Seal a payload, forgetting its oldest entries until the server will take it. */
+/**
+ * Seal a payload, forgetting its oldest entries until the server will take it
+ * and the other devices will open it. Null when even that is not enough.
+ */
 async function sealFitting(
   to: SyncKeys,
   payload: SyncPayload,
   seq: number,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<Uint8Array<ArrayBuffer> | null> {
   for (;;) {
-    const sealed = await sealPayload(to, { ...capPayload(payload, entryCap), seq });
-    if (sealed.byteLength <= MAX_BLOB_BYTES || entryCap <= 50) return sealed;
+    const capped = { ...capPayload(payload, entryCap), seq };
+    if (fitsPlaintext(capped)) {
+      const sealed = await sealPayload(to, capped);
+      if (sealed.byteLength <= MAX_BLOB_BYTES) return sealed;
+    }
+    if (entryCap <= 50) return null;
     entryCap = Math.floor(entryCap * 0.8);
   }
 }
@@ -351,13 +368,18 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
 
   for (;;) {
     const next = seen + 1;
+    const base = rev;
     const sealed = await sealFitting(active, payload, next);
     if (keys !== active) return false;
+    if (!sealed) {
+      setStatus('error');
+      return false;
+    }
     if (forgetting) {
       again = true;
       return false;
     }
-    const res = await push(active, sealed);
+    const res = await push(active, sealed, base);
     if (keys !== active) return false; // an answer about a pairing since replaced
 
     if (res.kind === 'deleted') {
@@ -551,13 +573,14 @@ export function syncFlush(leaving = true): void {
   saveProgressNow();
   const active = keys;
   const next = seen + 1;
+  const base = rev;
   const snapshot = readLocalPayload(getSkewMs());
   void (async () => {
     const sealed = await sealFitting(active, snapshot, next);
-    if (keys !== active || forgetting) return;
-    let res = await push(active, sealed, { keepalive: true });
+    if (!sealed || keys !== active || forgetting) return;
+    let res = await push(active, sealed, base, { keepalive: true });
     if (res.kind === 'skipped' && !leaving && keys === active && !forgetting) {
-      res = await push(active, sealed);
+      res = await push(active, sealed, base);
     }
     if (keys !== active) return;
     if (res.kind === 'deleted') endPairing();

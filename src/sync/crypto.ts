@@ -137,6 +137,15 @@ export async function sealPayload(
 }
 
 /**
+ * Whether `openPayload` would take this payload back. Compressed, one it
+ * refuses can still be small enough to store, and then no device could read
+ * the row again.
+ */
+export function fitsPlaintext(payload: SyncPayload): boolean {
+  return enc.encode(JSON.stringify(payload)).byteLength <= MAX_PLAINTEXT_BYTES;
+}
+
+/**
  * Returns null for anything that does not authenticate — a wrong code, a
  * truncated blob, a flipped byte, a version this build does not know. The
  * caller must treat null as "leave local state alone", never as "wipe it".
