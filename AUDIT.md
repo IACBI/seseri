@@ -45,10 +45,10 @@ There were no failing checks to begin with.
 | Reviewer | Status |
 | --- | --- |
 | Author of this record | whole codebase, see Coverage |
-| GPT-6.3 Astra Medium (Codex CLI) | round 1: completed, static reading only, 31 findings. Round 2, the full diff: completed, 19 new findings, 21 of its first 31 resolved, 9 not, 1 deferred |
-| Claude subagent A (whole codebase, focus on playback, sync, storage, feeds, Worker) | round 1: completed, static reading only, 30 findings (4 P1, 15 P2, 11 P3). Round 2: 7 new findings, 28 of 30 resolved |
-| Claude subagent B (whole codebase, focus on UI, accessibility, styles, CI) | round 1: completed, static reading only, 50 findings (2 P1, 20 P2, 28 P3). Round 2: 8 new findings, 42 of 50 resolved, 7 in part, 1 not |
-| Gemini 4 Neon High (Antigravity CLI) | **unavailable** in both rounds: `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, resetting in 39 h and later 37 h. An earlier try failed with `a tool required the "read_file" permission that headless mode cannot prompt for, so it was auto-denied`. No substitute was used |
+| GPT-6.3 Astra Medium (Codex CLI) | round 1: completed, static reading only, 31 findings. Round 2, the full diff: completed, 19 new findings, 21 of its first 31 resolved, 9 not, 1 deferred. Round 3, the changes since: completed, 13 findings |
+| Claude subagent A (whole codebase, focus on playback, sync, storage, feeds, Worker) | round 1: completed, static reading only, 30 findings (4 P1, 15 P2, 11 P3). Round 2: 7 new findings, 28 of 30 resolved. Round 3: 5 new findings, no P0 or P1 |
+| Claude subagent B (whole codebase, focus on UI, accessibility, styles, CI) | round 1: completed, static reading only, 50 findings (2 P1, 20 P2, 28 P3). Round 2: 8 new findings, 42 of 50 resolved, 7 in part, 1 not. Round 3: 5 new findings, no P0 or P1 |
+| Gemini 4 Neon High (Antigravity CLI) | **unavailable** in all three rounds: `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, resetting in 39 h, 37 h and 36 h 54 min. An earlier try failed with `a tool required the "read_file" permission that headless mode cannot prompt for, so it was auto-denied`. No substitute was used |
 
 ## Findings
 
@@ -185,9 +185,47 @@ first column continues the list.
 Looked at and left:
 
 - *A queued episode is removed before playback succeeds* (X, rated P1). It stays
-  loaded in the dock, and goes back into the queue if it fails.
+  loaded in the dock, goes back into the queue if it fails, and is the episode its
+  show resumes on after the app is closed.
 - *Coming back from a pasted address shows an empty list* (B). The address stays in
   the box so that a typo can be corrected.
+
+## Third round: the changes since the second
+
+The last of the three rounds. All three reviewers that could run read the new
+changes. Codex still rated three items P0; they are in the list of what was left,
+with the reason.
+
+| # | Level | Finding | Source | Status |
+| --- | --- | --- | --- | --- |
+| 97 | P2 | Two new tests used the lock manager of the newest Node, which CI's Node 22 lacks | A, X | fixed: the tests bring their own; run with and without one |
+| 98 | P2 | A show listed from its downloads alone counted as loaded: no Retry, and opening it again did nothing | A, B | fixed |
+| 99 | P2 | Offline, a queued episode that failed no longer gave way to a downloaded one (from the fix for 81) | A, B, X | fixed |
+| 100 | P2 | A queued episode taken off the queue during the new download lookup started anyway | X | fixed |
+| 101 | P2 | With its show already on screen and nothing else stored, a downloaded episode could not be opened offline | X | fixed |
+| 102 | P3 | Where the browser refuses the download lock, the button did nothing | A | fixed |
+| 103 | P3 | "Check now" queued behind a running check, and a waiting automatic download, ignored an unfollow | A, X | fixed |
+| 104 | P3 | Backups with empty skips or a reserved show name still passed as readable | X | fixed |
+| 105 | P3 | Forced colours: no visible focus on the chosen accent and in the language menu; the muted slider kept its theme colours | B, X | fixed; focus checked on screen |
+| 106 | P3 | Hovering a primary button without `color-mix` removed its background | B | fixed; not run on those versions |
+| 107 | P3 | The search button on an empty Home lost the focus when Home was drawn again | X | fixed |
+| 108 | P3 | The migration smoke could read the time of the episode before | X | fixed: it reads the player itself |
+| 109 | P3 | README promised a minimum of five cached feeds that the age limit does not keep | X | fixed |
+
+Looked at and left:
+
+- *Without Web Locks two tabs can still race for a download key* (X, P0). Every
+  browser the build targets has them on a secure page, and the offline store does
+  not exist on any other.
+- *An old download whose id happens to spell another show's key can be overwritten*
+  (X, P0). The id would have to be that show's feed address, a line break and one of
+  its episode ids.
+- *Skipping overlapping ids leaves old marks on another episode* (X, P1). It needs a
+  feed whose own ids are Apple's ids for different episodes of the same show.
+- *A backup with some broken entries restores the rest* (X, P0). Restoring replaces
+  what is on the device; one unreadable entry is no reason to refuse the others.
+- *A feed refused with "slow down" still tries the Worker's second route* (X). One
+  extra request per feed; the next feeds wait.
 
 ## Design direction
 
