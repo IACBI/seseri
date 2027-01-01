@@ -27,7 +27,7 @@
  */
 
 import type { Episode } from './types';
-import { remapDownload } from '../player/offline';
+import { episodeIdOf, ownedBy, remapDownload } from '../player/offline';
 import { listDownloads } from '../storage/db';
 import { remapPlayedIds } from '../storage/played';
 import { remapLastPlayed, remapProgressIds } from '../storage/progress';
@@ -137,9 +137,11 @@ export async function applyEpisodeRemap(
 
   // Listed once: asking `remapDownload` about every pair is an IndexedDB read
   // each, on every open of a show, to learn that most were never downloaded.
-  const downloaded = new Set((await listDownloads()).map((d) => d.id));
+  const downloaded = new Set(
+    (await listDownloads()).filter((d) => ownedBy(d, feedId)).map(episodeIdOf),
+  );
   for (const [from, to] of pairs) {
-    if (downloaded.has(from) && (await remapDownload(from, to))) report.downloads++;
+    if (downloaded.has(from) && (await remapDownload(from, to, feedId))) report.downloads++;
   }
   return report;
 }

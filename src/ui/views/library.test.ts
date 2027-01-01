@@ -12,7 +12,8 @@ vi.mock('../../storage/db', async (original) => ({
   listDownloads: vi.fn(async () => store.records),
 }));
 vi.mock('../../player/offline', () => ({
-  removeDownload: vi.fn(async (id: string) => {
+  episodeIdOf: (rec: DownloadRecord) => rec.episodeId ?? rec.id,
+  removeCopy: vi.fn(async ({ id }: DownloadRecord) => {
     store.records = store.records.filter((r) => (r as DownloadRecord).id !== id);
   }),
   storageInfo: vi.fn(async () => ({ usageBytes: 0, quotaBytes: 0, downloadCount: 0, downloadBytes: 0 })),
@@ -20,7 +21,7 @@ vi.mock('../../player/offline', () => ({
 vi.mock('../confirm', () => ({ confirmDialog: vi.fn(async () => true) }));
 
 import type { FeedRequest } from '../../feeds/types';
-import { removeDownload } from '../../player/offline';
+import { removeCopy } from '../../player/offline';
 import { queue } from '../../state/queue';
 import { subscriptions } from '../../storage/subscriptions';
 import { confirmDialog } from '../confirm';
@@ -64,11 +65,11 @@ describe('a downloaded episode', () => {
     vi.mocked(confirmDialog).mockResolvedValue(false);
     await press('.lib-dl-row [data-act="delete"]', 0);
     expect(confirmDialog).toHaveBeenCalledWith('confirm_delete_download');
-    expect(removeDownload).not.toHaveBeenCalled();
+    expect(removeCopy).not.toHaveBeenCalled();
 
     vi.mocked(confirmDialog).mockResolvedValue(true);
     await press('.lib-dl-row [data-act="delete"]', 0);
-    expect(removeDownload).toHaveBeenCalledWith('d1');
+    expect(removeCopy).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
   });
 
   it('hands the keyboard to the next one when it is deleted', async () => {

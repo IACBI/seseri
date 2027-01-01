@@ -33,7 +33,7 @@ import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
 import { userWantsPlayback } from '../player/recovery';
 import { playing } from '../player/session';
-import { clearQueue, enqueue, queue } from '../state/queue';
+import { clearQueue, enqueue, queue, removeFromQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { clearPlayed, isPlayed } from '../storage/played';
 import { getProgress } from '../storage/progress';
@@ -387,6 +387,84 @@ describe('the queue at the end of an episode', () => {
 
     await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
     expect(queue()).toEqual([]);
+  });
+
+  it('leaves out an episode removed while its show was being looked up', async () => {
+    let answer!: (res: Response) => void;
+    feeds.set(QUEUED, () => new Promise((resolve) => (answer = resolve)));
+    await listenTo(0);
+    enqueue({ ...fromQueued, trackId: 'q7' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => answer !== undefined, 'the queued show to be requested');
+    removeFromQueue({ feedId: fromQueued.feedId, trackId: 'q7' });
+    answer(new Response(feedXml(['q7']), { status: 200 }));
+
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the next one');
+    expect(playing()?.trackId).toBe('s3');
+  });
+
+  it('moves on from an episode that will not play, and keeps it for later', async () => {
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the first of the queue');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the second of the queue');
+    expect(queue().map((q) => q.trackId)).toEqual(['s2']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('says so once when nothing in it will play, and loses none of it', async () => {
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    for (const id of ['s2', 's3']) {
+      await waitFor(() => audio.src.includes(id + '.mp3'), id);
+      setError(3);
+      audio.dispatchEvent(new Event('error'));
+    }
+
+    await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
+    await settle();
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(queue().map((q) => q.trackId)).toEqual(['s2', 's3']);
+  });
+});
+
+describe('a stored copy the browser cannot play', () => {
+  it('gives way to the stream, at the same place', async () => {
+    lookup.impl = (id) => Promise.resolve(id === 's1' ? 'blob:http://localhost/broken' : null);
+    ctl.playEpisode(0, true);
+    await waitFor(() => audio.src.startsWith('blob:'), 'the stored copy');
+    audio.dispatchEvent(new Event('canplay'));
+    at = 200;
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    await waitFor(() => audio.src.includes('s1.mp3'), 'the stream');
+    audio.dispatchEvent(new Event('canplay'));
+    expect(audio.currentTime).toBe(200);
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failure while another show is on screen', () => {
+  it('is not written on that show', async () => {
+    const other = 'https://feeds.example.com/elsewhere';
+    feeds.set(other, () => new Response(feedXml(['o1'])));
+    await listenTo(0);
+    ctl.openFeed({ kind: 'rss', url: other });
+    await waitFor(() => ctl.session().filtered.length === 1, 'the other show');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    expect(toast).toHaveBeenCalledWith(t('audio_err'), 'error');
+    expect(ctl.session().status.kind).toBe('ok');
   });
 });
 

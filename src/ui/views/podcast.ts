@@ -191,8 +191,9 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
    * not. `''` means there is no download in flight.
    */
   function dlLabel(id: string): string {
-    if (!isDownloading(id)) return '';
-    const fraction = jobFraction(id);
+    const feedId = playback.session().meta?.id;
+    if (!isDownloading(id, feedId)) return '';
+    const fraction = jobFraction(id, feedId);
     return fraction === null ? '…' : String(Math.round(fraction * 100));
   }
 

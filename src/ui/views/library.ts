@@ -2,7 +2,7 @@
  * Library view — two tabs: subscriptions / downloads.
  * Subscriptions come from the storage/subscriptions signal (live); downloads
  * from storage/db (async, refreshed on every onShow). Removing a download also
- * evicts its cached audio via player/offline.removeDownload.
+ * evicts its cached audio via player/offline.removeCopy.
  */
 
 import type { FeedRequest, Subscription } from '../../feeds/types';
@@ -12,7 +12,7 @@ import { fmtBytes, fmtDate } from '../../lib/format';
 import { currentLang, t } from '../../i18n';
 import { removeSubscription, subscriptions } from '../../storage/subscriptions';
 import { listDownloads } from '../../storage/db';
-import { removeDownload, storageInfo, type StorageInfo } from '../../player/offline';
+import { episodeIdOf, removeCopy, storageInfo, type StorageInfo } from '../../player/offline';
 import { requestFromSubscription } from '../data/continue-listening';
 import { requestFromFeedId } from '../../feeds/feed-id';
 import { queue } from '../../state/queue';
@@ -188,7 +188,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
       on: {
         click: async () => {
           if (!(await confirmDialog('confirm_delete_download'))) return;
-          await removeDownload(rec.id);
+          await removeCopy(rec);
           await refreshDownloads();
           toast(t('dl_removed'));
         },
@@ -222,7 +222,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
                 type: 'button',
                 dataset: { act: 'open' },
                 attrs: { 'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length) },
-                on: { click: () => deps.playEpisode(req, rec.id) },
+                on: { click: () => deps.playEpisode(req, episodeIdOf(rec)) },
               },
               ...body,
             ),

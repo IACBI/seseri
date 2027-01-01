@@ -5,7 +5,7 @@ import type { Episode, FeedMeta, ResolvedFeed } from '../feeds/types';
  * IndexedDB layer. Scope note: settings/progress/subscriptions intentionally
  * stay in localStorage (tiny, sync access, legacy-compatible) — idb holds the
  * bulky data: cached feeds and offline-download metadata. Audio bytes live in
- * the Cache API bucket `seseri-audio` (see player/downloads.ts).
+ * the Cache API bucket `seseri-audio` (see player/offline.ts).
  */
 
 export interface CachedFeed {
@@ -27,8 +27,10 @@ export interface CachedFeed {
 }
 
 export interface DownloadRecord {
-  /** Episode trackId. */
+  /** Episode trackId, unless another show held that key already (see player/offline.ts). */
   id: string;
+  /** Episode trackId, on the records whose `id` is not that. */
+  episodeId?: string;
   feedId: string;
   title: string;
   bytes: number;
@@ -40,6 +42,12 @@ export interface DownloadRecord {
    * user deliberately saved to reclaim space would be a betrayal.
    */
   ephemeral?: boolean;
+  /**
+   * The episode as it was listed when it was saved, so a copy stays playable
+   * after the publisher takes the episode out of the feed. Absent on records
+   * from before it was kept.
+   */
+  episode?: Episode;
 }
 
 /**
@@ -316,7 +324,11 @@ export function feedsToEvict(
 async function pruneFeedCache(keep: ReadonlySet<string>, now = Date.now()): Promise<void> {
   try {
     const d = await db();
-    const doomed = feedsToEvict(await d.getAll('feedStats'), keep, now);
+    // A saved episode is opened through its show's list: without that, the audio
+    // is on the device and there is no way to play it offline.
+    const kept = new Set(keep);
+    for (const rec of await d.getAll('downloads')) if (!rec.ephemeral) kept.add(rec.feedId);
+    const doomed = feedsToEvict(await d.getAll('feedStats'), kept, now);
     if (!doomed.length) return;
     const tx = d.transaction(['feeds', 'feedStats', 'resume'], 'readwrite');
     for (const id of doomed) {
@@ -333,10 +345,8 @@ async function pruneFeedCache(keep: ReadonlySet<string>, now = Date.now()): Prom
 }
 
 /**
- * Pruning reads every cached feed back out of IndexedDB — whole archives, a
- * few megabytes each — so it runs once after a burst of writes rather than
- * after each one. The new-episode sweep writes every subscription in turn, and
- * pruning per write made that N full reads of the store.
+ * Pruning runs once after a burst of writes rather than after each one: the
+ * new-episode sweep writes every subscription in turn.
  */
 const PRUNE_DELAY_MS = 3000;
 let pruneTimer: ReturnType<typeof setTimeout> | null = null;

@@ -30,8 +30,13 @@ export interface DownloadJob {
   ephemeral: boolean;
 }
 
-/** In-flight jobs by episode id. Replaced wholesale so the signal fires. */
+/**
+ * In-flight jobs by show and episode: two shows can use the same episode id.
+ * Replaced wholesale so the signal fires.
+ */
 export const downloadJobs = signal<ReadonlyMap<string, DownloadJob>>(new Map());
+
+const keyOf = (episodeId: string, feedId: string): string => feedId + '\n' + episodeId;
 
 const controllers = new Map<string, AbortController>();
 const transfers = new Map<string, Promise<OfflineOutcome>>();
@@ -46,33 +51,37 @@ function publish(next: Map<string, DownloadJob>): void {
   downloadJobs.set(next);
 }
 
-function patch(id: string, fields: Partial<DownloadJob>): void {
-  const current = downloadJobs().get(id);
+function patch(key: string, fields: Partial<DownloadJob>): void {
+  const current = downloadJobs().get(key);
   if (!current) return;
   const next = new Map(downloadJobs());
-  next.set(id, { ...current, ...fields });
+  next.set(key, { ...current, ...fields });
   publish(next);
 }
 
-function drop(id: string): void {
-  if (!downloadJobs().has(id)) return;
+function drop(key: string): void {
+  if (!downloadJobs().has(key)) return;
   const next = new Map(downloadJobs());
-  next.delete(id);
+  next.delete(key);
   publish(next);
 }
 
-export function jobFor(episodeId: string): DownloadJob | undefined {
-  return downloadJobs().get(episodeId);
+/** The job for this show's episode, or any show's when none is named. */
+export function jobFor(episodeId: string, feedId?: string): DownloadJob | undefined {
+  for (const job of downloadJobs().values()) {
+    if (job.id === episodeId && (feedId === undefined || job.feedId === feedId)) return job;
+  }
+  return undefined;
 }
 
 /** True for a download the listener asked for; a prefetch in flight is not one. */
-export function isDownloading(episodeId: string): boolean {
-  return downloadJobs().get(episodeId)?.ephemeral === false;
+export function isDownloading(episodeId: string, feedId?: string): boolean {
+  return jobFor(episodeId, feedId)?.ephemeral === false;
 }
 
 /** 0–1, or null while the host has not said how big the episode is. */
-export function jobFraction(episodeId: string): number | null {
-  const job = downloadJobs().get(episodeId);
+export function jobFraction(episodeId: string, feedId?: string): number | null {
+  const job = jobFor(episodeId, feedId);
   if (!job || job.total <= 0) return null;
   return Math.min(1, job.received / job.total);
 }
@@ -92,19 +101,20 @@ export async function startDownload(
 ): Promise<OfflineOutcome | 'already'> {
   const id = String(ep.trackId);
   if (!id) return 'no-url';
-  const current = downloadJobs().get(id);
+  const key = keyOf(id, feedId);
+  const current = downloadJobs().get(key);
   if (current) {
     if (!current.ephemeral || opts.ephemeral) return 'already';
-    patch(id, { ephemeral: false });
-    const outcome = (await transfers.get(id)) ?? 'failed';
+    patch(key, { ephemeral: false });
+    const outcome = (await transfers.get(key)) ?? 'failed';
     // Stored as prefetch's copy; this call makes it the listener's.
     return outcome === 'ok' ? downloadOffline(ep, feedId) : outcome;
   }
 
   const controller = new AbortController();
-  controllers.set(id, controller);
+  controllers.set(key, controller);
   const next = new Map(downloadJobs());
-  next.set(id, {
+  next.set(key, {
     id,
     feedId,
     title: ep.trackName || '',
@@ -131,21 +141,22 @@ export async function startDownload(
         if (painted && fraction - lastPainted < PROGRESS_STEP) return;
         painted = true;
         lastPainted = fraction;
-        patch(id, { received, total });
+        patch(key, { received, total });
       },
     });
-    transfers.set(id, transfer);
+    transfers.set(key, transfer);
     return await transfer;
   } finally {
-    controllers.delete(id);
-    transfers.delete(id);
-    drop(id);
+    controllers.delete(key);
+    transfers.delete(key);
+    drop(key);
   }
 }
 
 /** Ask an in-flight download to stop. Silent when there is nothing running. */
-export function cancelDownload(episodeId: string): boolean {
-  const controller = controllers.get(episodeId);
+export function cancelDownload(episodeId: string, feedId?: string): boolean {
+  const job = jobFor(episodeId, feedId);
+  const controller = job && controllers.get(keyOf(job.id, job.feedId));
   if (!controller) return false;
   controller.abort();
   return true;

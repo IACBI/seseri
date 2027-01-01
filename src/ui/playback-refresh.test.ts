@@ -26,6 +26,8 @@ import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { createPlaybackController } from './playback-controller';
+import { toast } from './toast';
+import { setLastPlayed } from '../storage/progress';
 
 const A = 'https://feeds.example.com/a';
 const B = 'https://feeds.example.com/b';
@@ -169,5 +171,53 @@ describe('flipping the order while the stored copy is being refreshed', () => {
 
     expect(ids(ctl.session().filtered)).toEqual(['a4', 'a3', 'a2', 'a1']);
     expect(ctl.session().sortAsc).toBe(false);
+  });
+});
+
+describe('an episode newer than the list on screen', () => {
+  beforeEach(() => vi.mocked(toast).mockClear());
+
+  it('is looked for in the feed, and the list keeps the order it was given', async () => {
+    await open(A);
+    ctl.toggleSort();
+    bodies.set(A, feedXml(['a1', 'a2', 'a3', 'a4']));
+    ctl.openAndPlay({ kind: 'rss', url: A }, 'a4', { autoplay: false });
+
+    await waitFor(() => playing()?.trackId === 'a4', 'the new episode');
+    expect(ids(ctl.session().filtered)).toEqual(['a4', 'a3', 'a2', 'a1']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('is reported when the feed cannot be reached, and the list stays', async () => {
+    await open(A);
+    bodies.delete(A);
+    ctl.openAndPlay({ kind: 'rss', url: A }, 'a4', { autoplay: false });
+
+    await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
+    expect(ids(ctl.session().filtered)).toEqual(['a1', 'a2', 'a3']);
+    expect(ctl.session().status.kind).toBe('ok');
+  });
+});
+
+describe('resuming where the listener left off', () => {
+  it('belongs to the show it was asked for', async () => {
+    setLastPlayed('rss:' + B, 'b1');
+    let release = (): void => undefined;
+    gate = new Promise((r) => (release = r));
+    ctl.openFeed({ kind: 'rss', url: A });
+    ctl.resumeLastPlayed(); // A has nothing to resume, and has not loaded yet
+    ctl.openFeed({ kind: 'rss', url: B });
+    release();
+    gate = null;
+    await waitFor(() => ctl.session().status.kind === 'ok', 'the other show');
+
+    expect(playing()).toBeNull();
+  });
+
+  it('happens as soon as that show lists', async () => {
+    setLastPlayed('rss:' + B, 'b2');
+    ctl.openFeed({ kind: 'rss', url: B });
+    ctl.resumeLastPlayed();
+    await waitFor(() => playing()?.trackId === 'b2', 'the remembered episode');
   });
 });

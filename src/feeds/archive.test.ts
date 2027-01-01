@@ -22,7 +22,10 @@ import { loadPlayed, playedSnapshot, setPlayedStamped } from '../storage/played'
 import { clearQueue, enqueue, loadQueue, queue } from '../state/queue';
 
 const remapDownload = vi.hoisted(() => vi.fn(async (_f: string, _t: string) => false));
-vi.mock('../player/offline', () => ({ remapDownload }));
+vi.mock('../player/offline', async (original) => ({
+  ...(await original<typeof import('../player/offline')>()),
+  remapDownload,
+}));
 const downloaded = vi.hoisted(() => ({ ids: [] as string[] }));
 vi.mock('../storage/db', () => ({
   listDownloads: async () => downloaded.ids.map((id) => ({ id })),
@@ -226,15 +229,15 @@ describe('applyEpisodeRemap', () => {
     remapDownload.mockImplementation(async (from: string) => from === '1002');
     const report = await applyEpisodeRemap(FEED, PAIRS);
 
-    expect(remapDownload).toHaveBeenCalledWith('1001', 'guid-a');
-    expect(remapDownload).toHaveBeenCalledWith('1002', 'guid-b');
+    expect(remapDownload).toHaveBeenCalledWith('1001', 'guid-a', FEED);
+    expect(remapDownload).toHaveBeenCalledWith('1002', 'guid-b', FEED);
     expect(report.downloads).toBe(1);
   });
 
   it('asks only about episodes that are downloaded', async () => {
     downloaded.ids = ['1002', 'elsewhere'];
     await applyEpisodeRemap(FEED, PAIRS);
-    expect(remapDownload.mock.calls).toEqual([['1002', 'guid-b']]);
+    expect(remapDownload.mock.calls).toEqual([['1002', 'guid-b', FEED]]);
   });
 
   it('is safe to run twice', async () => {

@@ -321,8 +321,6 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   const cueRows: HTMLElement[] = [];
   let transcriptLoad: AbortController | null = null;
   let transcriptState: 'none' | 'idle' | 'loading' | 'ready' | 'failed' = 'none';
-  /** The episode the transcript belongs to, so a late answer can be dropped. */
-  let transcriptFor: string | null = null;
   /** Loads the current episode's transcript; null when it has none. */
   let loadTranscript: (() => void) | null = null;
 
@@ -361,7 +359,6 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     transcriptEl.hidden = true;
     transcriptEl.open = false;
     transcriptState = 'none';
-    transcriptFor = null;
     loadTranscript = null;
   }
 
@@ -477,10 +474,11 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   function loadChaptersFor(ep: Episode | undefined): void {
     clearChapters();
     if (!ep?.chaptersUrl) return;
-    const wanted = String(ep.trackId);
-    chapterLoad = new AbortController();
-    void fetchChapters(ep.chaptersUrl, chapterLoad.signal).then((list) => {
-      if (!list.length || playing()?.trackId !== wanted) return;
+    const load = new AbortController();
+    chapterLoad = load;
+    void fetchChapters(ep.chaptersUrl, load.signal).then((list) => {
+      // Aborted as soon as another episode takes over.
+      if (!list.length || load.signal.aborted) return;
       chapters = list;
       renderChapters();
       renderChapterMarks();
@@ -491,7 +489,6 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     clearTranscript();
     const pick = pickTranscript(ep?.transcripts, currentLang());
     if (!pick || !ep) return;
-    transcriptFor = String(ep.trackId);
     transcriptState = 'idle';
     transcriptEl.hidden = false;
 
@@ -500,9 +497,11 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
       if (transcriptState !== 'idle') return;
       transcriptState = 'loading';
       transcriptBody.replaceChildren(h('p', { className: 'np-note-p' }, t('np_transcript_loading')));
-      transcriptLoad = new AbortController();
-      void fetchTranscript(pick.url, transcriptLoad.signal).then((list) => {
-        if (transcriptFor !== String(ep.trackId)) return;
+      const load = new AbortController();
+      transcriptLoad = load;
+      void fetchTranscript(pick.url, load.signal).then((list) => {
+        // Aborted as soon as another episode takes over.
+        if (load.signal.aborted) return;
         if (!list.length) {
           transcriptState = 'failed';
           transcriptBody.replaceChildren(
@@ -519,7 +518,9 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   }
 
   // ── playing session → title, waveform, nav buttons, notes ───────
-  let lastTrackId: string | null | undefined;
+  /** Show and episode: two shows can use the same episode id. */
+  const keyOf = (s: PlayingSession | null): string | null => s && s.feedId + '\n' + s.trackId;
+  let lastKey: string | null | undefined;
   /**
    * The waveform is measured from the audio only once someone looks at it:
    * sampling costs up to a megabyte, and a listener who never opens the sheet
@@ -551,16 +552,19 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     const ep = s ? s.episodes[s.index] : undefined;
     setNowTitle(label ? label.title : t('pick_episode'));
 
-    const trackId = s ? s.trackId : null;
-    const changed = trackId !== lastTrackId;
+    const key = keyOf(s);
+    const changed = key !== lastKey;
     if (changed) {
-      lastTrackId = trackId;
-      wave.build(trackId || 'seseri');
+      lastKey = key;
+      wave.build(key || 'seseri');
       wave.setProgress(0);
       peaksLoad?.abort();
       peaksLoad = null;
       peaksFor = '';
-      waveSrc = trackId && ep?.episodeUrl ? { id: trackId, url: ep.episodeUrl } : null;
+      waveSrc =
+        s && key && ep?.episodeUrl
+          ? { id: key, episodeId: s.trackId, feedId: s.feedId, url: ep.episodeUrl }
+          : null;
       if (isOpen()) measureWave();
       if (!s) {
         elTCur.textContent = '0:00';
@@ -573,7 +577,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     refreshShareLabel();
     applyNotes(ep?.description);
     /**
-     * `changed` has to be read before `lastTrackId` moves above; comparing
+     * `changed` has to be read before `lastKey` moves above; comparing
      * afterwards was always false, so this ran on every `playing` write for
      * an episode without chapters — a refresh of the playing feed included —
      * and each run closed the transcript panel and threw its text away.
@@ -590,10 +594,10 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
      * screen asks for its own. Resolves instantly when they are already there.
      */
     if (s && ep && !ep.description) {
-      const wanted = s.trackId;
+      const wanted = key;
       void loadEpisodeNotes(s.feedId, ep, s.meta.feedUrl).then((notes) => {
         // The listener may be two episodes further on by the time this lands.
-        if (notes && playing()?.trackId === wanted) applyNotes(notes);
+        if (notes && keyOf(playing()) === wanted) applyNotes(notes);
       });
     }
     applyArt(label);
