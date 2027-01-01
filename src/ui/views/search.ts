@@ -11,7 +11,7 @@ import type { FeedRequest, SearchResult } from '../../feeds/types';
 import type { LangKey } from '../../i18n/types';
 import { searchPodcasts } from '../../feeds/itunes';
 import { TOPIC_KEYS, topicShows } from '../../feeds/topics';
-import { parseDirectInput } from '../../feeds/input-parse';
+import { isUnsupportedAddress, parseDirectInput } from '../../feeds/input-parse';
 import { currentLang, t } from '../../i18n';
 import { artTile, ROW_ART_PX } from '../art-tile';
 import { errorText } from '../error-text';
@@ -253,6 +253,12 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     if (!raw) return;
 
     searchAbort?.abort();
+    if (isUnsupportedAddress(raw)) {
+      idle();
+      announce('');
+      list.replaceChildren(stateBox('error', t('err_address')));
+      return;
+    }
     const ctrl = new AbortController();
     searchAbort = ctrl;
     const signal = ctrl.signal;

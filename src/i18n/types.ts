@@ -73,6 +73,7 @@ export interface Lang {
   err_timeout: string;
   err_network: string;
   err_response: string;
+  err_address: string;
   s_privacy: string;
   s_allow_proxies: string;
   s_allow_proxies_sub: string;
@@ -128,6 +129,7 @@ export interface Lang {
   btn_json_import: string;
   json_imported: string;
   json_invalid: string;
+  json_no_space: string;
   btn_clear_downloads: string;
   opml_imported: LangFn;
   opml_invalid: string;
