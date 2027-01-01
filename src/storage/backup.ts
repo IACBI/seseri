@@ -14,6 +14,17 @@ import { sanitizeQueue } from '../state/queue';
 
 const isMap = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v);
 
+const isStamp = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+
+/** A map that is empty, or has at least one entry its store would keep. */
+const isMapOf =
+  (keeps: (v: unknown) => boolean) =>
+  (v: unknown): boolean => {
+    if (!isMap(v)) return false;
+    const values = Object.values(v as object);
+    return !values.length || values.some(keeps);
+  };
+
 /** A list that is empty, or has at least one entry its store would keep. */
 const isListFor =
   (sanitize: (raw: unknown) => unknown[]) =>
@@ -34,17 +45,17 @@ const SHAPES = {
   pp_settings: isMap,
   pp_sort_auto: (v: unknown) => typeof v === 'boolean',
   pp_favs: isListFor(sanitizeSubscriptions),
-  pp_prog: isMap,
-  pp_prog_at: isMap,
+  pp_prog: isMapOf(isStamp),
+  pp_prog_at: isMapOf(isStamp),
   pp_queue: isListFor(sanitizeQueue),
-  pp_last_at: isMap,
-  pp_subs_at: isMap,
-  pp_subs_rm: isMap,
+  pp_last_at: isMapOf(isStamp),
+  pp_subs_at: isMapOf(isStamp),
+  pp_subs_rm: isMapOf(isStamp),
   pp_queue_at: (v: unknown) => typeof v === 'number',
-  pp_played: isMap,
-  pp_played_rm: isMap,
-  pp_feed_speed: isMap,
-  pp_feed_trim: isMap,
+  pp_played: isMapOf(isStamp),
+  pp_played_rm: isMapOf(isStamp),
+  pp_feed_speed: isMapOf(isStamp),
+  pp_feed_trim: isMapOf(isMap),
 } as const satisfies Record<string, (v: unknown) => boolean>;
 
 export const BACKUP_KEYS = Object.keys(SHAPES) as ReadonlyArray<keyof typeof SHAPES>;
@@ -95,10 +106,13 @@ function readBackup(text: string): Record<string, unknown> | null {
     const value = dump[key];
     if (value === undefined || value === null) continue;
     // The loaders drop what does not fit, so a list that arrived as a string
-    // would load as no subscriptions at all, in place of the ones it replaced.
+    // would load as no subscriptions at all, in place of the ones it replaced,
+    // and a map of nothing but broken positions as no history.
     if (!SHAPES[key](value)) return null;
     known = true;
   }
+  const pointers = dump[POINTERS_FIELD];
+  if (isMap(pointers) && !isMapOf((v) => typeof v === 'string' && !!v)(pointers)) return null;
   // A file with none of the keys is somebody else's JSON, not a backup.
   return known ? dump : null;
 }

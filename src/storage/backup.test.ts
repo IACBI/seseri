@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEYS, exportBackup, isBackup, restoreBackup } from './backup';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, settings } from '../state/settings';
-import { loadProgress, saveProgressNow } from './progress';
+import { getProgress, loadProgress, saveProgressNow } from './progress';
 
 const NOW = 1_700_000_000_000;
 
@@ -106,6 +106,10 @@ describe('a damaged file', () => {
     ['a list where the positions go', { pp_favs: [], pp_prog: [1, 2] }],
     ['a queue of something else', { pp_prog: {}, pp_queue: [{ id: 1 }] }],
     ['settings that are a number', { pp_settings: 3, pp_prog: {} }],
+    ['positions none of which is a number', { pp_prog: { a: 'x', b: null } }],
+    ['marks none of which has a time', { pp_prog: {}, pp_played: { a: 'yes' } }],
+    ['skips none of which can be read', { pp_prog: {}, pp_feed_trim: { f1: 30 } }],
+    ['places to resume none of which can be read', { pp_prog: {}, lastPlayed: { f1: 7 } }],
   ])('with %s is refused whole', (_label, file) => {
     seedSyncedDevice();
     const before = { ...localStorage };
@@ -113,6 +117,14 @@ describe('a damaged file', () => {
     expect(restoreBackup(JSON.stringify(file))).toBe(false);
     expect(isBackup(JSON.stringify(file))).toBe(false);
     expect({ ...localStorage }).toEqual(before);
+  });
+});
+
+describe('a file with one broken position', () => {
+  it('still restores the others', () => {
+    expect(restoreBackup(JSON.stringify({ pp_prog: { a: 'x', b: 30 } }))).toBe(true);
+    loadProgress();
+    expect(getProgress('b')).toBe(30);
   });
 });
 
