@@ -315,6 +315,8 @@ function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPay
   try {
     const mine = readLocalPayload(getSkewMs());
     const fresh = mergePayload(mine, payload, nowServer(), windowMs);
+    // Most pulls bring nothing, and every store written redraws its view.
+    if (sameContent(withoutSeq(mine), withoutSeq(fresh))) return fresh;
     applyPayload(fresh, getSkewMs(), excluded());
     adoptHeldPosition(mine, fresh);
     return fresh;

@@ -289,6 +289,17 @@ describe('a cycle that changes nothing', () => {
     expect(transport.pulls).toBe(1);
     expect(transport.pushes).toBe(0);
   });
+
+  it('leaves this device’s own lists unwritten too', async () => {
+    transport.remote = transport.last;
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    await syncNow();
+    await idle();
+    const keys = write.mock.calls.map(([key]) => key);
+    write.mockRestore();
+    // The position is written at the start, for the payload to be current.
+    expect(keys.filter((key) => !/^pp_(sync|prog|prog_at|last_at)$/.test(key))).toEqual([]);
+  });
 });
 
 async function opened(): Promise<SyncPayload | null> {
