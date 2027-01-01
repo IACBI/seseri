@@ -495,6 +495,51 @@ describe('a download racing something else', () => {
     );
   }
 
+  /** One lock per name, first come first served, as browsers have and older Nodes do not. */
+  function installLocks(): void {
+    const last = new Map<string, Promise<unknown>>();
+    const request = (
+      name: string,
+      { signal }: { signal?: AbortSignal },
+      run: () => Promise<unknown>,
+    ): Promise<unknown> => {
+      const before = last.get(name) ?? Promise.resolve();
+      const granted = new Promise<void>((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+        void before.then(() => resolve());
+      });
+      const done = granted.then(run);
+      last.set(name, Promise.allSettled([before, done]));
+      return done;
+    };
+    vi.stubGlobal('navigator', { locks: { request } });
+  }
+  beforeEach(installLocks);
+
+  it('can be called off while another tab is still fetching the same one', async () => {
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    let answer: (res: Response) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const theirs = otherTab.downloadOffline(from('a'), 'feed-a');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const stop = new AbortController();
+    const ours = downloadOffline(from('a'), 'feed-a', { signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 5));
+    stop.abort();
+    expect(await ours).toBe('aborted');
+
+    answer(new FakeResponse() as unknown as Response);
+    expect(await theirs).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails like any other where the browser refuses the lock', async () => {
+    const request = (): Promise<never> => Promise.reject(new DOMException('', 'SecurityError'));
+    vi.stubGlobal('navigator', { locks: { request } });
+    expect(await downloadOffline(from('a'), 'feed-a')).toBe('failed');
+  });
+
   it('does not take the key another tab is writing for another show', async () => {
     audioIsItsAddress();
     vi.resetModules();

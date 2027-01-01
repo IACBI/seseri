@@ -203,10 +203,10 @@ export async function downloadOffline(
   if (await useStoredCopy(ep, feedId, opts.ephemeral === true)) return 'ok';
   try {
     return await oneAtATime(String(ep.trackId), opts.signal, () => transferTo(src, ep, feedId, opts));
-  } catch (e) {
+  } catch {
     // Called off while another tab was still at it.
-    if (opts.signal?.aborted) return 'aborted';
-    throw e;
+    // Otherwise the browser refused the lock, as it does where it blocks storage.
+    return opts.signal?.aborted ? 'aborted' : 'failed';
   }
 }
 
