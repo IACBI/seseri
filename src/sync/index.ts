@@ -122,6 +122,8 @@ let lastAttemptAt = 0;
 let entryCap = MAX_ENTRIES;
 /** No automatic sync before this: the server asked for a pause. */
 let notBefore = 0;
+/** What the server held when this device last heard from it; null while unknown. */
+let synced: SyncPayload | null = null;
 /** Set by `linkSync` until the first pull answers; see its use there. */
 let joining = false;
 
@@ -197,6 +199,7 @@ async function adopt(codeText: string): Promise<boolean> {
   entryCap = MAX_ENTRIES;
   notBefore = 0;
   joining = false;
+  synced = null;
   syncState.set({ linked: true, code: codeText, status: 'idle', lastSyncAt: 0 });
   return true;
 }
@@ -234,6 +237,7 @@ function dropPairing(): void {
   keys = null;
   rev = 0;
   seen = 0;
+  synced = null;
   syncState.set({ linked: false, code: null, status: 'idle', lastSyncAt: 0 });
 }
 
@@ -389,6 +393,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
     if (res.kind === 'ok') {
       rev = res.rev;
       seen = next;
+      synced = comparable(payload);
       store();
       return true;
     }
@@ -433,6 +438,11 @@ function withoutSeq(p: SyncPayload): SyncPayload {
   const copy = { ...p };
   delete copy.seq;
   return copy;
+}
+
+/** A payload as the row would hold it, for telling whether there is news in it. */
+function comparable(p: SyncPayload): SyncPayload {
+  return withoutSeq(capPayload(p, entryCap));
 }
 
 /** One full cycle. Safe to call at any time; overlapping calls are serialised. */
@@ -515,8 +525,9 @@ export async function syncNow(): Promise<void> {
 
     // Every return to the foreground pulls now; most of those find nothing
     // new, and re-sealing and rewriting an identical row is wasted work.
-    const capped = withoutSeq(capPayload(merged, entryCap));
+    const capped = comparable(merged);
     if (pulled.kind === 'ok' && sameContent(capped, withoutSeq(remote))) {
+      synced = capped;
       setStatus('ok', true);
       return;
     }
@@ -575,6 +586,9 @@ export function syncFlush(leaving = true): void {
   const next = seen + 1;
   const base = rev;
   const snapshot = readLocalPayload(getSkewMs());
+  // Every glance at another tab lands here, and most change nothing. Each push
+  // is a write on the server and a pull for every other device.
+  if (synced && sameContent(comparable(snapshot), synced)) return;
   void (async () => {
     const sealed = await sealFitting(active, snapshot, next);
     if (!sealed || keys !== active || forgetting) return;
@@ -589,6 +603,7 @@ export function syncFlush(leaving = true): void {
       // device's own row for somebody else's.
       rev = res.rev;
       seen = Math.max(seen, next);
+      synced = comparable(snapshot);
       store();
     } else if (res.kind === 'conflict' && !leaving) {
       void syncNow();

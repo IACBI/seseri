@@ -344,6 +344,23 @@ describe('changing one’s mind on one device', () => {
 });
 
 describe('leaving the app', () => {
+  it('sends nothing when nothing has changed since the last sync', async () => {
+    setProgress('e', 10);
+    await syncNow();
+    await idle();
+    const before = transport.pushes;
+
+    syncFlush(false);
+    syncFlush(true);
+    await new Promise((r) => setTimeout(r, 0) && setImmediate(r));
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    expect(transport.pushes).toBe(before);
+
+    setProgress('e', 20);
+    syncFlush(false);
+    await until(() => transport.pushes === before + 1, 'the push');
+  });
+
   it('sends a payload too big for keepalive the ordinary way when only hidden', async () => {
     transport.skipKeepalive = true;
     setProgress('e', 10);
@@ -514,6 +531,7 @@ describe('server data another device deleted', () => {
 
   it('also when the push on hiding the app is the one to find out', async () => {
     transport.pushGone = true;
+    setProgress('ep-heard', 200);
     syncFlush(false);
     await until(() => !syncState().linked, 'the pairing to end');
     expect(syncState()).toMatchObject(stopped);
@@ -532,6 +550,7 @@ describe('server data another device deleted', () => {
     transport.deletes = new Promise((r) => (settle = r));
     transport.pushGone = true;
     const release = holdPushes();
+    setProgress('ep-forget', 300);
     syncFlush(false);
     await until(() => transport.pushes === 1, 'the push');
     const gone = forgetRemote();
@@ -547,6 +566,7 @@ describe('server data another device deleted', () => {
   it('leaves a pairing made meanwhile alone', async () => {
     transport.pushGone = true;
     const release = holdPushes();
+    setProgress('ep-meanwhile', 400);
     syncFlush(false);
     await until(() => transport.pushes === 1, 'the push');
     transport.pushGone = false;
