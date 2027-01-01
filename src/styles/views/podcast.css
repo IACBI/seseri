@@ -8,6 +8,9 @@
    else stays in warm charcoal so the boldness budget lives in the player. */
 
 .p-inner {
+  /* Holds the visually hidden list status, which otherwise stays put on screen
+     while the page scrolls under it. */
+  position: relative;
   padding-block-start: var(--s-5);
 }
 

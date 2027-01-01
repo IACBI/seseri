@@ -1350,6 +1350,12 @@ async function main() {
               await sleep(60);
               const tAnalyze = Date.now();
               const { after: _after, ...plain } = cfg;
+              // The browser skips the layout of episode rows off screen and gives
+              // them a placeholder height. Have it lay out every row, or the one
+              // at the edge reads as spilling over its neighbour.
+              await page.evaluate(() => {
+                for (const row of document.querySelectorAll('.ep-item')) row.style.contentVisibility = 'visible';
+              });
               const res = await page.evaluate(analyze, plain);
               if (args.verbose) console.error(`  run ${tAnalyze - tRun}ms, analyze ${Date.now() - tAnalyze}ms`);
               if (res.error) throw new Error(res.error);
