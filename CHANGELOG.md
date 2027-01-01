@@ -43,9 +43,9 @@ finding and how it was checked.
 
 - **Three themes with their own palettes:** warm charcoal, paper, and true black.
   Text meets 4.5:1 on every surface in all of them.
-- One solid button per screen. Gradients and glows are gone, only the two bars
-  over a list still blur what is behind them, and queue rows and settings are
-  plain lists.
+- One solid button per screen. Buttons have no gradients or glows, only the two
+  bars over a list still blur what is behind them, and queue rows and settings
+  are plain lists. Now Playing keeps its tint from the artwork.
 - The dock sits flush with the edge, its seek line along the top.
 - Empty screens say what to do next. A show without artwork gets a plain tile.
 - Motion ends: a long title drifts once, and the brand mark stands still. The
