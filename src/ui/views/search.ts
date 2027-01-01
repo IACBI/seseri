@@ -79,8 +79,6 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   }
 
   let searchAbort: AbortController | null = null;
-  // The row the user activated to open a feed — restored on back navigation.
-  let lastFocusedRow: HTMLElement | null = null;
 
   /**
    * The topic the reader last looked at, and what it found.
@@ -121,14 +119,10 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       ),
       opts.count ? h('div', { className: 'row-meta' }, opts.count) : null,
     );
-    row.addEventListener('click', () => {
-      lastFocusedRow = row;
-      opts.onOpen();
-    });
+    row.addEventListener('click', opts.onOpen);
     row.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      lastFocusedRow = row;
       opts.onOpen();
     });
     return row;
@@ -284,7 +278,7 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     if (direct) {
       idle();
       announce('');
-      list.replaceChildren();
+      list.replaceChildren(); // the address stays, for correcting a typo
       deps.openFeed(direct);
       return;
     }
@@ -392,17 +386,8 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       if (openTopic !== key) openTopicNamed(key);
     },
     el,
-    /**
-     * Coming back from a feed lands on the row that opened it rather than the
-     * search box, so the keyboard position is not lost. This used to be a
-     * separate `restoreFocus()` that nothing ever called; folding it into the
-     * focus target the view registry already consults makes it actually run.
-     */
-    focusTarget() {
-      const row = lastFocusedRow?.isConnected ? lastFocusedRow : null;
-      lastFocusedRow = null;
-      return row ?? input;
-    },
+    /** Back is the registry's: it puts the focus on the row that was opened. */
+    focusTarget: () => input,
     onShow() {
       if (!input.value.trim()) showBrowse();
     },

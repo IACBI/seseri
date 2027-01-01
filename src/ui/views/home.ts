@@ -298,9 +298,9 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     return tile;
   }
 
-  /** Where the keyboard lands on Home: the first row, else the heading. */
+  /** Where the keyboard lands on Home: the first row, else the way to a first show. */
   function landing(): HTMLElement {
-    return el.querySelector<HTMLElement>('[data-home-row]') ?? heading;
+    return el.querySelector<HTMLElement>('[data-home-row], .home-first-cta') ?? heading;
   }
 
   async function render(): Promise<void> {

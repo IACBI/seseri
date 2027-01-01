@@ -67,7 +67,7 @@ export function initQueueView(deps: QueueViewDeps): View {
       { className: 'queue-info' },
       h('span', { className: 'queue-name', title, attrs: { dir: 'auto' } }, title),
       item.feedName
-        ? h('span', { className: 'queue-feed', attrs: { dir: 'auto' } }, item.feedName)
+        ? h('span', { className: 'queue-feed', id: 'queueFeed' + i, attrs: { dir: 'auto' } }, item.feedName)
         : null,
     );
     return h(
@@ -84,7 +84,10 @@ export function initQueueView(deps: QueueViewDeps): View {
               className: 'row-open queue-open',
               type: 'button',
               dataset: { act: 'open' },
-              attrs: { 'aria-label': t('ep_open', title, i + 1, queue().length) },
+              attrs: {
+                'aria-label': t('ep_open', title, i + 1, queue().length),
+                ...(item.feedName ? { 'aria-describedby': 'queueFeed' + i } : {}),
+              },
               on: { click: () => deps.playEpisode(req, item.trackId) },
             },
             h('span', { className: 'queue-pos' }, String(i + 1)),

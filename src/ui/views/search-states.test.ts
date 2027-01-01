@@ -80,6 +80,17 @@ describe('an address the app cannot open', () => {
   });
 });
 
+describe('an address the app opens directly', () => {
+  it('stays in the box to be corrected, and ends the search before it', async () => {
+    submit('hello');
+    submit('https://feeds.example.com/show.xml');
+    await tick();
+    expect(list.textContent).toBe('');
+    expect(busy()).toBe(false);
+    expect(input.value).toBe('https://feeds.example.com/show.xml');
+  });
+});
+
 describe('a search that never answers', () => {
   it('ends in an error with a retry at the deadline', async () => {
     submit('hello');

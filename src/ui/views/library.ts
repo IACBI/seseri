@@ -205,7 +205,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
         h('div', { className: 'row-name', attrs: { dir: 'auto' } }, rec.title),
         h(
           'div',
-          { className: 'row-sub' },
+          { className: 'row-sub', id: 'dlMeta' + i },
           metaLine([fmtBytes(rec.bytes), fmtDate(new Date(rec.addedAt).toISOString())]),
         ),
       ),
@@ -222,7 +222,10 @@ export function initLibraryView(deps: LibraryViewDeps): View {
                 className: 'row-open',
                 type: 'button',
                 dataset: { act: 'open' },
-                attrs: { 'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length) },
+                attrs: {
+                  'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length),
+                  'aria-describedby': 'dlMeta' + i,
+                },
                 on: { click: () => deps.playEpisode(req, episodeIdOf(rec)) },
               },
               ...body,

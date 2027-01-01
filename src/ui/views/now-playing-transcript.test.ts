@@ -86,6 +86,12 @@ beforeEach(() => {
   fetchTranscript.mockClear();
 });
 
+describe('the play button', () => {
+  it('has a name before anything has played', () => {
+    expect(document.getElementById('btnPlay')?.getAttribute('aria-label')).toBe(t('play'));
+  });
+});
+
 describe('the transcript panel', () => {
   it("loads the current episode's transcript after an earlier one had its own", async () => {
     const list = [ep('a', vtt('a')), ep('b', vtt('b'))];
@@ -112,6 +118,18 @@ describe('the transcript panel', () => {
     await settle();
     expect(fetchTranscript).toHaveBeenCalledTimes(2);
     expect(panel.textContent).toContain('from https://t.example.com/d.vtt');
+  });
+
+  it('keeps the keyboard when the retry that had it gives way to the text', async () => {
+    fetchTranscript.mockResolvedValueOnce([]);
+    playing.set(session([ep('e', vtt('e'))], 0));
+    openPanel();
+    await settle();
+    const retry = panel.querySelector<HTMLButtonElement>('.btn');
+    retry?.focus();
+    retry?.click();
+    await settle();
+    expect(document.activeElement).toBe(panel.querySelector('.np-cue'));
   });
 
   it('stays open, with its text, when the playing feed is refreshed', async () => {

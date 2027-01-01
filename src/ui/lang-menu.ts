@@ -83,7 +83,16 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
     trigger.setAttribute('aria-expanded', 'false');
   }
 
-  trigger.addEventListener('click', () => (isOpen() ? close() : open()));
+  trigger.addEventListener('click', () => {
+    if (!isOpen()) return open();
+    close();
+    trigger.focus();
+  });
+  // Safari does not focus a button that is pressed: the menu would lose the
+  // focus to nothing, close itself, and be opened again by the click.
+  trigger.addEventListener('mousedown', (e) => {
+    if (isOpen()) e.preventDefault();
+  });
   // Tabbing away is leaving the menu: the list must not stay open over the
   // page the focus has moved to. Tab is handled here too, so it closes even
   // when the next stop is still inside the menu.

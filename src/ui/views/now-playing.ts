@@ -221,6 +221,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
     if (u) u.setAttribute('href', isPlaying ? '#ic-pause' : '#ic-play');
     btnPlay.setAttribute('aria-label', isPlaying ? t('pause') : t('play'));
   }
+  setPlayIcon(iconShowsPlaying); // an episode can be loaded without an event
 
   let titleTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -530,8 +531,10 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
         }
         cues = list;
         transcriptState = 'ready';
+        const hadFocus = transcriptBody.contains(document.activeElement);
         renderCues();
         markCue(cueAt(cues, pbCurrent()));
+        if (hadFocus) (cueRows[activeCue] ?? cueRows[0])?.focus();
       });
     };
   }
@@ -672,12 +675,12 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
   }
 
   // ── now-playing → artwork + feed name ────────────────────────────
-  // The hero renders up to 320 CSS px (300 on desktop), so a retina screen
+  // The hero renders up to 360 CSS px, so a retina screen
   // wants ~1024. Feed metadata often only advertises a 100px thumbnail — see
   // lib/art.ts for how a real rendition is derived from it.
   const HERO_WIDTHS = [320, 640, 1024];
   /**
-   * Mirrors `.np-stage` in views/now-playing.css, minus its `34dvh` cap, which
+   * Mirrors `.np-stage` in views/now-playing.css, minus its `dvh` caps, which
    * `sizes` has no way to express — a short screen therefore fetches a
    * rendition a step larger than it strictly needs, which is the harmless
    * direction to be wrong in. Set from here rather than in the markup because
@@ -685,7 +688,7 @@ export function initNowPlaying(deps: NowPlayingDeps): NowPlayingSheet {
    * <source>, and without it the default is 100vw, which makes the browser
    * always pick the largest candidate.
    */
-  const HERO_SIZES = '(min-width: 900px) 300px, 72vw';
+  const HERO_SIZES = '(min-width: 900px) 360px, 72vw';
   art.sizes = HERO_SIZES;
   artWebp.sizes = HERO_SIZES;
 

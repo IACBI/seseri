@@ -48,6 +48,13 @@ beforeEach(() => {
   initQueueView({ playEpisode });
 });
 
+it('says which show a queued episode is from', () => {
+  const open = control(1, 'open');
+  const described = document.getElementById(open.getAttribute('aria-describedby') ?? '');
+  expect(described?.textContent).toBe('Show');
+  expect(rows()[1]?.contains(described)).toBe(true);
+});
+
 describe('queue focus across a re-render', () => {
   it('keeps focus on the move-down control of the episode after it moves', () => {
     control(0, 'down').focus();
