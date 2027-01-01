@@ -252,7 +252,7 @@ export function emptySession(): PlaybackSession {
 }
 
 /** Whether a show's list opens oldest first, under the user's default order. */
-export function opensOldestFirst(dir: SortDir, serial: boolean | undefined): boolean {
+function opensOldestFirst(dir: SortDir, serial: boolean | undefined): boolean {
   return dir === 'auto' ? serial === true : dir === 'asc';
 }
 

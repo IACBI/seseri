@@ -4,7 +4,7 @@ import { privateFeed, privateKeyFor } from './private-link';
 
 /**
  * History integration. Query-param URLs stay the canonical deep-link format
- * (?podcast= / ?rss= / ?yt= for feeds — every legacy link keeps working — and
+ * (?podcast= / ?rss= for feeds, as every version has written them, and
  * ?view= for top-level views). A paid feed shows as ?private=<key>, which means
  * something only in this browser; see `private-link.ts`. Real history entries, so the back button
  * navigates feed/view → home.

@@ -366,10 +366,13 @@ const rowByTitle = (title) => `
 
     // The downloaded copy has to be playable, not merely badged: the Cache API
     // entry was re-keyed too, and a stale key reads as a download with no file.
+    // The dock has to be on this episode first: until it is, the time shown is
+    // still the one from the episode before, and would pass for playback.
     await page.evaluate(`${rowByTitle('One')}.querySelector('.ep-open').click()`);
     const offlinePlays = await page
       .waitForFunction(
         () => {
+          if (!/\bOne\b/.test(document.getElementById('miniTitle')?.textContent || '')) return false;
           const el = document.getElementById('miniScrub');
           const txt = el?.getAttribute('aria-valuetext') || '';
           return /^0:0[1-9]|^0:[1-9]/.test(txt);

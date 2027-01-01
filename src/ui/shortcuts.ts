@@ -74,7 +74,7 @@ function build(): DialogShell {
   );
 }
 
-export function openShortcuts(): void {
+function openShortcuts(): void {
   shell ??= build();
   render();
   shell.open(closeBtn);

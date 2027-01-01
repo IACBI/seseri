@@ -242,7 +242,7 @@ const FEED_BUDGET_BYTES = 80 * 1024 * 1024;
 const FEED_KEEP_MIN = 5;
 
 /** The policy in one object, so a test can drive it with small numbers. */
-export const FEED_CACHE_LIMITS = {
+const FEED_CACHE_LIMITS = {
   maxAgeMs: FEED_MAX_AGE_MS,
   budgetBytes: FEED_BUDGET_BYTES,
   keepMin: FEED_KEEP_MIN,

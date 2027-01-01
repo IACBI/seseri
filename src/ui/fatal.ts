@@ -168,5 +168,3 @@ export function showFatal(err: unknown): void {
   host.replaceChildren(screen);
   document.body.classList.add('has-fatal');
 }
-
-/** Re-exported so Settings can describe the same reset outcome. */

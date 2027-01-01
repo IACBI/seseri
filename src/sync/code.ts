@@ -24,7 +24,7 @@ export const CODE_BYTES = 15;
 const DATA_SYMBOLS = 24;
 
 /** Data symbols plus the trailing check symbol. */
-export const CODE_LENGTH = DATA_SYMBOLS + 1;
+const CODE_LENGTH = DATA_SYMBOLS + 1;
 
 const GROUP = 5;
 

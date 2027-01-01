@@ -35,7 +35,7 @@ let queueAt = 0;
 export const queue = signal<QueueItem[]>([]);
 
 /** Identity of a queued episode. Titles are labels and never part of it. */
-export function sameItem(a: { feedId: string; trackId: string }, b: { feedId: string; trackId: string }): boolean {
+function sameItem(a: { feedId: string; trackId: string }, b: { feedId: string; trackId: string }): boolean {
   return a.feedId === b.feedId && a.trackId === b.trackId;
 }
 

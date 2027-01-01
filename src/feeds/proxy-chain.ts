@@ -29,7 +29,7 @@ function publicProxiesAllowed(): boolean {
 }
 
 /** Public CORS proxies (feeds rarely send CORS headers themselves). */
-export const RSS_PROXIES: ProxyFn[] = [
+const RSS_PROXIES: ProxyFn[] = [
   (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
   (u) => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u),
   (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),

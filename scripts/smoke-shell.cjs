@@ -150,10 +150,10 @@ function breakBootScript() {
       // Home page opens the database, so the wipe would have had nothing to
       // delete and the assertion would have passed for the wrong reason.
       await new Promise((resolve, reject) => {
-        const req = indexedDB.open('seseri', 2);
+        const req = indexedDB.open('seseri', 3);
         req.onupgradeneeded = () => {
           const d = req.result;
-          for (const s of ['feeds', 'downloads', 'resume']) {
+          for (const s of ['feeds', 'downloads', 'resume', 'feedStats']) {
             if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
           }
         };

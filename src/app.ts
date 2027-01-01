@@ -154,12 +154,12 @@ export function boot(): void {
       toast(...sweepMessage(result));
     },
   });
-  // (Phase 3 wires search.restoreFocus into back-navigation focus hand-off.)
   const search = initSearchView({ openFeed: (req) => openFeed(req) });
   initLibraryView({
     openFeed: (req) => openFeed(req),
     playEpisode: (req, trackId) => openEpisode(req, trackId),
     openQueue: () => goView('queue'),
+    openSearch: () => goView('search'),
   });
   const nowPlayingSheet = initNowPlaying({
     playback,
