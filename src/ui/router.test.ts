@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedRequest } from '../feeds/types';
+import { subscriptions } from '../storage/subscriptions';
 import { initRouter, parseLocation, urlFor, type AppView } from './router';
 
 function setUrl(search: string): void {
@@ -47,6 +48,15 @@ describe('parseLocation', () => {
     ['http://feeds.example.com/pod'],
   ])('rejects a non-https ?rss= value: %s', (raw) => {
     setUrl('?rss=' + encodeURIComponent(raw));
+    expect(parseLocation()).toEqual({ kind: 'home' });
+  });
+
+  it('opens a plaintext feed only when this device follows it', () => {
+    const url = 'http://feeds.example.com/followed';
+    setUrl('?rss=' + encodeURIComponent(url));
+    subscriptions.set([{ id: 'rss:' + url, name: 'Imported', artist: '', art: '' }]);
+    expect(parseLocation()).toEqual({ kind: 'feed', req: { kind: 'rss', url } });
+    subscriptions.set([]);
     expect(parseLocation()).toEqual({ kind: 'home' });
   });
 

@@ -4,8 +4,7 @@
  * retired <dialog> panel: markup `ed59840:src/ui/shell.ts` (SETTINGS_PANEL) +
  * logic `ed59840:src/ui/screens/settings.ts`, now a plain page view.
  *
- * Keeps the legacy element IDs and data-i18n keys, keeps writing the
- * --player-font-size / --list-row-height side-effect tokens on documentElement.
+ * Keeps the legacy element IDs and data-i18n keys.
  */
 
 import { currentLang, loadLang, t } from '../../i18n';
@@ -52,7 +51,7 @@ import { collectDiagnostics } from '../../lib/diagnostics';
 import { feedCacheInfo } from '../../storage/db';
 import { toast } from '../toast';
 import { confirmDialog } from '../confirm';
-import { ACCENT_SWATCHES, normalizeAccent, applyAccent, applyTheme } from '../theme';
+import { ACCENT_SWATCHES, normalizeAccent } from '../theme';
 import { registerView, viewEl, type View } from '../views';
 import { h } from '../h';
 
@@ -135,6 +134,17 @@ const MARKUP = `
       <div><div class="s-label" data-i18n="s_resume">Kaldığım Yerden Devam</div></div>
       <label class="s-toggle">
         <input type="checkbox" id="s_resumePos" checked>
+        <span class="s-toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="s-row">
+      <div>
+        <div class="s-label" data-i18n="sc_title">Klavye kısayolları</div>
+        <div class="s-sublabel" data-i18n="s_shortcuts_sub">Boşluk, ok tuşları, [ ve ?. Tam liste için ? tuşuna bas.</div>
+      </div>
+      <label class="s-toggle">
+        <input type="checkbox" id="s_keyShortcuts" checked>
         <span class="s-toggle-track"></span>
       </label>
     </div>
@@ -271,7 +281,7 @@ const MARKUP = `
     <h2 class="s-section-title" data-i18n="s_sync">Cihazlar Arası Eşitleme</h2>
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_sync_state">Durum</div></div>
-      <span class="s-sublabel" id="syncStatus">—</span>
+      <span class="s-sublabel" id="syncStatus" role="status">—</span>
     </div>
     <div class="s-row" id="syncCodeRow" hidden>
       <div>
@@ -289,7 +299,7 @@ const MARKUP = `
     </div>
     <div class="s-data-btns">
       <button class="s-btn" id="btnSyncStart" data-i18n="btn_sync_start">Eşitlemeyi Başlat</button>
-      <button class="s-btn" id="btnSyncLink" data-i18n="btn_sync_link">Kod Gir</button>
+      <button class="s-btn" id="btnSyncLink" aria-expanded="false" aria-controls="syncLinkRow" data-i18n="btn_sync_link">Kod Gir</button>
       <button class="s-btn" id="btnSyncNow" data-i18n="btn_sync_now">Şimdi Eşitle</button>
       <button class="s-btn" id="btnSyncCopy" data-i18n="btn_sync_copy">Kodu Kopyala</button>
     </div>
@@ -324,6 +334,24 @@ const MARKUP = `
     </div>
   </section>
 </div>`;
+
+/**
+ * Put text on the clipboard. Safari allows that only during the tap itself, so
+ * text that is still being gathered is handed over as a promise.
+ */
+async function copyText(text: string | Promise<string>): Promise<void> {
+  const clipboard = navigator.clipboard as Clipboard | undefined;
+  if (!clipboard) throw new Error('no clipboard');
+  if (typeof text !== 'string' && typeof ClipboardItem === 'function') {
+    const blob = text.then((s) => new Blob([s], { type: 'text/plain' }));
+    try {
+      return await clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+    } catch {
+      /* no promises in a ClipboardItem here: the plain way below */
+    }
+  }
+  return clipboard.writeText(await text);
+}
 
 /** Survives the reload after a restore, and nothing longer. */
 const RESTORED_KEY = 'pp_restored';
@@ -364,6 +392,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   const sFontSize = pick<HTMLSelectElement>('s_fontSize');
   const sRowHeight = pick<HTMLSelectElement>('s_rowHeight');
   const sTheme = pick<HTMLSelectElement>('s_theme');
+  const sShortcuts = pick<HTMLInputElement>('s_keyShortcuts');
   const sAmbient = pick<HTMLInputElement>('s_ambientArt');
   const sSort = pick<HTMLSelectElement>('s_defaultSort');
   const sShowDl = pick<HTMLInputElement>('s_showDl');
@@ -389,9 +418,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   function refreshFeedSpeeds(): void {
     const n = feedSpeedCount();
     feedSpeedInfoEl.textContent = t('s_feed_speeds_sub', n);
-    resetSpeedsBtn.disabled = n === 0;
+    // Not `disabled`: that takes the focus away from the button just pressed.
+    resetSpeedsBtn.setAttribute('aria-disabled', String(n === 0));
   }
   resetSpeedsBtn.addEventListener('click', () => {
+    if (!feedSpeedCount()) return;
     clearFeedSpeeds();
     toast(t('toast_feed_speeds_reset'));
   });
@@ -403,9 +434,10 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   function refreshFeedTrims(): void {
     const n = feedTrimCount();
     feedTrimInfoEl.textContent = t('s_feed_trims_sub', n);
-    resetTrimsBtn.disabled = n === 0;
+    resetTrimsBtn.setAttribute('aria-disabled', String(n === 0));
   }
   resetTrimsBtn.addEventListener('click', () => {
+    if (!feedTrimCount()) return;
     clearFeedTrims();
     toast(t('toast_feed_trims_reset'));
   });
@@ -423,8 +455,6 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     });
     const choose = (): void => {
       setSetting('accentColor', hex);
-      applyAccent(hex);
-      updateSwatchActive();
     };
     sw.addEventListener('click', choose);
     return sw;
@@ -484,6 +514,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     sSkipFwd.value = String(S.skipForward);
     sAutoNext.checked = S.autoNext;
     sResume.checked = S.resumePos;
+    sShortcuts.checked = S.keyShortcuts;
     sAmbient.checked = S.ambientArt;
     sFontSize.value = S.fontSize;
     sRowHeight.value = S.rowHeight;
@@ -497,16 +528,18 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     updateSwatchActive();
   }
 
-  function applySide(S: Settings): void {
-    document.documentElement.style.setProperty('--player-font-size', S.fontSize);
-    document.documentElement.style.setProperty('--list-row-height', S.rowHeight);
-  }
-
   async function refreshStorageUsage(): Promise<void> {
     const info = await storageInfo();
     storageUsageEl.textContent =
-      t('storage_usage', fmtBytes(info.usageBytes), fmtBytes(info.quotaBytes)) +
-      (info.downloadCount ? ` · ${info.downloadCount} ⤓ ${fmtBytes(info.downloadBytes)}` : '');
+      [
+        // A browser that does not say reads as zero of both.
+        info.quotaBytes
+          ? t('storage_usage', fmtBytes(info.usageBytes), fmtBytes(info.quotaBytes))
+          : '',
+        info.downloadCount ? `${info.downloadCount} ⤓ ${fmtBytes(info.downloadBytes)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || '—';
     // The feed cache was an invisible consumer of the same quota: it kept every
     // feed ever opened, and one full archive is a couple of megabytes.
     const feeds = await feedCacheInfo();
@@ -526,19 +559,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   sSkipFwd.addEventListener('change', () => setSetting('skipForward', parseInt(sSkipFwd.value) || 30));
   sAutoNext.addEventListener('change', () => setSetting('autoNext', sAutoNext.checked));
   sResume.addEventListener('change', () => setSetting('resumePos', sResume.checked));
+  sShortcuts.addEventListener('change', () => setSetting('keyShortcuts', sShortcuts.checked));
   sAmbient.addEventListener('change', () => setSetting('ambientArt', sAmbient.checked));
-  sFontSize.addEventListener('change', () => {
-    setSetting('fontSize', sFontSize.value);
-    applySide(settings());
-  });
-  sRowHeight.addEventListener('change', () => {
-    setSetting('rowHeight', sRowHeight.value);
-    applySide(settings());
-  });
-  sTheme.addEventListener('change', () => {
-    setSetting('theme', sTheme.value as ThemeName);
-    applyTheme(settings().theme);
-  });
+  sFontSize.addEventListener('change', () => setSetting('fontSize', sFontSize.value));
+  sRowHeight.addEventListener('change', () => setSetting('rowHeight', sRowHeight.value));
+  sTheme.addEventListener('change', () => setSetting('theme', sTheme.value as ThemeName));
   sSort.addEventListener('change', () => setSetting('defaultSort', sSort.value as SortDir));
   sShowDl.addEventListener('change', () => setSetting('showDl', sShowDl.checked));
   sProxies.addEventListener('change', () =>
@@ -585,14 +610,25 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       deleted: 'sync_deleted',
     };
 
+    const linkBtn = pick('btnSyncLink');
+    const showLinkRow = (on: boolean): void => {
+      linkRow.hidden = !on;
+      linkBtn.setAttribute('aria-expanded', String(on));
+    };
+
     const render = (s: SyncState): void => {
+      const focused = document.activeElement as HTMLElement | null;
       codeRow.hidden = !s.linked;
       codeEl.textContent = s.code ? formatCode(s.code) : '';
       for (const id of ['btnSyncStart', 'btnSyncLink']) pick(id).hidden = s.linked;
       for (const id of ['btnSyncNow', 'btnSyncCopy', 'btnSyncUnlink', 'btnSyncForget']) {
         pick(id).hidden = !s.linked;
       }
-      if (s.linked) linkRow.hidden = true;
+      if (s.linked) showLinkRow(false);
+      // Pairing and unpairing swap the buttons: the one just pressed is gone.
+      if (focused && syncSection.contains(focused) && focused.closest('[hidden]')) {
+        pick(s.linked ? 'btnSyncNow' : 'btnSyncStart').focus();
+      }
       const known = s.linked || s.status === 'deleted';
       const label = known ? t(STATUS_KEY[s.status]) : t('sync_not_linked');
       statusEl.textContent =
@@ -612,11 +648,14 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       void startSync();
     });
 
-    pick('btnSyncLink').addEventListener('click', () => {
-      linkRow.hidden = !linkRow.hidden;
+    linkBtn.addEventListener('click', () => {
+      showLinkRow(linkRow.hidden);
       if (!linkRow.hidden) input.focus();
     });
 
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') pick('btnSyncLinkGo').click();
+    });
     pick('btnSyncLinkGo').addEventListener('click', () => {
       void (async () => {
         // The check character means a mistyped code fails here rather than
@@ -638,7 +677,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     pick('btnSyncCopy').addEventListener('click', () => {
       const code = syncState().code;
       if (!code) return;
-      void navigator.clipboard?.writeText(formatCode(code)).then(
+      void copyText(formatCode(code)).then(
         () => toast(t('toast_sync_copied')),
         () => toast(t('toast_sync_copy_failed'), 'error'),
       );
@@ -717,11 +756,9 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   });
 
   pick('btnDiagnostics').addEventListener('click', () => {
-    void collectDiagnostics().then((text) =>
-      navigator.clipboard?.writeText(text).then(
-        () => toast(t('toast_diagnostics')),
-        () => toast(t('toast_sync_copy_failed'), 'error'),
-      ),
+    void copyText(collectDiagnostics()).then(
+      () => toast(t('toast_diagnostics')),
+      () => toast(t('toast_sync_copy_failed'), 'error'),
     );
   });
 
@@ -767,7 +804,6 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     void loadLang(settings().lang).then(() => toast(t('json_imported')));
   }
   syncInputs(settings());
-  applySide(settings());
   settings.subscribe((S) => syncInputs(S));
 
   const view: View = {

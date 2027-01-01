@@ -144,7 +144,10 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     const box = h('div');
     box.append(h('div', { className: 'search-hint' }, t('sec_browse')));
 
-    const chips = h('div', { className: 'topic-row', attrs: { role: 'group' } });
+    const chips = h('div', {
+      className: 'topic-row',
+      attrs: { role: 'group', 'aria-label': t('sec_browse') },
+    });
     for (const key of TOPIC_KEYS) {
       const on = key === openTopic;
       chips.append(
@@ -276,6 +279,15 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       list.replaceChildren(stateBox('error', t('err_address')));
       return;
     }
+    // An Apple id or a feed address opens directly: nothing is searched for.
+    const direct = parseDirectInput(raw);
+    if (direct) {
+      idle();
+      announce('');
+      list.replaceChildren();
+      deps.openFeed(direct);
+      return;
+    }
     const ctrl = new AbortController();
     searchAbort = ctrl;
     const signal = ctrl.signal;
@@ -297,16 +309,6 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       () => list.replaceChildren(stateBox('loading', t('searching'))),
       () => btn,
     );
-
-    // Direct input: Apple id / RSS URL
-    const direct = parseDirectInput(raw);
-    if (direct) {
-      clearTimeout(searchTimeout);
-      idle();
-      list.replaceChildren();
-      deps.openFeed(direct);
-      return;
-    }
 
     const podsBox = h('div');
     let podsDone = false;

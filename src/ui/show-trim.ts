@@ -1,29 +1,23 @@
 /**
  * The show's intro/outro skip, opened from the podcast header.
  *
- * Same dialog shell as confirm.ts and number-prompt.ts. A choice applies the
- * moment it is made, as the speed selects do — there is nothing to confirm, and
+ * A choice applies the moment it is made, as the speed selects do — there is
+ * nothing to confirm, and
  * a Cancel that had to undo two selects would only be a second way to close.
  */
 
 import { h } from './h';
 import { t } from '../i18n';
+import { dialogShell, type DialogShell } from './dialog-shell';
 import { TRIMS, setFeedTrim, trimFor, type FeedTrim } from '../state/feed-trim';
 
-let dialog: HTMLDialogElement | null = null;
+let shell: DialogShell | null = null;
 let titleEl: HTMLHeadingElement;
 let hintEl: HTMLParagraphElement;
 let doneBtn: HTMLButtonElement;
 const rows: Record<keyof FeedTrim, { label: HTMLLabelElement; select: HTMLSelectElement }> =
   Object.create(null);
 let feedId = '';
-let closing: ReturnType<typeof setTimeout> | undefined;
-
-function close(): void {
-  if (!dialog?.open) return;
-  dialog.classList.remove('open');
-  closing = setTimeout(() => dialog?.close(), 180);
-}
 
 function row(part: keyof FeedTrim): HTMLDivElement {
   const id = `trim_${part}`;
@@ -37,15 +31,17 @@ function row(part: keyof FeedTrim): HTMLDivElement {
   return h('div', { className: 'trim-row' }, label, select);
 }
 
-function build(): HTMLDialogElement {
+function build(): DialogShell {
   titleEl = h('h2', { className: 'confirm-title', id: 'trimTitle' });
   hintEl = h('p', { className: 'confirm-msg trim-hint', id: 'trimHint' });
-  doneBtn = h('button', { className: 's-btn primary', on: { click: close } });
-  const d = h(
-    'dialog',
+  const close = (): void => shell?.close();
+  doneBtn = h('button', { className: 'btn btn-primary', type: 'button', on: { click: close } });
+  return dialogShell(
     {
-      className: 'confirm-dialog trim-dialog',
-      attrs: { 'aria-labelledby': 'trimTitle', 'aria-describedby': 'trimHint' },
+      className: 'trim-dialog',
+      labelledBy: 'trimTitle',
+      describedBy: 'trimHint',
+      onDismiss: close,
     },
     titleEl,
     row('intro'),
@@ -53,24 +49,12 @@ function build(): HTMLDialogElement {
     hintEl,
     h('div', { className: 'confirm-actions' }, doneBtn),
   );
-  d.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    close();
-  });
-  d.addEventListener('click', (e) => {
-    const r = d.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
-      close();
-    }
-  });
-  document.body.appendChild(d);
-  return d;
 }
 
 /** Open the trim settings for one show. The labels are rendered per open, in the current language. */
 export function openShowTrim(forFeed: string): void {
   if (!forFeed) return;
-  dialog ??= build();
+  shell ??= build();
   feedId = forFeed;
   titleEl.textContent = t('trim_title');
   hintEl.textContent = t('trim_hint');
@@ -86,10 +70,5 @@ export function openShowTrim(forFeed: string): void {
     );
     select.value = String(current[part]);
   }
-  // Reopened inside the closing animation: keep the dialog instead of letting
-  // the pending close take it away under the listener.
-  clearTimeout(closing);
-  if (!dialog.open) dialog.showModal();
-  requestAnimationFrame(() => dialog?.classList.add('open'));
-  rows.intro.select.focus();
+  shell.open(rows.intro.select);
 }

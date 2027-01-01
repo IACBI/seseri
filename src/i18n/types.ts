@@ -43,6 +43,7 @@ export interface Lang {
   s_skip_fwd: string;
   s_auto_next: string;
   s_resume: string;
+  s_shortcuts_sub: string;
   s_appearance: string;
   s_accent: string;
   s_font_size: string;
@@ -99,6 +100,7 @@ export interface Lang {
   sleep_end_of_episode: string;
   sleep_custom: string;
   sleep_custom_label: string;
+  num_range: LangFn;
   sleep_set_episode: string;
   sleep_off: string;
   sleep_extended: string;
@@ -143,6 +145,7 @@ export interface Lang {
   confirm_clear_downloads: string;
   confirm_unsubscribe: string;
   confirm_delete_download: string;
+  confirm_clear_queue: string;
   confirm_share_private: string;
   queue_title: string;
   queue_empty: string;

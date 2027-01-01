@@ -13,6 +13,7 @@ import type { FeedRequest } from '../../feeds/types';
 import { clearQueue, moveInQueue, queue, removeFromQueue, type QueueItem } from '../../state/queue';
 import { effect } from '../../state/signals';
 import { t, currentLang } from '../../i18n';
+import { confirmDialog } from '../confirm';
 import { registerView, viewEl, type View } from '../views';
 import { h, icon } from '../h';
 import { keepFocus } from '../keep-focus';
@@ -33,8 +34,12 @@ export function initQueueView(deps: QueueViewDeps): View {
   const listEl = h('div', { className: 'queue-list', attrs: { role: 'list', tabindex: '-1' } });
   const emptyEl = h('div', { className: 'empty-state' });
   const clearBtn = h('button', {
-    className: 's-btn danger queue-clear',
-    on: { click: () => clearQueue() },
+    className: 'btn btn-danger queue-clear',
+    type: 'button',
+    on: {
+      // The order was put together by hand and nothing brings it back.
+      click: () => void confirmDialog('confirm_clear_queue').then((ok) => ok && clearQueue()),
+    },
   });
   inner.append(emptyEl, listEl, h('div', { className: 'queue-foot' }, clearBtn));
 

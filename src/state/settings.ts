@@ -64,6 +64,11 @@ export interface Settings {
    */
   navCollapsed: boolean;
   /**
+   * The app's single-key shortcuts (Space, the arrows, `[`, `?`). They can be
+   * turned off because speech input presses such keys by the word.
+   */
+  keyShortcuts: boolean;
+  /**
    * Output level, 0–1. Separate from `muted` so unmuting returns to the level
    * the listener actually chose rather than to full volume. iOS ignores both
    * (see pbVolumeSettable) and the control hides itself there.
@@ -91,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoDownload: 'never',
   deleteAfterPlayed: false,
   navCollapsed: false,
+  keyShortcuts: true,
   volume: 1,
   muted: false,
 };

@@ -101,7 +101,7 @@ import { consumeSleepAtEpisodeEnd } from '../player/sleep-timer';
 import { PRIVATE_FEED_ERROR } from '../feeds/credential-url';
 import { API_BASE, PROXIES_DISABLED_ERROR } from '../feeds/proxy-chain';
 import { errorText } from './error-text';
-import { modalOpen } from './modal';
+import { shortcutsApply } from './shortcuts';
 import { toast } from './toast';
 
 /**
@@ -1417,16 +1417,13 @@ export function createPlaybackController(): PlaybackController {
   });
   // ── global keyboard shortcuts ─────────────────────────────────────
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented) return; // scrubber/rows already handled this key
     // Alt/Cmd+arrow is the browser's Back/Forward and Cmd+arrow scrolls the
     // page; claiming them would make those shortcuts seek or skip a track.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!shortcutsApply(e)) return;
     const target = e.target as HTMLElement;
-    const tag = (target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'select' || tag === 'textarea' || target.isContentEditable)
-      return;
-    // A dialog owns the keyboard: ↑↓ would skip episodes behind its backdrop.
-    if (modalOpen()) return;
+    // A box of text that scrolls by itself: these are the keys that read it.
+    if (target.closest('[data-own-keys]')) return;
     // Space must activate a focused button (e.g. #npClose) or open a focused
     // <summary> (the sheet's notes), not toggle playback.
     if (e.key === ' ' && target.closest('button, [role="button"], a, summary')) return;
@@ -1478,7 +1475,13 @@ export function createPlaybackController(): PlaybackController {
     else refilter();
   });
 
-  downloadJobs.subscribe(() => {
+  // A row changes when its download starts, ends or becomes the listener's. The
+  // steps in between are only a number, which the list writes into place.
+  let shownJobs = '';
+  downloadJobs.subscribe((jobs) => {
+    const next = [...jobs].map(([key, job]) => key + (job.ephemeral ? '' : '*')).join('\u0000');
+    if (next === shownJobs) return;
+    shownJobs = next;
     if (session().episodes.length) bump();
   });
 

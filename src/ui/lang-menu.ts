@@ -39,6 +39,7 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
     triggerFlag.innerHTML = FLAGS[code]; // constant markup, no data
     triggerLabel.textContent = compact ? code.toUpperCase() : NATIVE_NAMES[code];
     trigger.setAttribute('aria-label', t('lang_select_label') + ': ' + NATIVE_NAMES[code]);
+    pop.setAttribute('aria-label', t('lang_select_label'));
   }
 
   function optionRow(code: LangCode): HTMLElement {
@@ -54,7 +55,7 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
         attrs: { 'aria-selected': String(selected), 'data-lang': code },
       },
       flag,
-      h('span', { className: 'lang-menu-name' }, NATIVE_NAMES[code]),
+      h('span', { className: 'lang-menu-name', attrs: { lang: code } }, NATIVE_NAMES[code]),
       selected ? icon('ic-check', 'lang-menu-check') : null,
     );
     row.addEventListener('click', () => {

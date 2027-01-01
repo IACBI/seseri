@@ -2,14 +2,28 @@
  * Keyboard shortcut cheatsheet, opened with `?`.
  *
  * The shortcuts themselves already existed (playback-controller wires them) but
- * were undocumented anywhere in the UI, so nobody could discover them. Uses the
- * same native <dialog> idiom as confirm.ts, which brings the focus trap and Esc.
+ * were undocumented anywhere in the UI, so nobody could discover them.
  */
 
-import { currentLang, t } from '../i18n';
+import { t } from '../i18n';
 import type { LangKey } from '../i18n/types';
+import { settings } from '../state/settings';
+import { dialogShell, type DialogShell } from './dialog-shell';
 import { h } from './h';
 import { modalOpen } from './modal';
+
+/**
+ * Whether a key pressed anywhere in the app is a shortcut: not while typing,
+ * not under a dialog, not when something nearer has claimed it, and not for a
+ * listener who has switched them off. Speech input types whole words into the
+ * page, and every letter of them would otherwise be a command.
+ */
+export function shortcutsApply(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || !settings().keyShortcuts) return false;
+  const target = e.target as HTMLElement;
+  if (target.closest?.('input, select, textarea') || target.isContentEditable) return false;
+  return !modalOpen();
+}
 
 /** [keycap, description key] — keycaps are symbols, so they are not translated. */
 const ROWS: ReadonlyArray<readonly [string, LangKey]> = [
@@ -27,20 +41,14 @@ const ROWS: ReadonlyArray<readonly [string, LangKey]> = [
   ['?', 'sc_help'],
 ];
 
-let dialog: HTMLDialogElement | null = null;
+let shell: DialogShell | null = null;
 let titleEl: HTMLHeadingElement;
 let listEl: HTMLElement;
 let closeBtn: HTMLButtonElement;
 
-function settle(): void {
-  if (!dialog?.open) return;
-  dialog.classList.remove('open');
-  setTimeout(() => dialog?.close(), 180);
-}
-
 function render(): void {
   titleEl.textContent = t('sc_title');
-  closeBtn.textContent = t('confirm_cancel');
+  closeBtn.textContent = t('close');
   listEl.replaceChildren(
     ...ROWS.map(([cap, key]) =>
       h(
@@ -53,54 +61,29 @@ function render(): void {
   );
 }
 
-function build(): HTMLDialogElement {
+function build(): DialogShell {
   titleEl = h('h2', { className: 'confirm-title', id: 'scTitle' });
   listEl = h('div', { className: 'sc-list' });
-  closeBtn = h('button', { className: 's-btn', on: { click: settle } });
-  const d = h(
-    'dialog',
-    { className: 'confirm-dialog sc-dialog', attrs: { 'aria-labelledby': 'scTitle' } },
+  const close = (): void => shell?.close();
+  closeBtn = h('button', { className: 'btn', type: 'button', on: { click: close } });
+  return dialogShell(
+    { className: 'sc-dialog', labelledBy: 'scTitle', onDismiss: close },
     titleEl,
     listEl,
     h('div', { className: 'confirm-actions' }, closeBtn),
   );
-  d.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    settle();
-  });
-  d.addEventListener('click', (e) => {
-    const r = d.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
-      settle();
-    }
-  });
-  document.body.appendChild(d);
-  currentLang.subscribe(() => {
-    if (dialog) render();
-  });
-  return d;
 }
 
 export function openShortcuts(): void {
-  dialog ??= build();
-  if (dialog.open) return;
+  shell ??= build();
   render();
-  dialog.showModal();
-  requestAnimationFrame(() => dialog?.classList.add('open'));
-  closeBtn.focus();
+  shell.open(closeBtn);
 }
 
-/** Global `?` handler. Ignores typing contexts, like the transport keys do. */
+/** Global `?` handler. */
 export function initShortcuts(): void {
   document.addEventListener('keydown', (e) => {
-    if (e.key !== '?' || e.defaultPrevented) return;
-    const target = e.target as HTMLElement;
-    const tag = (target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'select' || tag === 'textarea' || target.isContentEditable) {
-      return;
-    }
-    // Never stack the cheatsheet on top of a confirmation that is waiting.
-    if (modalOpen()) return;
+    if (e.key !== '?' || !shortcutsApply(e)) return;
     e.preventDefault();
     openShortcuts();
   });

@@ -7,8 +7,8 @@
 import { currentLang, t } from '../i18n';
 import type { LangKey } from '../i18n/types';
 import { setSetting, settings } from '../state/settings';
-import { modalOpen } from './modal';
 import { must } from './shell';
+import { shortcutsApply } from './shortcuts';
 import { onViewChange, type ViewName } from './views';
 
 export type NavDestination = 'home' | 'search' | 'library' | 'settings';
@@ -121,13 +121,7 @@ export function initNav(deps: { go(dest: NavDestination): void }): void {
   // so `code` is what makes the shortcut reachable there at all.
   document.addEventListener('keydown', (e) => {
     const isToggleKey = e.key === '[' || e.code === 'BracketLeft';
-    if (!isToggleKey || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const target = e.target as HTMLElement;
-    const tag = (target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'select' || tag === 'textarea' || target.isContentEditable) {
-      return;
-    }
-    if (modalOpen()) return;
+    if (!isToggleKey || e.ctrlKey || e.metaKey || e.altKey || !shortcutsApply(e)) return;
     // There is no rail to collapse under the mobile tab bar.
     if (!window.matchMedia('(min-width: 900px)').matches) return;
     e.preventDefault();

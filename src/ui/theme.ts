@@ -1,5 +1,5 @@
 import type { LangKey } from '../i18n/types';
-import type { ThemeName } from '../state/settings';
+import type { Settings, ThemeName } from '../state/settings';
 import { settings } from '../state/settings';
 
 type ResolvedTheme = Exclude<ThemeName, 'auto'>;
@@ -77,6 +77,24 @@ export function applyTheme(theme: ThemeName): void {
   if (metaTheme && vals[0]) metaTheme.content = vals[0];
   // accent-soft / accent-text depend on the theme
   applyAccent(settings().accentColor);
+}
+
+/**
+ * Paint the saved look, and again whenever it changes: from Settings here, or
+ * from another tab, which used to leave this one in the old theme.
+ */
+export function initAppearance(): void {
+  let painted = '';
+  const paint = (s: Settings): void => {
+    const look = [s.theme, s.accentColor, s.fontSize, s.rowHeight].join();
+    if (look === painted) return; // the volume slider writes settings at pointer rate
+    painted = look;
+    applyTheme(s.theme);
+    document.documentElement.style.setProperty('--player-font-size', s.fontSize);
+    document.documentElement.style.setProperty('--list-row-height', s.rowHeight);
+  };
+  settings.subscribe(paint);
+  paint(settings());
 }
 
 function channels(hex: string): [number, number, number] {

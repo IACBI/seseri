@@ -101,7 +101,10 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
    * still true.
    */
   function firstRun(fresh: boolean): HTMLElement {
-    const topics = h('div', { className: 'topic-row home-topics', attrs: { role: 'group' } });
+    const topics = h('div', {
+      className: 'topic-row home-topics',
+      attrs: { role: 'group', 'aria-label': t('sec_browse') },
+    });
     for (const key of TOPIC_KEYS) {
       topics.append(
         h(

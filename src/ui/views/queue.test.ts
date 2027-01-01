@@ -11,6 +11,17 @@ import { initQueueView } from './queue';
 
 const playEpisode = vi.fn();
 
+/** jsdom has no modal dialogs; this is the part of them the app relies on. */
+let opener: Element | null = null;
+HTMLDialogElement.prototype.showModal = function (): void {
+  opener = document.activeElement;
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close = function (): void {
+  this.removeAttribute('open');
+  (opener as HTMLElement | null)?.focus();
+};
+
 function item(n: number): QueueItem {
   return { feedId: 'f', trackId: String(n), title: `Ep ${n}`, feedName: 'Show' };
 }
@@ -80,10 +91,19 @@ describe('a queued episode', () => {
     expect(playEpisode).toHaveBeenCalledWith({ kind: 'itunes', id: '12345' }, '1');
   });
 
-  it('leaves the keyboard on the list, not the page, when the queue is cleared', () => {
+  it('asks before clearing, and leaves the keyboard on the list, not the page', async () => {
     const clear = document.querySelector<HTMLButtonElement>('.queue-clear');
-    clear?.focus();
-    clear?.click();
+    const answer = async (button: string): Promise<void> => {
+      clear?.focus();
+      clear?.click();
+      document.querySelector<HTMLButtonElement>(button)?.click();
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    await answer('.confirm-cancel');
+    expect(rows().length).toBe(3);
+
+    await answer('.confirm-ok');
+    expect(rows().length).toBe(0);
     expect(document.activeElement).toBe(document.querySelector('.queue-list'));
   });
 });

@@ -19,9 +19,18 @@ export function stateBox(
     msg,
   );
   if (opts.onRetry) {
-    const btn = h('button', { className: 'retry-btn', dataset: { act: 'retry' } }, t('btn_retry'));
-    btn.addEventListener('click', opts.onRetry);
-    box.append(h('br'), h('br'), btn);
+    box.append(
+      h(
+        'button',
+        {
+          className: 'btn retry-btn',
+          type: 'button',
+          dataset: { act: 'retry' },
+          on: { click: opts.onRetry },
+        },
+        t('btn_retry'),
+      ),
+    );
   }
   return box;
 }

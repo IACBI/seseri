@@ -86,7 +86,7 @@ export function buildFatalScreen(err: unknown, handlers: FatalHandlers): HTMLEle
 
   const reloadBtn = h(
     'button',
-    { className: 's-btn', type: 'button', on: { click: () => handlers.reload() } },
+    { className: 'btn', type: 'button', on: { click: () => handlers.reload() } },
     t('fatal_reload'),
   );
 
@@ -97,7 +97,7 @@ export function buildFatalScreen(err: unknown, handlers: FatalHandlers): HTMLEle
    */
   let armed = false;
   const wipeBtn = h('button', {
-    className: 's-btn danger',
+    className: 'btn btn-danger',
     type: 'button',
     on: {
       click: () => {
