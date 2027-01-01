@@ -88,8 +88,7 @@ same control.
       wrote its old state back on the way out.)*
 - [ ] The storage row shows usage; "Delete downloads" works after confirming.
 - [ ] With the app open in two tabs, subscribe, queue an episode and change the
-      default speed in one → the other has all three without a reload. Theme and
-      language show there only after one.
+      default speed in one → the other has all three without a reload.
 
 ## 8. Theme and language
 
@@ -219,7 +218,7 @@ same control.
 - [ ] Icons do not shift while the rail opens, closes or is pinned — not sideways, and the destinations do not move up or down; only its width and the labels change.
 - [ ] Tabbing into the rail opens it; the invisible button over the brand mark is drawn when focused and carries an `aria-label`.
 - [ ] `[` opens and closes the rail from any view; **on a Turkish-Q keyboard the same physical key** (`ğ`) works too; it does nothing while typing in a text field, or below 900px. It appears in the shortcut list (`?`).
-- [ ] ≥900px: the language switcher on Home sits in the **window's** top-right corner, not the 720px reading column's, and does not slide under the first row.
+- [ ] ≥900px: the language switcher on Home sits in the **window's** top-right corner, not the 760px reading column's, and does not slide under the first row.
 - [ ] <900px: the bottom tab bar and single-pane behaviour stay; the collapse button is not shown.
 - [ ] <900px: the four tabs are **evenly spaced** (no gap between Library and Settings); at 320px the longest label ("Einstellungen") fits.
 - [ ] ≥900px: **Settings is at the bottom of the rail**, expanded and collapsed; in a very short window nothing overlaps and the rail scrolls.

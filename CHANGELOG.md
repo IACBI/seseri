@@ -14,7 +14,7 @@ finding and how it was checked.
 - **Two shows that number their episodes alike no longer share a download.** One
   show's file could play for the other, and deleting one deleted both.
 - **A backup restores whole or not at all.** One that ran out of storage half-way
-  left a mix of old and new.
+  left a mix of old and new, and a damaged one could empty your history.
 - **A browser that blocks storage shows the app,** not a blank page.
 - **Sync writes only when something changed,** and a device with a wrong clock no
   longer rewrites the copy on every visit. Stopping sync on a device asks first:
@@ -29,6 +29,10 @@ finding and how it was checked.
   of reporting the rest as unreachable.
 - A downloaded file that will not play falls back to the stream.
 - A playback error stays with the show it belongs to.
+- Offline, a show opens with the episodes you downloaded even when nothing else of
+  it is stored, and a queued episode plays from its download.
+- A queued episode that will not play no longer stops auto-play; the show you were
+  on goes on.
 - "Continue listening" lists what you heard last first.
 - A transcript or show notes that failed to load can be tried again.
 - Unfollowing a show also clears its episodes from the new-episode list.
@@ -37,8 +41,9 @@ finding and how it was checked.
 
 - **Three themes with their own palettes:** warm charcoal, paper, and true black.
   Text meets 4.5:1 on every surface in all of them.
-- One solid button per screen. Gradients, glows and frosted panels are gone, and
-  queue rows and settings are plain lists.
+- One solid button per screen. Gradients and glows are gone, only the two bars
+  over a list still blur what is behind them, and queue rows and settings are
+  plain lists.
 - The dock sits flush with the edge, its seek line along the top.
 - Empty screens say what to do next. A show without artwork gets a plain tile.
 - Motion ends: a long title drifts once, and the brand mark stands still. The
@@ -50,7 +55,8 @@ finding and how it was checked.
 - Back returns to where you were on the page, with focus on the row you opened.
 - Arrow keys scroll show notes, chapters and the transcript instead of changing
   the episode.
-- Focused rows no longer hide behind the dock. High-contrast settings apply.
+- Focused rows no longer hide behind the dock. High-contrast
+  settings apply, and Windows contrast themes show what is selected and playing.
 - Right-to-left: the waveform runs the right way.
 - On iOS the installed app starts below the status bar, and text fields no longer
   make Safari zoom in.

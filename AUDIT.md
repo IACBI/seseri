@@ -12,7 +12,7 @@ done about it, and what was left alone and why.
 | Client | Vite 8 + TypeScript 5.9, no UI framework. `src/ui/h.ts` builds DOM, `src/state/signals.ts` is the reactivity layer, `idb` is the only runtime dependency |
 | Worker | Optional Cloudflare Worker (Hono, D1, a Durable Object rate limiter, a daily cron sweep). Proxies RSS, iTunes, chapters and transcripts, and stores encrypted sync blobs |
 | Desktop | Tauri 2 shell around the same bundle |
-| Public interfaces | `?rss=`, `?pod=`, `?ep=`, `?view=`, `?resume=1` links; OPML; JSON backup; Worker routes `/v1/feed`, `/v1/parse`, `/v1/sidecar`, `/v1/itunes`, `/v1/sync` |
+| Public interfaces | `?rss=`, `?podcast=`, `?ep=`, `?view=`, `?resume=1` links; OPML; JSON backup; Worker routes `/v1/feed`, `/v1/parse`, `/v1/sidecar`, `/v1/itunes`, `/v1/sync` |
 | Deployment | A push to `main` deploys GitHub Pages once CI passes. A `v*` tag builds the installer and deploys the Worker |
 | Critical flows | search → open show → play; resume; queue; download → offline playback; background sweep for new episodes; pair → sync → merge; backup → restore |
 
@@ -45,10 +45,10 @@ There were no failing checks to begin with.
 | Reviewer | Status |
 | --- | --- |
 | Author of this record | whole codebase, see Coverage |
-| GPT-6.3 Astra Medium (Codex CLI) | completed, static reading only, 31 findings |
-| Claude subagent A (whole codebase, focus on playback, sync, storage, feeds, Worker) | completed, static reading only, 30 findings (4 P1, 15 P2, 11 P3) |
-| Claude subagent B (whole codebase, focus on UI, accessibility, styles, CI) | completed, static reading only, 50 findings (2 P1, 20 P2, 28 P3) |
-| Gemini 4 Neon High (Antigravity CLI) | **unavailable**: `RESOURCE_EXHAUSTED (code 429): Individual quota reached`. No substitute was used |
+| GPT-6.3 Astra Medium (Codex CLI) | round 1: completed, static reading only, 31 findings. Round 2, the full diff: completed, 19 new findings, 21 of its first 31 resolved, 9 not, 1 deferred |
+| Claude subagent A (whole codebase, focus on playback, sync, storage, feeds, Worker) | round 1: completed, static reading only, 30 findings (4 P1, 15 P2, 11 P3). Round 2: 7 new findings, 28 of 30 resolved |
+| Claude subagent B (whole codebase, focus on UI, accessibility, styles, CI) | round 1: completed, static reading only, 50 findings (2 P1, 20 P2, 28 P3). Round 2: 8 new findings, 42 of 50 resolved, 7 in part, 1 not |
+| Gemini 4 Neon High (Antigravity CLI) | **unavailable** in both rounds: `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, resetting in 39 h and later 37 h. An earlier try failed with `a tool required the "read_file" permission that headless mode cannot prompt for, so it was auto-denied`. No substitute was used |
 
 ## Findings
 
@@ -142,9 +142,52 @@ rated it differently the text says so. Source: **S** own reading, **X** Codex,
 | 39 | Four dialogs each carried their own copy of open, close and backdrop handling | S | fixed |
 | 40 | Stale comments (`downloads.ts`, prune note, orphaned doc comment in `fatal.ts`) | S, A, B | fixed |
 | 67 | Duplicate components that had drifted: two selects, two text inputs, two buttons, four chip-like controls | S, B | fixed |
-| 68 | Exports with no caller outside tests or their own module | A | fixed |
+| 68 | Exports with no caller outside tests or their own module | A | fixed, except `sleepTimerActive` and `local.clear`, which tests use |
 | 69 | The list's early-load margin is measured against the viewport, not the scroller | A | fixed |
 | 70 | SECURITY.md and the CSP comment contradict the code (stored tokens, framing) | A, B | fixed |
+
+## Second round: the full diff
+
+The same reviewers read the whole diff without seeing each other's reports. Every
+claim was checked in the code. Each fix for behaviour has a test that fails on the
+code before it, unless the row says otherwise. Source as above; the number in the
+first column continues the list.
+
+| # | Level | Finding | Source | Status |
+| --- | --- | --- | --- | --- |
+| 71 | P0 | Two tabs downloading the same episode id for two shows could write one file over the other: the claim on a key was per tab | X | fixed with a Web Lock per episode id |
+| 72 | P0 | A backup whose positions, marks or skips were all unreadable replaced good history with nothing | X | fixed |
+| 73 | P3 | An episode id containing a line break could spell another show's download key (rated P0; no real feed does this) | X | fixed |
+| 74 | P3 | Id migration merged two histories when one episode's new id was another's old one (rated P1; Apple's ids and feed ids do not overlap in practice) | X | fixed: such pairs are skipped |
+| 75 | P1 | A download cancelled in its first moments went on | X | fixed |
+| 76 | P1 | "Open and play" still waiting for its show took over from an episode chosen after it | X, A | fixed |
+| 77 | P1 | Offline, a new episode already stored by the background check was "not found", and a show with only downloads left could not be opened | X | fixed |
+| 78 | P1 | A queued episode its show had dropped was removed from the queue although it was downloaded | X | fixed |
+| 79 | P1 | A queued show that answered and then went quiet held up the queue for good | X | fixed: 25 s |
+| 80 | P2 | A queued episode that never plays stayed queued, as intended, but ended auto-next after every episode | A | fixed |
+| 81 | P3 | Pressing play offline sent the queued episode to the end of the queue | A | fixed |
+| 82 | P1 | After one oversized sync, every later one was cut to the same smaller size | X | fixed |
+| 83 | P2 | Unfollowing a show while it was being checked brought its episodes and its mark back | X, A | fixed |
+| 84 | P2 | The Worker's "slow down" was heeded only by the lane that got it | X | fixed; not tested on its own |
+| 85 | P2 | The play button in Now Playing had no name until playback first changed | X, B | fixed |
+| 86 | P2 | In forced colours the selected tab, filter, chapter and language lost to later styles; on a phone the playing row had no mark at all | X, B | fixed, checked on screen |
+| 87 | P2 | The desktop dock was 84px tall where the page reserved 64px | X, B | fixed, checked on screen |
+| 88 | P2 | A transcript that loaded on retry dropped the keyboard focus; Home sent it to a heading instead of a control | X | fixed |
+| 89 | P3 | After Back, the next visit to Search focused an old result | A, B | fixed |
+| 90 | P3 | The large cover was requested at the old size; the show name on the artwork wash was 4.1–4.3:1 with dark covers in the light theme | B | fixed |
+| 91 | P3 | Without `color-mix` (Chrome before 111, Safari before 16.2) the bars had no background, and older `::backdrop` had no dimming | B | fixed; not run on those versions |
+| 92 | P3 | Queue and download rows did not say the show, size or date to a screen reader | B | fixed |
+| 93 | P3 | A sync that brought nothing still rewrote every list on the device | B | fixed |
+| 94 | P3 | In Safari the language button reopened the menu it should close | B | fixed; not run in Safari |
+| 95 | P3 | No test reached the merge after a sync conflict, and the migration smoke could pass on network audio | X, A | fixed |
+| 96 | P3 | Documents that did not match the code | X, A, B | fixed |
+
+Looked at and left:
+
+- *A queued episode is removed before playback succeeds* (X, rated P1). It stays
+  loaded in the dock, and goes back into the queue if it fails.
+- *Coming back from a pasted address shows an empty list* (B). The address stays in
+  the box so that a typo can be corrected.
 
 ## Design direction
 
@@ -159,23 +202,8 @@ frequency line. What weakens it is everything competing with it. So:
   (true black) for OLED, and *Gündüz* (paper) for daylight, each with its own
   surfaces, ink and elevation.
 - **Motion answers a touch.** 150–300 ms, transform and opacity. The frequency
-  line moves only while something is playing; the logo does not breathe.
-
-## Still to do
-
-- `smoke-shell` fails one check, "the tab bar and the dock blur the list behind
-  them": the new bars are opaque and have no blur. Either the blur comes back or
-  the check changes; that is the owner's call.
-- `smoke-p6-sync` fails one check, "a stale push recovers": a sync with nothing
-  new no longer pushes, so the forced conflict never happens. The smoke has to
-  change something on the device first. Until then recovery is covered only by
-  the unit tests.
-- Capture the final build in Arabic and German and at 320 px, and run
-  `node scripts/audit-layout.cjs --quick` on it. The last edits to the tabs,
-  empty states, Settings and the wide Now Playing sheet came after the last capture.
-- Regenerate `docs/screens-v4` and the store screenshots.
-- The second review round: the full diff has not been reviewed by anyone else yet.
-- Push the branch and open the pull request.
+  line moves only while something is playing, apart from one ripple when it
+  appears; the logo does not breathe.
 
 ## Coverage
 
