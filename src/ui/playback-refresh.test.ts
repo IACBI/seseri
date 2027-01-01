@@ -24,10 +24,11 @@ vi.mock('./toast', () => ({ toast: vi.fn() }));
 
 import { audio } from '../player/engine';
 import { playing } from '../player/session';
-import { clearQueue, enqueue, queue } from '../state/queue';
+import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { createPlaybackController } from './playback-controller';
+import { t } from '../i18n';
 import { toast } from './toast';
 import { setLastPlayed } from '../storage/progress';
 
@@ -249,6 +250,18 @@ describe('without a connection', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('finds a downloaded one even when that copy is gone', async () => {
+    await open(A);
+    cache.clear();
+    bodies.clear();
+    saved.push(copyOf(A, 'a9'));
+    ctl.openAndPlay({ kind: 'rss', url: A }, 'a9', { autoplay: false });
+
+    await waitFor(() => playing()?.trackId === 'a9', 'the saved episode');
+    expect(ctl.session().episodes).toHaveLength(4);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('a show with nothing stored but its downloads lists those', async () => {
     bodies.clear();
     saved.push(copyOf(B, 'b9'));
@@ -256,17 +269,29 @@ describe('without a connection', () => {
 
     await waitFor(() => playing()?.trackId === 'b9', 'the saved episode');
     expect(ids(ctl.session().filtered)).toEqual(['b9']);
+    expect(toast).not.toHaveBeenCalled();
   });
 
-  it('a queued episode its show has dropped plays from the download', async () => {
-    await open(A);
+  it('such a show is read again when it is opened after the connection is back', async () => {
+    bodies.clear();
     saved.push(copyOf(B, 'b9'));
-    await play('a1');
-    enqueue({ feedId: 'rss:' + B, trackId: 'b9', title: 'b9', feedName: 'B' });
-    audio.dispatchEvent(new Event('ended'));
+    await open(B);
+    expect(toast).toHaveBeenCalledTimes(1);
+    bodies.set(B, feedXml(['b1', 'b2']));
+    ctl.openFeed({ kind: 'rss', url: B });
+    await waitFor(() => ctl.session().episodes.length === 3, 'the whole show');
+  });
 
-    await waitFor(() => playing()?.trackId === 'b9', 'the saved episode');
-    expect(queue()).toEqual([]);
+  it('an episode that is not among the downloads is out of reach, not missing', async () => {
+    bodies.clear();
+    saved.push(copyOf(B, 'b9'));
+    ctl.openAndPlay({ kind: 'rss', url: B }, 'b1', { autoplay: false });
+    await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast).mock.calls[0]?.[0]).not.toBe(t('ep_not_found'));
+    expect(playing()).toBeNull();
   });
 });
 

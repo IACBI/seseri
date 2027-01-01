@@ -14,10 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const lookup = vi.hoisted(() => ({
   impl: (_id: string): Promise<string | null> => Promise.resolve(null),
+  saved: new Set<string>(),
 }));
 vi.mock('../player/offline', async (original) => ({
   ...(await original<typeof import('../player/offline')>()),
   offlineAudioUrl: (id: string) => lookup.impl(id),
+  isDownloaded: async (id: string) => lookup.saved.has(id),
 }));
 vi.mock('../player/prefetch', () => ({
   initPrefetch: () => undefined,
@@ -163,6 +165,7 @@ beforeEach(async () => {
 afterEach(() => {
   ctl.reset();
   lookup.impl = () => Promise.resolve(null);
+  lookup.saved.clear();
   setError(null);
 });
 
@@ -464,6 +467,25 @@ describe('the queue at the end of an episode', () => {
     expect(playing()?.trackId).toBe('s2');
     expect(queue().map((q) => q.trackId)).toEqual(['s3']);
     expect(toast).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('gives way without a connection only to one that is downloaded', async () => {
+    feeds.set(QUEUED, () => new Response(feedXml(['q1']), { status: 200 }));
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(fromQueued);
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the first of the queue');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    lookup.saved.add('s3');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+    await waitFor(() => playing()?.trackId === 's3', 'the downloaded one');
+
+    expect(queue().map((q) => q.trackId)).toEqual(['q1', 's2']);
+    expect(toast).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
