@@ -10,19 +10,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CachedFeed } from '../storage/db';
 
 const cache = vi.hoisted(() => new Map<string, unknown>());
+const saved = vi.hoisted(() => [] as unknown[]);
 vi.mock('../storage/db', async (original) => ({
   ...(await original<typeof import('../storage/db')>()),
   getCachedFeed: async (id: string) => cache.get(id),
   putCachedFeed: async (feed: CachedFeed['feed']) => void cache.set(feed.meta.id, { feed }),
   putResume: async () => undefined,
   getDownload: async () => undefined,
-  listDownloads: async () => [],
+  getResume: async () => undefined,
+  listDownloads: async () => saved,
 }));
 vi.mock('./toast', () => ({ toast: vi.fn() }));
 
 import { audio } from '../player/engine';
 import { playing } from '../player/session';
-import { clearQueue } from '../state/queue';
+import { clearQueue, enqueue, queue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { createPlaybackController } from './playback-controller';
@@ -60,6 +62,7 @@ beforeEach(() => {
   loadPlayed();
   clearQueue();
   cache.clear();
+  saved.length = 0;
   gate = null;
   bodies.set(A, feedXml(['a1', 'a2', 'a3']));
   bodies.set(B, feedXml(['b1', 'b2']));
@@ -196,6 +199,74 @@ describe('an episode newer than the list on screen', () => {
     await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
     expect(ids(ctl.session().filtered)).toEqual(['a1', 'a2', 'a3']);
     expect(ctl.session().status.kind).toBe('ok');
+  });
+});
+
+describe('a choice made while another episode is being looked for', () => {
+  it('is the one that stands', async () => {
+    await open(A);
+    bodies.set(A, feedXml(['a1', 'a2', 'a3', 'a4']));
+    let release = (): void => undefined;
+    gate = new Promise((r) => (release = r));
+    ctl.openAndPlay({ kind: 'rss', url: A }, 'a4', { autoplay: false });
+    await play('a2');
+    release();
+    await waitFor(() => ctl.session().episodes.length === 4, 'the refreshed list');
+
+    expect(playing()?.trackId).toBe('a2');
+  });
+});
+
+describe('without a connection', () => {
+  const copyOf = (feed: string, id: string) => ({
+    id,
+    feedId: 'rss:' + feed,
+    title: 'Part ' + id,
+    bytes: 1,
+    addedAt: 1,
+    episode: {
+      trackId: id,
+      trackName: 'Part ' + id,
+      releaseDate: 'Mon, 01 Jan 2024 00:00:00 GMT',
+      episodeUrl: `https://cdn.example.com/${id}.mp3`,
+      trackTimeMillis: 0,
+    },
+  });
+  beforeEach(() => vi.mocked(toast).mockClear());
+
+  it('finds a new episode in the copy the background check stored', async () => {
+    await open(A);
+    const fresh = structuredClone(cache.get('rss:' + A)) as CachedFeed;
+    fresh.feed.episodes = [
+      ...fresh.feed.episodes,
+      { ...copyOf(A, 'a4').episode, releaseDate: 'Thu, 04 Jan 2024 00:00:00 GMT' },
+    ];
+    cache.set('rss:' + A, fresh);
+    bodies.clear();
+    ctl.openAndPlay({ kind: 'rss', url: A }, 'a4', { autoplay: false });
+
+    await waitFor(() => playing()?.trackId === 'a4', 'the new episode');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a show with nothing stored but its downloads lists those', async () => {
+    bodies.clear();
+    saved.push(copyOf(B, 'b9'));
+    ctl.openAndPlay({ kind: 'rss', url: B }, 'b9', { autoplay: false });
+
+    await waitFor(() => playing()?.trackId === 'b9', 'the saved episode');
+    expect(ids(ctl.session().filtered)).toEqual(['b9']);
+  });
+
+  it('a queued episode its show has dropped plays from the download', async () => {
+    await open(A);
+    saved.push(copyOf(B, 'b9'));
+    await play('a1');
+    enqueue({ feedId: 'rss:' + B, trackId: 'b9', title: 'b9', feedName: 'B' });
+    audio.dispatchEvent(new Event('ended'));
+
+    await waitFor(() => playing()?.trackId === 'b9', 'the saved episode');
+    expect(queue()).toEqual([]);
   });
 });
 

@@ -61,6 +61,7 @@ import {
 } from '../player/download-jobs';
 import {
   getCachedFeed,
+  getResume,
   putCachedFeed,
   putResume,
   listDownloads,
@@ -96,7 +97,7 @@ import {
   trimFor,
   type FeedTrim,
 } from '../state/feed-trim';
-import { refreshSubscription } from '../storage/subscriptions';
+import { refreshSubscription, subscriptions } from '../storage/subscriptions';
 import { consumeSleepAtEpisodeEnd } from '../player/sleep-timer';
 import { PRIVATE_FEED_ERROR } from '../feeds/credential-url';
 import { API_BASE, PROXIES_DISABLED_ERROR } from '../feeds/proxy-chain';
@@ -110,6 +111,9 @@ import { toast } from './toast';
  * resuming.
  */
 const RESUME_FLOOR_SEC = 5;
+
+/** How long the queue waits for one show's feed before it tries the next. */
+const QUEUE_FEED_MS = 25_000;
 
 /** The position saved when the outro skip fires can trail the outro by this much. */
 const OUTRO_SLACK_SEC = 5;
@@ -341,6 +345,8 @@ export function createPlaybackController(): PlaybackController {
   let seekOnLoad: { id: string; at: number } | null = null;
   /** The queued episode being started, until it is heard playing. */
   let fromQueue: QueueItem | null = null;
+  /** The list the queue took over from, for when nothing in it will play. */
+  let beforeQueue: { session: PlayingSession; view: ListView | null } | null = null;
   /** Queued episodes that would not play, while the queue looks for one that does. */
   const failedInQueue = new Set<string>();
   /** Stored copies the element refused, which the stream is used instead of. */
@@ -381,6 +387,18 @@ export function createPlaybackController(): PlaybackController {
   /** What the listener saved from this feed; the prefetcher's own copies stay invisible. */
   async function savedFor(feedId: string): Promise<DownloadRecord[]> {
     return (await listDownloads()).filter((d) => !d.ephemeral && ownedBy(d, feedId));
+  }
+
+  /** What can be listed of a show that cannot be read at all: its saved episodes. */
+  async function savedListing(
+    feedId: string,
+    copies: readonly DownloadRecord[],
+  ): Promise<ResolvedFeed | null> {
+    const episodes = copies.flatMap((c) => (c.episode ? [c.episode] : []));
+    if (!episodes.length) return null;
+    const meta = subscriptions().find((f) => String(f.id) === feedId) ??
+      (await getResume(feedId))?.meta ?? { name: '', artist: '', art: '' };
+    return { meta: { ...meta, id: feedId }, episodes, limited: true };
   }
 
   const idsOf = (copies: readonly DownloadRecord[]): ReadonlySet<string> =>
@@ -514,9 +532,16 @@ export function createPlaybackController(): PlaybackController {
       copies = await savedFor(feedId);
       if (!sig.aborted) showDownloaded(idsOf(copies));
 
-      // Paint the cached copy instantly, then refresh from the network.
-      const cached = onScreen ? undefined : await getCachedFeed(feedId);
-      if (cached && !sig.aborted) {
+      // Paint the cached copy instantly, then refresh from the network. Behind a
+      // list that is already up it only helps if it has the episode asked for:
+      // the background check stores new ones there, and may be all there is offline.
+      const wanted = playOnPaint?.feedId === feedId ? playOnPaint.trackId : null;
+      const cached = onScreen && !wanted ? undefined : await getCachedFeed(feedId);
+      const useful =
+        !onScreen ||
+        (!!cached &&
+          withSaved(cached.feed.episodes, copies).some((e) => String(e.trackId) === wanted));
+      if (cached && useful && !sig.aborted) {
         try {
           applyResolved(cached.feed, false);
         } catch {
@@ -560,6 +585,16 @@ export function createPlaybackController(): PlaybackController {
             : err.message === PROXIES_DISABLED_ERROR
               ? t('proxies_disabled_err')
               : t('status_err') + errorText(err);
+        if (!painted) {
+          const saved = await savedListing(feedId, copies);
+          if (loadAbort !== ctrl) return;
+          if (saved) {
+            const asked = playOnPaint !== null;
+            applyResolved(saved, true);
+            if (!asked) toast(message, 'error'); // why the rest of the show is missing
+            return;
+          }
+        }
         if (painted) {
           // The list that is up stays usable. An episode that was asked for and
           // is not on it has just become impossible to start, which only the
@@ -652,6 +687,7 @@ export function createPlaybackController(): PlaybackController {
 
     startSeq++;
     fromQueue = null;
+    beforeQueue = null;
     noteUserIntent(autoplay);
     const shown = session();
     if (shown.status.kind === 'error' && shown.episodes.length) {
@@ -730,7 +766,9 @@ export function createPlaybackController(): PlaybackController {
       patch({ status: { kind: 'error', message: t('audio_err') } });
     }
     const item = fromQueue;
-    if (!item) {
+    // Offline nothing else in the queue would load either, and it is not this
+    // episode's fault.
+    if (!item || navigator.onLine === false) {
       toast(t('audio_err'), 'error');
       return;
     }
@@ -951,10 +989,12 @@ export function createPlaybackController(): PlaybackController {
   }
 
   function prev(): void {
+    playOnPaint = null;
     const p = playing();
     if (p && p.index > 0) playAt(p, p.index - 1, underWay());
   }
   function next(): void {
+    playOnPaint = null;
     const p = playing();
     if (p && p.index < p.episodes.length - 1) playAt(p, p.index + 1, underWay());
   }
@@ -1034,7 +1074,7 @@ export function createPlaybackController(): PlaybackController {
     bump();
   }
 
-  const queueKey = (i: QueueItem): string => i.feedId + '\n' + i.trackId;
+  const queueKey = (i: Pick<QueueItem, 'feedId' | 'trackId'>): string => i.feedId + '\n' + i.trackId;
 
   /**
    * Play the first queued episode that can be played. One whose show cannot be
@@ -1060,9 +1100,20 @@ export function createPlaybackController(): PlaybackController {
         gone = true;
       } else unreachable = true;
     }
-    failedInQueue.clear();
     if (unreachable) toast(t('audio_err'), 'error');
     else if (gone) toast(t('ep_not_found'), 'error');
+    // What stays queued must not be the end of the show that was playing.
+    const back = beforeQueue;
+    if (back && settings().autoNext && !overtaken()) {
+      const { session: p, view } = back;
+      const index = p.episodes.findIndex(
+        (e, i) =>
+          i > p.index && !failedInQueue.has(queueKey({ feedId: p.feedId, trackId: String(e.trackId) })),
+      );
+      const ep = p.episodes[index];
+      if (ep) start({ ...p, index, trackId: String(ep.trackId) }, true, view);
+    }
+    failedInQueue.clear();
   }
 
   /**
@@ -1079,8 +1130,10 @@ export function createPlaybackController(): PlaybackController {
       const index = episodes.findIndex((e) => String(e.trackId) === item.trackId);
       if (index < 0) return false;
       removeFromQueue(item);
+      const back = beforeQueue;
       start({ feedId: meta.id, meta, episodes, index, trackId: item.trackId }, true, view);
       fromQueue = item;
+      beforeQueue = back;
       return true;
     };
 
@@ -1094,24 +1147,34 @@ export function createPlaybackController(): PlaybackController {
     const fromFeed = (feed: ResolvedFeed): boolean => {
       const sortAsc = opensOldestFirst(settings().defaultSort, feed.serial);
       const view: ListView = { sortAsc, filter: '', mode: 'all' };
-      return fromList(feed.meta, sortEpisodes(feed.episodes, sortAsc), view);
+      return fromList(feed.meta, sortEpisodes(withSaved(feed.episodes, copies), sortAsc), view);
     };
 
+    let copies = await savedFor(item.feedId);
     const cached = await getCachedFeed(item.feedId);
     if (!queuePosition(item)) return 'removed';
     if (cached && fromFeed(cached.feed)) return 'done';
 
     const req = requestFromFeedId(item.feedId);
     if (!req) return 'gone';
+    // A host that answers and then goes quiet would hold up the whole queue.
+    const ctrl = new AbortController();
+    const deadline = setTimeout(() => ctrl.abort(), QUEUE_FEED_MS);
     try {
-      const resolved = await resolveFeed(req, {});
+      const resolved = await resolveFeed(req, { signal: ctrl.signal });
       void putCachedFeed(resolved);
+      copies = await savedFor(item.feedId); // it may have just renamed them
       if (!queuePosition(item)) return 'removed';
       if (fromFeed(resolved)) return 'done';
       // Part of an archive cannot say that an episode is not in it.
       return resolved.limited ? 'unreachable' : 'gone';
     } catch {
-      return overtaken() ? 'done' : 'unreachable';
+      if (overtaken()) return 'done';
+      if (!queuePosition(item)) return 'removed';
+      const saved = await savedListing(item.feedId, copies);
+      return saved && fromFeed(saved) ? 'done' : 'unreachable';
+    } finally {
+      clearTimeout(deadline);
     }
   }
 
@@ -1219,6 +1282,7 @@ export function createPlaybackController(): PlaybackController {
     const feedId = feedIdOf(req);
     const s = session();
     const listed = s.meta?.id === feedId && s.episodes.length > 0;
+    playOnPaint = null;
     if (listed && startById(trackId, autoplay, at)) return;
     playOnPaint = { feedId, trackId, autoplay, ...(at ? { at } : {}) };
     // A list already on screen can predate the episode, as a stored copy can:
@@ -1252,6 +1316,7 @@ export function createPlaybackController(): PlaybackController {
   function reset(): void {
     startSeq++;
     fromQueue = null;
+    beforeQueue = null;
     playOnPaint = null;
     resumeOnPaint = null;
     noteUserIntent(false);
@@ -1335,6 +1400,7 @@ export function createPlaybackController(): PlaybackController {
     // Queue wins over plain list order, and may point at another feed.
     removeFromQueue(p);
     if (queue().length) {
+      beforeQueue = { session: p, view: playingView };
       void playFromQueue();
       return;
     }
@@ -1377,7 +1443,10 @@ export function createPlaybackController(): PlaybackController {
       }
       case 'timeupdate': {
         const p = playing();
-        if (!audio.paused && !e.seek && e.current > 0) fromQueue = null;
+        if (!audio.paused && !e.seek && e.current > 0) {
+          fromQueue = null;
+          beforeQueue = null;
+        }
         const prevTick = lastTick;
         lastTick = e.current;
         if (p && p.trackId === loadedTrackId && e.current > RESUME_FLOOR_SEC) {
@@ -1526,7 +1595,10 @@ export function createPlaybackController(): PlaybackController {
     resumeLastPlayed,
     openAndPlay,
     retry,
-    playEpisode,
+    playEpisode(idx, autoplay) {
+      playOnPaint = null; // chosen after whatever is still waiting for its show
+      playEpisode(idx, autoplay);
+    },
     next,
     prev,
     togglePlay,
