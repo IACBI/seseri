@@ -129,6 +129,16 @@ const rowByTitle = (title) => `
     const page = await browser.newPage();
     await page.setViewport({ width: 480, height: 900 });
 
+    // The app's player is not in the document, so it is caught being made.
+    await page.evaluateOnNewDocument(() => {
+      const Real = window.Audio;
+      window.Audio = function (...args) {
+        const el = new Real(...args);
+        window.player ??= el;
+        return el;
+      };
+    });
+
     const body = xml();
     await page.setRequestInterception(true);
     page.on('request', (req) => {
@@ -369,18 +379,17 @@ const rowByTitle = (title) => `
 
     // The downloaded copy has to be playable, not merely badged: the Cache API
     // entry was re-keyed too, and a stale key reads as a download with no file.
-    // The dock has to be on this episode first: until it is, the time shown is
-    // still the one from the episode before, and would pass for playback. And
-    // the host is gone by now, or the stream would pass for the download.
+    // Read from the player itself: the dock still shows the time of the episode
+    // before while this one is looked up, which would pass for playback. And the
+    // host is gone by now, or the stream would pass for the download.
     hostGone = true;
     await page.evaluate(`${rowByTitle('One')}.querySelector('.ep-open').click()`);
     const offlinePlays = await page
       .waitForFunction(
         () => {
           if (!/\bOne\b/.test(document.getElementById('miniTitle')?.textContent || '')) return false;
-          const el = document.getElementById('miniScrub');
-          const txt = el?.getAttribute('aria-valuetext') || '';
-          return /^0:0[1-9]|^0:[1-9]/.test(txt);
+          const p = window.player;
+          return p.src.startsWith('blob:') && !p.paused && p.currentTime > 1;
         },
         { timeout: 30000, polling: 500 },
       )
