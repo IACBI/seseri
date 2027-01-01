@@ -46,74 +46,105 @@ There were no failing checks to begin with.
 | --- | --- |
 | Author of this record | whole codebase, see Coverage |
 | GPT-6.3 Astra Medium (Codex CLI) | completed, static reading only, 31 findings |
-| Claude subagent A (playback, sync, storage, feeds, Worker) | pending |
-| Claude subagent B (UI, accessibility, styles, CI) | pending |
+| Claude subagent A (whole codebase, focus on playback, sync, storage, feeds, Worker) | completed, static reading only, 30 findings (4 P1, 15 P2, 11 P3) |
+| Claude subagent B (whole codebase, focus on UI, accessibility, styles, CI) | completed, static reading only, 50 findings (2 P1, 20 P2, 28 P3) |
 | Gemini 4 Neon High (Antigravity CLI) | **unavailable**: `RESOURCE_EXHAUSTED (code 429): Individual quota reached`. No substitute was used |
 
 ## Findings
 
 Severity is the one assigned here after checking the code; where a reviewer
-rated it differently the text says so. Source: **S** own reading, **X** Codex.
+rated it differently the text says so. Source: **S** own reading, **X** Codex,
+**A** and **B** the two Claude reviewers.
 
 ### P0: security, data loss, crashes
 
 | # | Finding | Source | Status |
 | --- | --- | --- | --- |
-| 1 | An `http://` address pasted into Search was not recognised as an address and was sent, token and all, as a search term to Apple, the Worker and the public proxies | X | open |
-| 2 | A malformed backup (`{"pp_favs":"broken"}`) overwrote good data and reported success; a full disk left half a backup in place and also reported success | X, S | open |
-| 3 | With storage blocked by the browser, `typeof localStorage` throws, and it ran outside the `try`, so the app died at boot | X | open |
-| 4 | Downloads were filed under the bare episode id. Two shows that use the same `<guid>` overwrote or deleted each other's saved audio | X | open |
+| 1 | An `http://` address pasted into Search was not recognised as an address and was sent, token and all, as a search term to Apple, the Worker and the public proxies | X | fixed |
+| 2 | A malformed backup (`{"pp_favs":"broken"}`) overwrote good data and reported success; a full disk left half a backup in place and also reported success | X, S, A | fixed |
+| 3 | With storage blocked by the browser, `typeof localStorage` throws, and it ran outside the `try`, so the app died at boot | X | fixed |
+| 4 | Downloads were filed under the bare episode id. Two shows that use the same `<guid>` overwrote or deleted each other's saved audio | X | fixed |
 
 ### P1: broken behaviour, races, error handling
 
 | # | Finding | Source | Status |
 | --- | --- | --- | --- |
-| 5 | A queue item was removed before its audio was known to play; a dead enclosure ended the queue instead of moving on | X | open |
-| 6 | An episode missing from a truncated listing was treated as gone and dropped from the queue | X | open |
-| 7 | Clearing the queue while the next item was being looked up still started the cleared item | X | open |
-| 8 | A new episode of a show that was already open said "not found" instead of refreshing the list | X | open |
-| 9 | A self-closing `<title/>` (or any empty captured tag) swallowed the rest of the item, so the episode vanished | X | open |
-| 10 | Automatic downloads ran inside the new-episode check; one stalled transfer kept "Checking…" on screen and blocked every later check | X | open |
-| 11 | A finished download was written to whichever show was open by then, not the one it belonged to | X | open |
-| 12 | Deleting downloads from Library or Settings, or through auto-delete, left "downloaded" marks on the open show | X, S | open |
-| 13 | A downloaded episode could not be played once its show's cached feed was evicted or the publisher dropped the episode | X | open |
-| 14 | A feed address containing `/id123456` opened an unrelated Apple show | X | open |
-| 15 | Now Playing compared episode ids only, so moving between two shows with the same `<guid>` kept the old waveform, chapters and transcript | X | open |
-| 16 | Backups left out the marker that says "oldest first" was chosen, so restoring turned the choice back into the automatic order | X | open |
-| 17 | A synced "not played" mark did not reset the paused episode on the other device | X | open |
-| 18 | The "resume when painted" request was not tied to a show; if it could not be honoured it later started playback in an unrelated show | S | open |
-| 19 | Sync could send a blob the reading side refuses (over 1 MiB unpacked), or give up shrinking and send one the server refuses | X, S | open |
+| 5 | A queue item was removed before its audio was known to play; a dead enclosure ended the queue instead of moving on | X | fixed |
+| 6 | An episode missing from a truncated listing was treated as gone and dropped from the queue | X | fixed |
+| 7 | Clearing the queue while the next item was being looked up still started the cleared item | X | fixed |
+| 8 | A new episode of a show that was already open said "not found" instead of refreshing the list | X, A, B | fixed |
+| 9 | A self-closing `<title/>` (or any empty captured tag) swallowed the rest of the item, so the episode vanished | X | fixed |
+| 10 | Automatic downloads ran inside the new-episode check; one stalled transfer kept "Checking…" on screen and blocked every later check | X, A, B | fixed |
+| 11 | A finished download was written to whichever show was open by then, not the one it belonged to | X | fixed |
+| 12 | Deleting downloads from Library or Settings, or through auto-delete, left "downloaded" marks on the open show | X, S, A | fixed |
+| 13 | A downloaded episode could not be played once its show's cached feed was evicted or the publisher dropped the episode | X | fixed |
+| 14 | A feed address containing `/id123456` opened an unrelated Apple show | X | fixed |
+| 15 | Now Playing compared episode ids only, so moving between two shows with the same `<guid>` kept the old waveform, chapters and transcript | X | fixed |
+| 16 | Backups left out the marker that says "oldest first" was chosen, so restoring turned the choice back into the automatic order | X | fixed |
+| 17 | A synced "not played" mark did not reset the paused episode on the other device | X | fixed |
+| 18 | The "resume when painted" request was not tied to a show; if it could not be honoured it later started playback in an unrelated show | S, A, B | fixed |
+| 19 | Sync could send a blob the reading side refuses (over 1 MiB unpacked), or give up shrinking and send one the server refuses | X, S | fixed |
+| 41 | Opening an Apple show had one 10 s budget that its first attempt could use up, so the direct request and the archive fallback never ran, and a slow archive threw away Apple's list that had already arrived | A, B | fixed |
+| 42 | Topic chips did nothing while the search box had text in it, and a topic that had failed to load reopened as a blank list | B, A | fixed |
+| 43 | A finished automatic download never marked its row, and a tap fetched the whole file again | A | fixed |
+| 44 | A playback failure was written on whichever show was being browsed and stayed there | A | fixed |
+| 45 | A stored copy that will not decode was preferred over the working stream every time | A | fixed |
+| 46 | A failed show-notes request was remembered as "no notes" for the session, and a refresh erased notes saved for offline reading | B | fixed |
+| 47 | "Stop on this device" deleted the only local copy of the pairing code without asking | B | fixed |
 
 ### P2: performance, accessibility, layout
 
 | # | Finding | Source | Status |
 | --- | --- | --- | --- |
-| 20 | A sync snapshot could be pushed under a revision another tab had bumped meanwhile (Codex: P0; the next sync repairs it) | X | open |
-| 21 | Theme, accent, text size, row height and language changed in another tab were stored but not applied | S | open |
-| 22 | The Apple lookup's direct and proxy attempts had no time limit of their own | S | open |
-| 23 | "Show more" was missing or stale when a list grew past the rendered window; rows kept stale positions, dates and lengths | X | open |
-| 24 | Each step of a download repainted every row | X | open |
-| 25 | `[` and `?` are single-key shortcuts with no way to turn them off (WCAG 2.1.4) | X | open |
-| 26 | The dock's play button was relabelled "Play" by a language change while playing | X | open |
-| 27 | In Arabic the waveform was mirrored twice, so its bars ran end to start | X | open |
-| 28 | Grouped `-webkit-` and `-moz-` range selectors: browsers drop a rule with a pseudo-element they do not know, so the muted and high-contrast slider styles never applied | S | open |
-| 29 | Buttons that change both their label and `aria-pressed` ("Mark as not played, pressed") announce the opposite of their state | S | open |
-| 30 | Every `playing` update cleared and reloaded show notes, closing the panel being read | S | open |
-| 31 | A transcript that failed to load could not be tried again | S | open |
-| 32 | The installed app asks for the title-bar overlay but nothing keeps content clear of the window buttons | S | open |
-| 33 | Focus rings drawn around headings that received focus from navigation, not from the keyboard | S | open |
-| 34 | Page content showed between the dock and the tab bar | S | open |
+| 20 | A sync snapshot could be pushed under a revision another tab had bumped meanwhile (Codex: P0; the next sync repairs it) | X | fixed |
+| 21 | Theme, accent, text size, row height and language changed in another tab were stored but not applied | S | fixed |
+| 22 | The Apple lookup's direct and proxy attempts had no time limit of their own | S, B | fixed |
+| 23 | "Show more" was missing or stale when a list grew past the rendered window; rows kept stale positions, dates and lengths | X, A | fixed |
+| 24 | Each step of a download repainted every row | X | fixed |
+| 25 | `[` and `?` are single-key shortcuts with no way to turn them off (WCAG 2.1.4) | X, A, B | fixed |
+| 26 | The dock's play button was relabelled "Play" by a language change while playing | X | fixed |
+| 27 | In Arabic the waveform was mirrored twice, so its bars ran end to start | X | fixed |
+| 28 | Grouped `-webkit-` and `-moz-` range selectors: browsers drop a rule with a pseudo-element they do not know, so the muted and high-contrast slider styles never applied | S, B | fixed |
+| 29 | Buttons that change both their label and `aria-pressed` ("Mark as not played, pressed") announce the opposite of their state | S, A, B | fixed |
+| 30 | Every `playing` update cleared and reloaded show notes, closing the panel being read | S, A, B | fixed |
+| 31 | A transcript that failed to load could not be tried again | S | fixed |
+| 32 | The installed app asks for the title-bar overlay but nothing keeps content clear of the window buttons | S, B | fixed |
+| 33 | Focus rings drawn around headings that received focus from navigation, not from the keyboard | S | fixed |
+| 34 | Page content showed between the dock and the tab bar | S | fixed |
+| 48 | Installed on iOS, every view started under the status bar; the wide layout dropped the side and bottom insets | B | fixed |
+| 49 | The high-contrast rules never applied: the theme writes the same tokens inline | B | fixed |
+| 50 | Contrast below 4.5:1: `--text3` on `--surface2` in the dark theme (4.44), the show name on the artwork wash (down to 2.8) | B | fixed |
+| 51 | Focused and playing rows could land behind the dock and tab bar (WCAG 2.4.11) | B | fixed |
+| 52 | Going back to Search focused a row that was scrolled out of sight | B | fixed |
+| 53 | Every settings write, each step of the volume slider included, sampled the cover art again | A, B | fixed |
+| 54 | Right and middle clicks on a seek bar moved playback | B | fixed |
+| 55 | The title drift and the logo animation ran for ever (WCAG 2.2.2) | S, B | fixed |
+| 56 | Settings buttons hid or disabled themselves while focused, dropping the keyboard position | B | fixed |
+| 57 | Sync status and filter results were not announced (WCAG 4.1.3) | B | fixed |
+| 58 | Arrow keys skipped episodes while show notes or the transcript had focus | B | fixed |
+| 59 | Text fields under 16px make iOS Safari zoom in | B | fixed |
+| 60 | The new-episode check had no pacing and ignored `Retry-After`, so a large library could spend the Worker's rate limit | A | fixed |
+| 61 | OPML import kept `http://` feed addresses that the router then refused | A | fixed |
+| 62 | The share button's label went stale while the episode played | A | fixed |
+| 63 | "Continue listening" followed subscription order, not recency | A, B | fixed |
+| 64 | Unsubscribing left the show's finds in the New rail, and its old mark announced the backlog on re-subscribing | S, B | fixed |
+| 65 | Sync rewrote the row on every hide and, on a device with a wrong clock, on every sync | A | fixed |
+| 66 | Smaller gaps: unnamed listbox and topic groups, a "Cancel" button that closes, unstyled primary buttons in two dialogs, right-to-left padding, stale labels after a language change, Enter in the pairing field, "0 B / 0 B", 0:00 total while paused | B | fixed |
 
 ### P3: maintainability
 
 | # | Finding | Source | Status |
 | --- | --- | --- | --- |
-| 35 | `serde_json` and `url` in the desktop lockfile have published advisories with compatible fixes | S | open |
-| 36 | The migration smoke's last step could pass without the saved copy ever being played | X | open |
-| 37 | The privacy policy did not say that public proxies can see search terms | X | open |
-| 38 | Retired `yt:` subscriptions showed as rows that do nothing | X | open |
-| 39 | Four dialogs each carried their own copy of open, close and backdrop handling | S | open |
-| 40 | Stale comments (`downloads.ts`, prune note, orphaned doc comment in `fatal.ts`) | S | open |
+| 35 | `serde_json` and `url` in the desktop lockfile have published advisories with compatible fixes | S | fixed |
+| 36 | The migration smoke's last step could pass without the saved copy ever being played | X | fixed |
+| 37 | The privacy policy did not say that public proxies can see search terms | X, B | fixed |
+| 38 | Retired `yt:` subscriptions showed as rows that do nothing | X | fixed |
+| 39 | Four dialogs each carried their own copy of open, close and backdrop handling | S | fixed |
+| 40 | Stale comments (`downloads.ts`, prune note, orphaned doc comment in `fatal.ts`) | S, A, B | partly fixed: the notes at the top of `archive.ts` and `settings.css` remain |
+| 67 | Duplicate components that had drifted: two selects, two text inputs, two buttons, four chip-like controls | S, B | fixed |
+| 68 | Exports with no caller outside tests or their own module | A | fixed |
+| 69 | The list's early-load margin is measured against the viewport, not the scroller | A | fixed |
+| 70 | SECURITY.md and the CSP comment contradict the code (stored tokens, framing) | A, B | fixed |
 
 ## Design direction
 
@@ -127,8 +158,17 @@ frequency line. What weakens it is everything competing with it. So:
 - **Three rooms, not three filters.** *Kor* (ember charcoal) for evenings, *Gece*
   (true black) for OLED, and *Gündüz* (paper) for daylight, each with its own
   surfaces, ink and elevation.
-- **Motion answers a touch.** 130–240 ms, transform and opacity. The frequency
+- **Motion answers a touch.** 150–300 ms, transform and opacity. The frequency
   line moves only while something is playing; the logo does not breathe.
+
+## Still to do
+
+- Capture the final build in Arabic and German and at 320 px, and run
+  `node scripts/audit-layout.cjs --quick` on it. The last edits to the tabs,
+  empty states, Settings and the wide Now Playing sheet came after the last capture.
+- Regenerate `docs/screens-v4` and the store screenshots.
+- The second review round: the full diff has not been reviewed by anyone else yet.
+- Push the branch and open the pull request.
 
 ## Coverage
 

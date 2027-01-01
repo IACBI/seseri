@@ -30,8 +30,8 @@ app (a Tauri shell around the live site).
 **Live:** https://iacbi.github.io/seseri/ ·
 **Windows app:** [download the installer](https://github.com/IACBI/seseri/releases/latest)
 
-The design is called "Sinyal": warm charcoal surfaces, an amber accent and a
-frequency-line waveform. There are four sections — **Home** (new episodes,
+The design is called "Sinyal": quiet surfaces, one amber accent and a
+frequency-line waveform that moves only while something plays. There are four sections — **Home** (new episodes,
 continue listening, subscriptions), **Search**, **Library** (subscriptions and
 downloads) and **Settings** — in a bottom tab bar on phones and a left rail on
 desktop, plus a full-screen **Now Playing** sheet.
@@ -48,7 +48,7 @@ desktop, plus a full-screen **Now Playing** sheet.
 | **Offline episodes** | downloads live in the Cache API and play (and seek) with no connection, showing a real percentage and cancellable while they run. Feeds are cached in IndexedDB, bounded (anything over 30 days old goes, then the oldest until the cache is under 80 MB, never below five feeds) and refreshed in the background |
 | **Automatic downloads** | optionally fetch new episodes of the shows you follow in the background, and optionally delete a download once the episode is finished — finished only, so nothing you are part-way through is removed |
 | **Play queue** | queue any episode as "up next"; the queue wins over list order. Open it from the player or from the button beside the Library title. An episode that cannot be reached is passed over and stays queued |
-| **Mini player** | leaving a feed keeps playing; the dock carries skip/play controls (plus prev/next and speed on wide screens) and a seekable progress line, and opens the full **Now Playing** sheet. A title too long for the dock drifts end to end instead of ending in an ellipsis |
+| **Mini player** | leaving a feed keeps playing; the dock carries skip/play controls (plus prev/next and speed on wide screens) and a seekable progress line, and opens the full **Now Playing** sheet. A title too long for the dock drifts to its end and back once, and again when you point at it |
 | **Now Playing sheet** | full-screen at every size: play/pause, prev/next, skip, speed 0.5×–2.5×, volume, sleep timer, episode notes, chapters, transcript — around a drag-to-seek waveform measured from the episode's own audio (flat when it cannot be measured, never made up) |
 | **Per-show order** | a serial opens at episode one, everything else at the newest; or pick one order for every show |
 | **Episode links** | share a link that opens on that episode, and from Now Playing at the moment you are at. If the show's address carries your own subscriber key, the app asks before sharing it |
@@ -59,7 +59,7 @@ desktop, plus a full-screen **Now Playing** sheet.
 | **Volume** | a slider in Now Playing on every device, and in the dock from 1024px up; mute keeps the level you chose. Hidden on iOS, where the page may not set it |
 | **Desktop layout** | from 900px a left rail replaces the tab bar, with Settings at its foot. Collapse it to an icon rail from the toggle beside the wordmark or with `[`; pointing at the collapsed rail peeks it open over the page |
 | **Subscriptions** | follow a show with the Subscribe button on its page; OPML import and export (shows followed through Apple are exported with their feed address, so other podcast apps can read the file, and an import skips shows you already follow) plus a JSON backup |
-| **Themes** | Auto (system), Dark, Light, OLED Black; seven accent colours |
+| **Themes** | Auto (system), Dark (warm charcoal), Light (paper), OLED Black; seven accent colours |
 | **Multilingual** | TR / EN / DE / FR / ES / AR / JA / RU, including right-to-left |
 | **Accessible** | keyboard-operable throughout, live status regions, focus moved sensibly on navigation, `prefers-reduced-motion` respected. A long episode list is one tab stop with arrow keys between rows and across each row's buttons |
 | **Private by construction** | no analytics, no accounts, and no third-party request to draw the interface — the typefaces are served from the app's own origin |
@@ -161,14 +161,16 @@ running, the app behaves as described under [Configuration](#configuration).
 #### Keyboard shortcuts
 
 None of them fire while you type in a field. The transport keys follow whatever
-is playing, so they work from any view.
+is playing, so they work from any view. **Settings → Playback → Keyboard
+shortcuts** switches them off; `Esc` and the keys inside a list or on the seek
+bar stay.
 
 | Key | Action |
 |-----|--------|
 | `Space` | Play / pause |
 | `←` / `→` | Seek back / forward |
 | `↑` / `↓` | Previous / next episode |
-| `Home` / `End` | Jump to the start / end of the episode |
+| `Home` / `End` on the seek bar | Jump to the start / end of the episode |
 | `[` | Collapse or expand the rail (desktop) |
 | `Esc` | Close the Now Playing sheet (the system Back gesture does too) |
 | `?` | Show the shortcut list |
@@ -279,10 +281,10 @@ kabuğu) yayınlanıyor.
 **Canlı:** https://iacbi.github.io/seseri/ ·
 **Windows uygulaması:** [kurulumu indir](https://github.com/IACBI/seseri/releases/latest)
 
-Tasarımın adı "Sinyal": sıcak antrasit yüzeyler, kehribar vurgu rengi ve
-frekans çizgisi biçiminde bir dalga-form. Dört bölüm var — **Ana sayfa** (yeni
-bölümler, kaldığın yerden devam et, abonelikler), **Ara**, **Kütüphane**
-(abonelikler ve indirilenler) ve **Ayarlar**. Telefonda alttaki sekme
+Tasarımın adı "Sinyal": sade yüzeyler, tek bir kehribar vurgu ve
+yalnızca çalarken hareket eden bir frekans çizgisi. Dört bölüm var — **Ana
+sayfa** (yeni bölümler, kaldığın yerden devam et, abonelikler), **Ara**,
+**Kütüphane** (abonelikler ve indirilenler) ve **Ayarlar**. Telefonda alttaki sekme
 çubuğunda, masaüstünde soldaki şeritte durur; bir de tam ekran **Şu an çalıyor**
 paneli var.
 
@@ -298,7 +300,7 @@ paneli var.
 | **Çevrimdışı bölümler** | indirilenler Cache API'de durur, bağlantısız çalar ve sarılır; inerken gerçek yüzde gösterir, iptal edilebilir. Feed'ler IndexedDB'de önbelleğe alınır ve sınırlıdır (30 günden eskiler silinir, sonra önbellek 80 MB'ın altına inene kadar en eskiler — ama hiçbir zaman beş feed'in altına inmez) ve arka planda tazelenir |
 | **Otomatik indirme** | takip ettiğin yayınların yeni bölümleri istersen arka planda iner; istersen bölüm bitince kopyası silinir — yalnızca bitenler, yarısında bıraktığın hiçbir şey silinmez |
 | **Kuyruk** | herhangi bir bölümü "sıradaki" yap; kuyruk, liste sırasından önce gelir. Oynatıcıdan ya da Kütüphane başlığının yanındaki düğmeden açılır. Ulaşılamayan bölüm atlanır ama kuyrukta kalır |
-| **Mini oynatıcı** | feed'den çıkınca çalma sürer; alttaki çubukta atlama/oynatma düğmeleri (geniş ekranda önceki/sonraki ve hız) ve sarılabilir bir ilerleme çizgisi var, tam **Şu an çalıyor** panelini açar. Sığmayan başlık üç noktayla kesilmek yerine baştan sona kayar |
+| **Mini oynatıcı** | feed'den çıkınca çalma sürer; alttaki çubukta atlama/oynatma düğmeleri (geniş ekranda önceki/sonraki ve hız) ve sarılabilir bir ilerleme çizgisi var, tam **Şu an çalıyor** panelini açar. Sığmayan başlık bir kez sonuna kadar kayıp geri döner, üzerine gelince yeniden kayar |
 | **Şu an çalıyor paneli** | her ekran boyutunda tam ekran: oynat/duraklat, önceki/sonraki, atlama, 0.5×–2.5× hız, ses düzeyi, uyku zamanlayıcısı, bölüm notları, başlıklar, konuşma metni — bölümün kendi sesinden ölçülen, sürüklenerek sarılan bir dalga-formun çevresinde (ölçülemezse düz kalır, uydurulmaz) |
 | **Podcast'e göre sıra** | dizi biçimindeki podcast birinci bölümden, diğerleri en yeniden açılır; istersen hepsi için tek bir sıra seç |
 | **Bölüm linkleri** | o bölümü açan bir link paylaş; oynatıcıdan paylaşırsan bulunduğun andan açılır. Podcast'in adresinde sana ait bir abone anahtarı varsa uygulama paylaşmadan önce sorar |
@@ -309,7 +311,7 @@ paneli var.
 | **Ses düzeyi** | her cihazda oynatıcı panelinde, 1024px'ten itibaren alttaki çubukta da bir sürgü; sessize almak seçtiğin seviyeyi korur. iOS'ta gizlidir, orada sayfanın sesi ayarlamasına izin verilmez |
 | **Masaüstü düzeni** | 900px'ten itibaren sekme çubuğunun yerini soldaki şerit alır, Ayarlar en altta durur. Kelime markasının yanındaki düğmeyle ya da `[` tuşuyla simge şeridine daraltılır; daraltılmış şeridin üzerine gelince sayfanın üstünde açılır |
 | **Abonelikler** | bir yayını sayfasındaki Abone ol düğmesiyle takip et; OPML içe ve dışa aktarma (Apple üzerinden takip edilen yayınlar feed adresleriyle dışa aktarılır, böylece diğer podcast uygulamaları dosyayı okuyabilir; içe aktarma zaten takip ettiklerini atlar) ve JSON yedek |
-| **Temalar** | Otomatik (sistem), Koyu, Açık, OLED Siyah; yedi vurgu rengi |
+| **Temalar** | Otomatik (sistem), Koyu (sıcak antrasit), Açık (kâğıt), OLED Siyah; yedi vurgu rengi |
 | **Çok dilli** | TR / EN / DE / FR / ES / AR / JA / RU, sağdan sola yazılan diller dahil |
 | **Erişilebilir** | baştan sona klavyeyle kullanılır, durum mesajları ekran okuyucuya duyurulur, gezinmede odak yerinde kalır, `prefers-reduced-motion`'a uyulur. Uzun bir bölüm listesi tek sekme durağıdır; satırlar arasında ve satırın düğmeleri arasında ok tuşlarıyla gezilir |
 | **Yapısı gereği özel** | analitik yok, hesap yok, arayüzü çizmek için üçüncü tarafa istek yok — yazı tipleri de uygulamanın kendi adresinden gelir |
@@ -410,14 +412,15 @@ npm run worker:dev    # the Worker on http://127.0.0.1:8787 (optional)
 #### Klavye kısayolları
 
 Bir alana yazarken hiçbiri çalışmaz. Oynatma tuşları o an çalanı izler, yani
-her görünümde işe yarar.
+her görünümde işe yarar. **Ayarlar → Oynatma → Klavye kısayolları**
+hepsini kapatır; `Esc` ile liste içindeki ve konum çubuğundaki tuşlar kalır.
 
 | Tuş | İşlev |
 |-----|--------|
 | `Space` | Oynat / duraklat |
 | `←` / `→` | Geri / ileri sar |
 | `↑` / `↓` | Önceki / sonraki bölüm |
-| `Home` / `End` | Bölümün başına / sonuna git |
+| Konum çubuğunda `Home` / `End` | Bölümün başına / sonuna git |
 | `[` | Şeridi daralt veya genişlet (masaüstü) |
 | `Esc` | Şu an çalıyor panelini kapat (sistemin Geri hareketi de kapatır) |
 | `?` | Kısayol listesini göster |
