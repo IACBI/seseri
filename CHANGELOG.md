@@ -13,8 +13,10 @@ finding and how it was checked.
 
 - **Two shows that number their episodes alike no longer share a download.** One
   show's file could play for the other, and deleting one deleted both.
-- **A backup restores whole or not at all.** One that ran out of storage half-way
-  left a mix of old and new, and a damaged one could empty your history.
+- **A backup is written in full or not at all.** One that ran out of storage
+  half-way left a mix of old and new. A damaged one could empty your history: a
+  file whose lists or history cannot be read is now refused, and single broken
+  entries are skipped.
 - **A browser that blocks storage shows the app,** not a blank page.
 - **Sync writes only when something changed,** and a device with a wrong clock no
   longer rewrites the copy on every visit. Stopping sync on a device asks first:
