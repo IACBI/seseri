@@ -50,9 +50,12 @@ function scopedKey(episodeId: string, feedId: string): string {
 
 /** The record for this show's episode, or any show's when none is named. */
 async function findCopy(episodeId: string, feedId?: string): Promise<DownloadRecord | undefined> {
+  const isIt = (rec: DownloadRecord | undefined): rec is DownloadRecord =>
+    !!rec && episodeIdOf(rec) === episodeId && (feedId === undefined || ownedBy(rec, feedId));
   const rec = await getDownload(episodeId);
-  if (rec && (feedId === undefined || ownedBy(rec, feedId))) return rec;
-  return feedId ? getDownload(scopedKey(episodeId, feedId)) : undefined;
+  if (isIt(rec) || !feedId) return isIt(rec) ? rec : undefined;
+  const scoped = await getDownload(scopedKey(episodeId, feedId));
+  return isIt(scoped) ? scoped : undefined;
 }
 
 /** Keys being written right now and the show each is for: no record says so yet. */
@@ -61,9 +64,25 @@ const writing = new Map<string, string>();
 async function claimKey(episodeId: string, feedId: string): Promise<string> {
   const rec = await getDownload(episodeId);
   const holder = writing.get(episodeId) ?? rec?.feedId;
-  const key = !holder || String(holder) === feedId ? episodeId : scopedKey(episodeId, feedId);
+  const free = !holder || String(holder) === feedId;
+  // An id with a line break in it could spell another show's scoped key.
+  const key = free && !episodeId.includes('\n') ? episodeId : scopedKey(episodeId, feedId);
   writing.set(key, feedId);
   return key;
+}
+
+/**
+ * One transfer at a time for an episode id, in every tab: `writing` is this
+ * tab's alone. The second tab then finds the copy, or the key taken.
+ */
+async function oneAtATime<T>(
+  episodeId: string,
+  signal: AbortSignal | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return run();
+  return locks.request('seseri-download:' + episodeId, signal ? { signal } : {}, run);
 }
 
 /** Whether a copy is stored for this feed, or under this id at all when none is named. */
@@ -180,6 +199,24 @@ export async function downloadOffline(
   const src = httpsOnly(ep.episodeUrl || '');
   if (!src) return 'no-url';
   if (opts.signal?.aborted) return 'aborted';
+  // What is here already stays the answer, even to a request since called off.
+  if (await useStoredCopy(ep, feedId, opts.ephemeral === true)) return 'ok';
+  try {
+    return await oneAtATime(String(ep.trackId), opts.signal, () => transferTo(src, ep, feedId, opts));
+  } catch (e) {
+    // Called off while another tab was still at it.
+    if (opts.signal?.aborted) return 'aborted';
+    throw e;
+  }
+}
+
+async function transferTo(
+  src: string,
+  ep: Episode,
+  feedId: string,
+  opts: DownloadOptions,
+): Promise<OfflineOutcome> {
+  // Again, because another tab may have saved it while this one waited.
   if (await useStoredCopy(ep, feedId, opts.ephemeral === true)) return 'ok';
   const id = String(ep.trackId);
   const key = await claimKey(id, feedId);
@@ -194,6 +231,8 @@ export async function downloadOffline(
   };
   let answered = false;
   try {
+    // Called off during the lookups above, before there was anything to abort.
+    if (opts.signal?.aborted) return 'aborted';
     alive();
     const res = await fetch(src, { mode: 'cors', credentials: 'omit', signal: transfer.signal });
     answered = true;
@@ -228,6 +267,8 @@ export async function downloadOffline(
         opts.onProgress?.(p);
       });
     await cache.put(cacheKey(key), new Response(body, { headers }));
+    // The last bytes can beat the cancel: still not a copy anyone wants.
+    if (opts.signal?.aborted) throw new DOMException('cancelled', 'AbortError');
 
     await putDownload({
       id: key,

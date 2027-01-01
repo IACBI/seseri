@@ -477,6 +477,84 @@ describe('two shows that use the same episode id', () => {
   });
 });
 
+describe('a download racing something else', () => {
+  const from = (host: string): Episode => makeEpisode('ep-1', `https://${host}.example.com/1.mp3`);
+  /** Stores the address as the audio, so a copy says whose it is. */
+  function audioIsItsAddress(): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => new FakeResponse(url) as unknown as Response),
+    );
+    vi.stubGlobal(
+      'Response',
+      class extends FakeResponse {
+        constructor(_body?: unknown, init?: { headers?: Record<string, string> }) {
+          super(vi.mocked(fetch).mock.calls.at(-1)?.[0], init);
+        }
+      } as unknown as typeof Response,
+    );
+  }
+
+  it('does not take the key another tab is writing for another show', async () => {
+    audioIsItsAddress();
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    await Promise.all([
+      downloadOffline(from('a'), 'feed-a'),
+      otherTab.downloadOffline(from('b'), 'feed-b'),
+    ]);
+
+    expect(store.size).toBe(2);
+    expect(await offlineAudioBlob('ep-1', 'feed-a')).toBe('https://a.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+  });
+
+  it('is fetched once when two tabs ask for the same one', async () => {
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    const outcomes = await Promise.all([
+      downloadOffline(from('a'), 'feed-a'),
+      otherTab.downloadOffline(from('a'), 'feed-a'),
+    ]);
+    expect(outcomes).toEqual(['ok', 'ok']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when it is called off at any point before the request', async () => {
+    const { getDownload } = await import('../storage/db');
+    const ask = vi.mocked(getDownload);
+    const plain = ask.getMockImplementation();
+    await downloadOffline(makeEpisode('counted'), 'feed-1');
+    const lookups = ask.mock.calls.length;
+    vi.mocked(fetch).mockClear();
+
+    for (let n = 1; n <= lookups; n++) {
+      const stop = new AbortController();
+      let asked = 0;
+      ask.mockImplementation(async (id: string) => {
+        if (++asked === n) stop.abort();
+        return store.get(id) as never;
+      });
+      expect(await downloadOffline(makeEpisode('e' + n), 'feed-1', { signal: stop.signal })).toBe(
+        'aborted',
+      );
+    }
+    if (plain) ask.mockImplementation(plain);
+    expect(fetch).not.toHaveBeenCalled();
+    expect([...store.keys()]).toEqual(['counted']);
+  });
+
+  it('does not land on an id that spells another copy’s key', async () => {
+    audioIsItsAddress();
+    await downloadOffline(makeEpisode('feed-b\nep-1', 'https://c.example.com/1.mp3'), 'feed-c');
+    await downloadOffline(from('a'), 'feed-a');
+    await downloadOffline(from('b'), 'feed-b');
+
+    expect(await offlineAudioBlob('feed-b\nep-1', 'feed-c')).toBe('https://c.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+  });
+});
+
 describe('a copy that is already here', () => {
   it('is not fetched again, nor lost to a transfer that is called off', async () => {
     await downloadOffline(makeEpisode('kept'), 'feed-1');
