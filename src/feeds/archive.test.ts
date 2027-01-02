@@ -18,6 +18,7 @@ import {
   setLastPlayed,
   saveProgressNow,
 } from '../storage/progress';
+import { historyKey } from '../storage/history-key';
 import { loadPlayed, playedSnapshot, setPlayedStamped } from '../storage/played';
 import { clearQueue, enqueue, loadQueue, queue } from '../state/queue';
 
@@ -141,7 +142,7 @@ describe('applyEpisodeRemap', () => {
     const report = await applyEpisodeRemap(FEED, PAIRS);
 
     expect(report.positions).toBe(1);
-    expect(getProgress('guid-a')).toBe(431.5);
+    expect(getProgress(historyKey('guid-a', FEED))).toBe(431.5);
     // And does not leave a duplicate behind under the old id.
     expect(getProgress('1001')).toBe(0);
   });
@@ -156,7 +157,7 @@ describe('applyEpisodeRemap', () => {
     await applyEpisodeRemap(FEED, PAIRS);
     const stampAfter = JSON.parse(localStorage.getItem('pp_prog_at') ?? '{}') as Record<string, number>;
 
-    expect(stampAfter['guid-a']).toBe(stampBefore['1001']);
+    expect(stampAfter[historyKey('guid-a', FEED)]).toBe(stampBefore['1001']);
     expect(stampAfter['1001']).toBeUndefined();
   });
 
@@ -165,7 +166,7 @@ describe('applyEpisodeRemap', () => {
     setProgress('guid-a', 900);
     await applyEpisodeRemap(FEED, PAIRS);
     // The later of the two.
-    expect(getProgress('guid-a')).toBe(900);
+    expect(getProgress(historyKey('guid-a', FEED))).toBe(900);
     expect(getProgress('1001')).toBe(0);
   });
 
@@ -175,19 +176,22 @@ describe('applyEpisodeRemap', () => {
     localStorage.setItem('pp_prog_at', '{"guid-a":1000,"1001":2000}');
     loadProgress();
     await applyEpisodeRemap(FEED, PAIRS);
-    expect(getProgress('guid-a')).toBe(900);
-    expect(JSON.parse(localStorage.getItem('pp_prog') ?? '{}')).toEqual({ 'guid-a': 900 });
+    expect(getProgress(historyKey('guid-a', FEED))).toBe(900);
+    expect(JSON.parse(localStorage.getItem('pp_prog') ?? '{}')).toEqual({
+      'guid-a': 100, // an older version's, which another show may still read
+      [historyKey('guid-a', FEED)]: 900,
+    });
   });
 
   it('moves the played and unplayed marks, and the later answer wins', async () => {
     setPlayedStamped({ '1001': 100, 'guid-b': 100 }, { '1002': 200, other: 1 });
     await applyEpisodeRemap(FEED, PAIRS);
     expect(playedSnapshot()).toEqual({
-      played: { 'guid-a': 100 },
-      unplayed: { 'guid-b': 200, other: 1 },
+      played: { [historyKey('guid-a', FEED)]: 100, 'guid-b': 100 },
+      unplayed: { [historyKey('guid-b', FEED)]: 200, other: 1 },
     });
     loadPlayed();
-    expect(playedSnapshot().played).toEqual({ 'guid-a': 100 });
+    expect(playedSnapshot().played).toEqual({ [historyKey('guid-a', FEED)]: 100, 'guid-b': 100 });
   });
 
   it('leaves one queue row for an episode queued under both ids', async () => {
@@ -256,7 +260,7 @@ describe('applyEpisodeRemap', () => {
     const second = await applyEpisodeRemap(FEED, PAIRS);
 
     expect(second).toEqual({ positions: 0, queued: 0, downloads: 0, lastPlayed: false });
-    expect(getProgress('guid-a')).toBe(55);
+    expect(getProgress(historyKey('guid-a', FEED))).toBe(55);
     expect(getLastPlayed(FEED)).toBe('guid-a');
     expect(queue()[0]?.trackId).toBe('guid-a');
   });

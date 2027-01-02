@@ -152,9 +152,11 @@ const playFirstEpisode = (page) =>
     );
     row.querySelector('.ep-open').click();
   }, LOOKUP.results[1].trackName);
+/** Where the app keeps the position of an id that is only unique within its show. */
+const inShow = (id) => `777000111\n${id}`;
 const progOf = async (page, id) => {
   const raw = await store(page, 'pp_prog');
-  return raw ? (JSON.parse(raw)[id] ?? null) : null;
+  return raw ? (JSON.parse(raw)[inShow(id)] ?? null) : null;
 };
 
 /** Settings view is where every sync control lives. */
@@ -255,10 +257,10 @@ async function scrubSeconds(page, minSeconds = 0) {
      * which reads exactly like a broken sync and is not one.
      */
     await a.bringToFront();
-    await a.waitForFunction(() => {
+    await a.waitForFunction((key) => {
       const raw = localStorage.getItem('pp_prog');
-      return !!raw && (JSON.parse(raw)['111'] ?? 0) > 20;
-    }, { timeout: 40000 });
+      return !!raw && (JSON.parse(raw)[key] ?? 0) > 20;
+    }, { timeout: 40000 }, inShow('111'));
 
     await openSettings(a);
     ok('sync section is available', await a.$('#s_syncSection') !== null);
@@ -319,10 +321,10 @@ async function scrubSeconds(page, minSeconds = 0) {
     // ── reverse direction ────────────────────────────────────────────
     await b.evaluate(() => { const el = document.getElementById('npSheet'); if (el) el.dispatchEvent(new Event('x')); });
     await b.bringToFront(); // same background-timer throttle as device A above
-    await b.waitForFunction(() => {
+    await b.waitForFunction((key) => {
       const raw = localStorage.getItem('pp_prog');
-      return !!raw && (JSON.parse(raw)['111'] ?? 0) > 45;
-    }, { timeout: 60000 });
+      return !!raw && (JSON.parse(raw)[key] ?? 0) > 45;
+    }, { timeout: 60000 }, inShow('111'));
     await openSettings(b);
     await syncNow(b);
     await openSettings(a);

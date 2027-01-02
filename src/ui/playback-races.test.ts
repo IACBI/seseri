@@ -37,6 +37,7 @@ import { userWantsPlayback } from '../player/recovery';
 import { playing } from '../player/session';
 import { clearQueue, enqueue, queue, removeFromQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
+import { historyKey } from '../storage/history-key';
 import { clearPlayed, isPlayed } from '../storage/played';
 import { getProgress } from '../storage/progress';
 
@@ -339,8 +340,8 @@ describe('an episode that ends while the next one is being looked up', () => {
     ctl.playEpisode(1, true);
     audio.dispatchEvent(new Event('ended'));
 
-    expect(isPlayed('s1')).toBe(true);
-    expect(isPlayed('s2')).toBe(false);
+    expect(isPlayed(historyKey('s1', 'rss:' + FEED))).toBe(true);
+    expect(isPlayed(historyKey('s2', 'rss:' + FEED))).toBe(false);
 
     found(null);
     await waitFor(() => audio.src.includes('s2.mp3'), 'the new episode to load');
@@ -570,7 +571,7 @@ describe('the archive giving a playing episode a new id', () => {
     expect(audio.src).toBe(source);
     at = 320;
     audio.dispatchEvent(new Event('seeked'));
-    expect(getProgress('new')).toBe(320);
+    expect(getProgress(historyKey('new', 'rss:' + FEED))).toBe(320);
   });
 });
 
