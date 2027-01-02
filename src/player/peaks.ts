@@ -213,8 +213,11 @@ async function probe(
 }
 
 export interface PeaksSource {
-  /** Episode id, the key downloads and the cache share. */
+  /** What the measured bars are kept under; episode ids repeat across shows. */
   id: string;
+  /** Where a downloaded copy would be. */
+  episodeId: string;
+  feedId: string;
   /** The enclosure URL. */
   url: string;
 }
@@ -236,7 +239,7 @@ export async function loadPeaks(
   const { signal } = opts;
 
   let levels: (number | null)[] | null = null;
-  const blob = await offlineAudioBlob(src.id);
+  const blob = await offlineAudioBlob(src.episodeId, src.feedId);
   if (signal.aborted) return null;
   if (blob && blob.size >= WINDOW_BYTES * 4) {
     levels = await measure((a, b) => blob.slice(a, b + 1).arrayBuffer(), blob.size, decode, signal);

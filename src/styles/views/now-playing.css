@@ -31,12 +31,9 @@
 .np-close svg { inline-size: 24px; block-size: 24px; }
 .np-feed {
   min-inline-size: 0;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  /* As the show writes it: `uppercase` follows the interface language, so
-     Turkish turned "Radiolab" into "RADİOLAB". */
-  letter-spacing: 0.04em;
-  color: var(--text3);
+  color: var(--text); /* it sits on the artwork's colour */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -57,9 +54,8 @@
 }
 
 /* ─ Ambient wash sampled from the artwork (ui/ambient.ts) ─
-   Sits behind everything in the sheet and never tints text: the sheet's own
-   surface stays on top at full opacity, so contrast is unchanged in all four
-   themes. Absent tokens (unsupported host, or the setting is off) simply mean
+   Sits behind everything in the sheet and tints the surface its upper half is
+   read on, so what stands there is in --text, not a dimmer step. Absent tokens (unsupported host, or the setting is off) simply mean
    no wash — nothing else depends on them. */
 .np-inner { position: relative; }
 .np-inner::before {
@@ -90,7 +86,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
 .np-stage {
   position: relative;
   align-self: center;
-  inline-size: min(72vw, 320px, 34dvh);
+  inline-size: min(72vw, 360px, 32dvh);
   aspect-ratio: 1;
   margin-block: var(--s-2);
 }
@@ -104,7 +100,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   background: var(--surface2);
   box-shadow: var(--shadow-lg);
 }
@@ -126,7 +122,7 @@ body.has-ambient .np-inner::before { opacity: 1; }
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  transition: opacity 0.15s var(--ease-smooth);
+  transition: opacity var(--d-fast) var(--ease-smooth);
 }
 .np-title.swapping { opacity: 0; }
 
@@ -168,19 +164,14 @@ body.has-ambient .np-inner::before { opacity: 1; }
   block-size: 68px;
   border: 0;
   border-radius: 50%;
-  background: var(--accent-grad);
+  background: var(--accent);
   color: var(--accent-text);
   cursor: pointer;
-  box-shadow: 0 6px 20px -6px var(--accent), 0 0 0 6px var(--accent-soft);
-  transition: transform var(--d-fast) var(--ease-spring),
-    box-shadow var(--d-base) var(--ease-out), filter var(--d-fast) var(--ease-smooth);
+  transition: transform var(--d-fast) var(--ease-spring), background var(--d-fast) var(--ease-smooth);
 }
 .np-play svg { inline-size: 28px; block-size: 28px; }
-.np-play:hover { filter: brightness(1.06); }
+.np-play:hover { background: var(--accent-hover); }
 .np-play:active { transform: scale(0.95); }
-.np-player.playing .np-play {
-  box-shadow: 0 8px 26px -4px var(--accent), 0 0 0 9px var(--accent-soft);
-}
 
 /* ─ Volume row ─
    Its own line under the transport rather than a fourth item in the secondary
@@ -228,10 +219,8 @@ body.has-ambient .np-inner::before { opacity: 1; }
   align-items: center;
   gap: 4px;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text3);
+  font-weight: 500;
+  color: var(--text2);
 }
 .np-sel { min-block-size: 40px; }
 .np-sel.active { color: var(--accent-ink); border-color: var(--accent-ink); }
@@ -288,8 +277,8 @@ body.has-ambient .np-inner::before { opacity: 1; }
   block-size: 18px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--accent-ink);
+  color: var(--bg);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -300,6 +289,15 @@ body.has-ambient .np-inner::before { opacity: 1; }
   transition: opacity var(--d-fast) var(--ease-out), transform var(--d-fast) var(--ease-spring);
 }
 .np-queue.has-queue .np-queue-badge { opacity: 1; transform: none; }
+
+/* ─ Phones ─
+   Everything that is a control is on the first screen; the notes are below it. */
+@media (max-width: 559px) {
+  .np-inner { gap: var(--s-2); }
+  .np-player, .np-controls { gap: var(--s-4); }
+  .np-player { justify-content: flex-start; }
+  .np-volume { margin-block-start: calc(-1 * var(--s-2)); }
+}
 
 /* ─ Short viewports ─
    A 4.7" phone, or a laptop whose browser chrome has eaten the window: the
@@ -318,17 +316,15 @@ body.has-ambient .np-inner::before { opacity: 1; }
 /* ─ Show notes (text + safe links only — see feeds/show-notes.ts) ─ */
 .np-notes {
   border-block-start: 1px solid var(--border);
-  padding-block-start: var(--s-3);
+  padding-block-start: var(--s-2);
 }
-.np-notes[hidden] { display: none; }
+.np-notes + .np-notes { margin-block-start: calc(-1 * var(--s-3)); }
 .np-notes-toggle {
   cursor: pointer;
   list-style: none;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text3);
+  color: var(--text2);
   min-block-size: 44px;
   display: flex;
   align-items: center;
@@ -345,7 +341,10 @@ body.has-ambient .np-inner::before { opacity: 1; }
   transition: transform var(--d-fast) var(--ease-out);
 }
 .np-notes[open] .np-notes-toggle::before { transform: rotate(90deg); }
-.np-notes-toggle:hover { color: var(--text2); }
+/* The triangle is a logical border, so in RTL it already points the other way
+   and has to turn the other way to point down. */
+[dir="rtl"] .np-notes[open] .np-notes-toggle::before { transform: rotate(-90deg); }
+.np-notes-toggle:hover { color: var(--text); }
 .np-notes-body {
   max-block-size: 40vh;
   overflow-y: auto;
@@ -374,14 +373,19 @@ body.has-ambient .np-inner::before { opacity: 1; }
 /* ─ Desktop: two columns inside the floating panel ─ */
 @media (min-width: 900px) {
   .np-player {
+    flex: 0 1 auto;
     flex-direction: row;
-    align-items: center;
+    align-items: flex-start;
+    margin-block: auto;
     gap: var(--s-7);
   }
   .np-stage {
     flex: 0 0 auto;
-    align-self: center;
-    inline-size: min(38%, 300px);
+    /* Stays beside whatever is being read: notes, chapters, a transcript. */
+    align-self: flex-start;
+    position: sticky;
+    inset-block-start: var(--s-5);
+    inline-size: min(38%, 360px, 60dvh);
     margin: 0;
   }
   .np-controls { flex: 1; min-inline-size: 0; }
@@ -395,9 +399,6 @@ body.has-ambient .np-inner::before { opacity: 1; }
    middle of the header row (`.np-top` is already a flex line, further up). */
 .np-share {
   margin-inline-start: auto;
-}
-.np-share[hidden] {
-  display: none;
 }
 
 /* ─ Chapters (A6) ─ */

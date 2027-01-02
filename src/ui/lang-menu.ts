@@ -39,6 +39,7 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
     triggerFlag.innerHTML = FLAGS[code]; // constant markup, no data
     triggerLabel.textContent = compact ? code.toUpperCase() : NATIVE_NAMES[code];
     trigger.setAttribute('aria-label', t('lang_select_label') + ': ' + NATIVE_NAMES[code]);
+    pop.setAttribute('aria-label', t('lang_select_label'));
   }
 
   function optionRow(code: LangCode): HTMLElement {
@@ -54,7 +55,7 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
         attrs: { 'aria-selected': String(selected), 'data-lang': code },
       },
       flag,
-      h('span', { className: 'lang-menu-name' }, NATIVE_NAMES[code]),
+      h('span', { className: 'lang-menu-name', attrs: { lang: code } }, NATIVE_NAMES[code]),
       selected ? icon('ic-check', 'lang-menu-check') : null,
     );
     row.addEventListener('click', () => {
@@ -82,7 +83,16 @@ export function createLangMenu(opts: { compact?: boolean } = {}): HTMLElement {
     trigger.setAttribute('aria-expanded', 'false');
   }
 
-  trigger.addEventListener('click', () => (isOpen() ? close() : open()));
+  trigger.addEventListener('click', () => {
+    if (!isOpen()) return open();
+    close();
+    trigger.focus();
+  });
+  // Safari does not focus a button that is pressed: the menu would lose the
+  // focus to nothing, close itself, and be opened again by the click.
+  trigger.addEventListener('mousedown', (e) => {
+    if (isOpen()) e.preventDefault();
+  });
   // Tabbing away is leaving the menu: the list must not stay open over the
   // page the focus has moved to. Tab is handled here too, so it closes even
   // when the next stop is still inside the menu.

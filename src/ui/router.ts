@@ -1,9 +1,10 @@
 import type { FeedRequest } from '../feeds/types';
+import { isSubscribed } from '../storage/subscriptions';
 import { privateFeed, privateKeyFor } from './private-link';
 
 /**
  * History integration. Query-param URLs stay the canonical deep-link format
- * (?podcast= / ?rss= / ?yt= for feeds — every legacy link keeps working — and
+ * (?podcast= / ?rss= for feeds, as every version has written them, and
  * ?view= for top-level views). A paid feed shows as ?private=<key>, which means
  * something only in this browser; see `private-link.ts`. Real history entries, so the back button
  * navigates feed/view → home.
@@ -50,8 +51,10 @@ export function parseLocation(): Route {
     return { kind: 'feed', req: { kind: 'itunes', id: pid }, ...ep };
   }
   // https only: ?rss= is attacker-craftable, so it must not be a lever for
-  // making the app fetch arbitrary plaintext URLs.
-  if (rss && /^https:\/\//i.test(rss)) {
+  // making the app fetch arbitrary plaintext URLs. A show this device follows is
+  // not such a lever: another app's OPML may list it that way, and refusing it
+  // here sent a reload of its page to Home.
+  if (rss && (/^https:\/\//i.test(rss) || (/^http:/i.test(rss) && isSubscribed('rss:' + rss)))) {
     return { kind: 'feed', req: { kind: 'rss', url: rss }, ...ep };
   }
   const key = p.get('private');
@@ -219,7 +222,8 @@ export interface Router {
 
 export function initRouter(handlers: {
   showFeed: (req: FeedRequest) => void;
-  showHome: () => void;
+  /** `back` when it is the browser going back to it. */
+  showHome: (back?: boolean) => void;
   showView: (view: AppView) => void;
 }): Router {
   // Deep links land straight on a feed/view — there is no in-app entry behind
@@ -238,7 +242,7 @@ export function initRouter(handlers: {
     else if (route.kind === 'view') handlers.showView(route.view);
     else {
       hasHomeBehind = false;
-      handlers.showHome();
+      handlers.showHome(true);
     }
   });
 

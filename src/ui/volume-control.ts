@@ -51,7 +51,6 @@ export function initVolumeControl(els: VolumeControlEls): void {
     button.querySelector('use')?.setAttribute('href', use);
     const label = t(silent ? 'unmute' : 'mute');
     button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', String(silent));
     button.title = label;
   }
 

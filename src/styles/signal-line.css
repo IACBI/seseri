@@ -43,6 +43,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 2px;
+  /* The layer is mirrored in RTL as a whole. Laid out from the right on top of
+     that, the recording's first minute was drawn at the end. */
+  direction: ltr;
 }
 .signal-base i,
 .signal-fill i {
@@ -55,7 +58,6 @@
 .signal-base i { background: var(--wave-track); }
 .signal-fill i {
   background: var(--accent-ink);
-  box-shadow: 0 0 5px var(--accent-glow);
 }
 
 /* the fine hairline that gives the motif its name */
@@ -69,7 +71,7 @@
   pointer-events: none;
 }
 
-/* playhead: a slim amber tick with a glowing node — left% set by waveform.ts */
+/* playhead: a slim amber tick with a node — left% set by waveform.ts */
 .signal-head {
   position: absolute;
   inset-block: 3px;
@@ -77,7 +79,6 @@
   margin-inline-start: -1px;
   border-radius: 999px;
   background: var(--accent-ink);
-  box-shadow: 0 0 8px 1px var(--accent-glow);
   pointer-events: none;
 }
 .signal-head::after {
@@ -92,7 +93,6 @@
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--accent-ink);
-  box-shadow: 0 0 12px 3px var(--accent-glow);
 }
 
 /* scrub/hover time bubble (mono) — --tip-x (px along the layer) set by
@@ -122,33 +122,20 @@
 .signal-scrub.scrubbing .signal-head { inline-size: 3px; }
 .signal-scrub.scrubbing .signal-head::after { inline-size: 13px; block-size: 13px; }
 
-/* Playing shimmer — a travelling scaleY pulse, staggered by nth-child so it
-   reads as an organic wave. base + fill animate in lockstep (same heights,
-   same delays) so the amber never drifts off its silhouette. */
-@keyframes signal-shimmer {
-  0%, 100% { transform: scaleY(0.6); }
-  50% { transform: scaleY(1); }
+/* Pressing play before there is anything measured to show: one ripple runs along
+   the flat line, and then it rests. Measured bars are the episode's real
+   loudness, which a pulse scaling them would misreport, so they never move. */
+@keyframes signal-ripple {
+  0%, 100% { transform: scaleY(1); }
+  40% { transform: scaleY(2.6); }
 }
-.np-player.playing .signal-base i,
-.np-player.playing .signal-fill i {
-  animation: signal-shimmer 1.15s var(--ease-smooth) infinite;
+.np-sheet.open .np-player.playing .signal-scrub:not(.measured) :is(.signal-base, .signal-fill) i {
+  animation: signal-ripple 0.6s var(--ease-smooth) 2;
 }
-.np-player.playing .signal-base i:nth-child(3n),
-.np-player.playing .signal-fill i:nth-child(3n) { animation-duration: 1.4s; animation-delay: -0.25s; }
-.np-player.playing .signal-base i:nth-child(3n+1),
-.np-player.playing .signal-fill i:nth-child(3n+1) { animation-duration: 0.95s; animation-delay: -0.55s; }
-.np-player.playing .signal-base i:nth-child(4n),
-.np-player.playing .signal-fill i:nth-child(4n) { animation-delay: -0.85s; }
-/* The closed sheet is never display:none, so its two lines of bars would keep
-   pulsing off-screen for as long as anything plays. Hidden, they are not
-   painted and so cannot be composited: every one of them was restyled on the
-   main thread each frame. Paused, they cost nothing and resume in place. */
-.np-sheet:not(.open) .np-player.playing .signal-base i,
-.np-sheet:not(.open) .np-player.playing .signal-fill i { animation-play-state: paused; }
-/* Measured bars are the episode's real loudness; a pulse scaling them would
-   misreport it. The shimmer is for the flat line that has nothing to show yet. */
-.np-player .signal-scrub.measured .signal-base i:nth-child(n),
-.np-player .signal-scrub.measured .signal-fill i:nth-child(n) { animation: none; }
+.np-player .signal-base i:nth-child(3n),
+.np-player .signal-fill i:nth-child(3n) { animation-delay: 0.1s; }
+.np-player .signal-base i:nth-child(3n+1),
+.np-player .signal-fill i:nth-child(3n+1) { animation-delay: 0.2s; }
 
 /* ═══════════════════════ Mini transport dock ══════════════════════ */
 /* layout.css fixes the .mini-player position; the look lives here.
@@ -157,16 +144,17 @@
 .mini-player {
   align-items: center;
   gap: var(--s-2);
-  padding-inline: var(--s-3) var(--s-2);
-  /* Two strips the controls never enter: the frequency line's lane on top and
-     the seek hairline's reach below. 10 + 44 + 8 + 2px border = --mini-h. */
-  padding-block: 10px 8px;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  background: var(--glass);
-  backdrop-filter: blur(16px) saturate(1.3);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-md);
+  /* The seek line's reach, which the controls never enter: 12 + 44 + 8 is
+     --mini-h. */
+  padding-block: 12px 8px;
+  background: var(--bar);
+  backdrop-filter: blur(18px);
+}
+@media (max-width: 899px) {
+  .mini-player { padding-inline: max(var(--s-4), var(--safe-start)) max(var(--s-2), var(--safe-end)); }
+}
+@media (min-width: 900px) {
+  .mini-player { padding-inline: var(--s-4) max(var(--s-3), var(--safe-end)); }
 }
 
 /* Title/art region — the tap target that expands the full player */
@@ -227,7 +215,7 @@
 
 .mini-sel {
   min-block-size: 40px;
-  padding-inline: var(--s-2);
+  padding-inline-start: var(--s-2);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
@@ -263,45 +251,15 @@ select.mini-wide2 { display: none; }
 .mini-expand { color: var(--text3); }
 .mini-expand:hover { color: var(--accent-ink); }
 
-/* slim frequency line across the dock's top edge, in the lane .mini-player
-   reserves for it — it was 14px tall over the controls and ran through them */
-.mini-signal {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: var(--s-4);
-  block-size: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px;
-  opacity: 0.5;
-  pointer-events: none;
-}
-.mini-signal i {
-  flex: 1 1 0;
-  block-size: 3px;
-  border-radius: 999px;
-  background: var(--wave-track);
-  transform-origin: center;
-}
-body.is-playing .mini-signal { opacity: 1; }
-body.is-playing .mini-signal i {
-  background: var(--accent-ink);
-  box-shadow: 0 0 4px var(--accent-glow);
-  animation: signal-shimmer 1.15s var(--ease-smooth) infinite;
-}
-body.is-playing .mini-signal i:nth-child(3n) { animation-duration: 1.4s; animation-delay: -0.25s; }
-body.is-playing .mini-signal i:nth-child(3n+1) { animation-duration: 0.95s; animation-delay: -0.55s; }
-body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
-
-/* progress hairline pinned to the dock's bottom edge — now a seek slider:
-   the ::before pseudo widens the touch target without changing the look */
+/* The dock's top edge is the episode: played so far in the accent, the rest in
+   the colour of a border. It is a seek slider, and the ::before widens what can
+   be touched without changing what is drawn. */
 .mini-progress-track {
   position: absolute;
-  inset-block-end: 0;
+  inset-block-start: 0;
   inset-inline: 0;
   block-size: 3px;
-  background: var(--border);
+  background: var(--border2);
   cursor: pointer;
   touch-action: none;
 }
@@ -311,13 +269,13 @@ body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
   inset-inline: 0;
   /* 24px: the WCAG 2.5.8 floor. The transport sits above it (z-index on
      .mini-controls et al.), so only free space turns into seek area. */
-  inset-block: -21px 0;
+  inset-block: 0 -21px;
 }
 @media (pointer: coarse) {
-  .mini-progress-track::before { inset-block: -29px 0; }
+  .mini-progress-track::before { inset-block: -4px -28px; }
 }
-.mini-progress-track:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.mini-progress-track:hover .mini-progress { background: var(--accent-ink); }
+/* Inside the dock: outside it the ring would lie over the page. */
+.mini-progress-track:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 0; }
 /* Scaled, not resized: width would re-layout on every timeupdate. The end cap
    is dropped because a stretched radius distorts; at 3px tall it was a pixel. */
 .mini-progress {
@@ -333,7 +291,7 @@ body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
 .mini-art {
   inline-size: 40px;
   block-size: 40px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   object-fit: cover;
   background: var(--surface2);
   flex-shrink: 0;
@@ -366,14 +324,13 @@ body.is-playing .mini-signal i:nth-child(4n) { animation-delay: -0.85s; }
   margin-inline: var(--s-1);
   border: 0;
   border-radius: 50%;
-  background: var(--accent-grad);
+  background: var(--accent);
   color: var(--accent-text);
   cursor: pointer;
-  box-shadow: 0 2px 10px -3px var(--accent);
-  transition: transform var(--d-fast) var(--ease-spring), filter var(--d-fast) var(--ease-smooth);
+  transition: transform var(--d-fast) var(--ease-spring), background var(--d-fast) var(--ease-smooth);
 }
 .mini-play svg { inline-size: 19px; block-size: 19px; }
-.mini-play:hover { filter: brightness(1.06); }
+.mini-play:hover { background: var(--accent-hover); }
 .mini-play:active { transform: scale(0.92); }
 
 /* ─ Marquee edge fade (ui/marquee.ts switches --fade-s / --fade-e) ─

@@ -21,6 +21,8 @@ const SAMPLE_PX = 32;
 
 let canvas: HTMLCanvasElement | null = null;
 let token = 0;
+/** What the current colour was asked for. */
+let sampled = '';
 
 function ctx2d(): CanvasRenderingContext2D | null {
   canvas ??= document.createElement('canvas');
@@ -94,8 +96,12 @@ function applyAmbient(c: Rgb): void {
  * later calls win. Pass '' to clear.
  */
 export function updateAmbient(url: string | undefined | null): void {
-  const mine = ++token;
   const src = artAt(url, SAMPLE_PX * 4);
+  // Asked again on every settings write, which the volume slider makes at
+  // pointer rate: each used to load and scan the same cover once more.
+  if (src === sampled) return;
+  sampled = src;
+  const mine = ++token;
   if (!src) {
     clearAmbient();
     return;

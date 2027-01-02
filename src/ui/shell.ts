@@ -14,7 +14,7 @@ const NAV = `
 <nav class="app-nav" id="appNav" aria-label="Seseri">
   <div class="nav-brand">
     <span class="nav-brand-logo" aria-hidden="true">${BRAND_MARK}</span>
-    <span class="nav-brand-name wm">Seseri</span>
+    <span class="nav-brand-name">Seseri</span>
     <button class="nav-collapse" id="navCollapse" type="button" aria-controls="appNav" aria-expanded="true" aria-label="Menüyü daralt" title="Menüyü daralt">
       <svg class="icon icon-flip" aria-hidden="true"><use href="#ic-sidebar"/></svg>
     </button>
@@ -56,7 +56,6 @@ const MAIN = `
 
 const MINI_PLAYER = `
 <div class="mini-player" id="miniPlayer">
-  <div class="mini-signal" id="miniSignal" aria-hidden="true"></div>
   <div class="mini-progress-track" id="miniScrub" role="slider" tabindex="0"
        data-i18n-aria="seek_label" aria-label="Konum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
     <div class="mini-progress" id="miniProgress"></div>
@@ -71,7 +70,7 @@ const MINI_PLAYER = `
   <div class="mini-controls">
     <button class="icon-btn mini-tp mini-wide" id="miniPrev" data-i18n-aria="btn_prev" aria-label="Önceki" disabled><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-prev"/></svg></button>
     <button class="icon-btn mini-tp" id="miniBack"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-rewind"/><text class="skip-n" id="miniLblBack" x="12" y="12" text-anchor="middle" dominant-baseline="central">15</text></svg></button>
-    <button class="mini-play" id="miniPlay" data-i18n-aria="play" aria-label="Oynat"><svg class="icon icon-fill" aria-hidden="true"><use href="#ic-play"/></svg></button>
+    <button class="mini-play" id="miniPlay" type="button"><svg class="icon icon-fill" aria-hidden="true"><use href="#ic-play"/></svg></button>
     <button class="icon-btn mini-tp" id="miniFwd"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-forward"/><text class="skip-n" id="miniLblFwd" x="12" y="12" text-anchor="middle" dominant-baseline="central">30</text></svg></button>
     <button class="icon-btn mini-tp mini-wide" id="miniNext" data-i18n-aria="btn_next" aria-label="Sonraki" disabled><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-next"/></svg></button>
   </div>

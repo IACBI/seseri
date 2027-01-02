@@ -2,7 +2,7 @@
  * Library view — two tabs: subscriptions / downloads.
  * Subscriptions come from the storage/subscriptions signal (live); downloads
  * from storage/db (async, refreshed on every onShow). Removing a download also
- * evicts its cached audio via player/offline.removeDownload.
+ * evicts its cached audio via player/offline.removeCopy.
  */
 
 import type { FeedRequest, Subscription } from '../../feeds/types';
@@ -12,7 +12,7 @@ import { fmtBytes, fmtDate } from '../../lib/format';
 import { currentLang, t } from '../../i18n';
 import { removeSubscription, subscriptions } from '../../storage/subscriptions';
 import { listDownloads } from '../../storage/db';
-import { removeDownload, storageInfo, type StorageInfo } from '../../player/offline';
+import { episodeIdOf, removeCopy, storageInfo, type StorageInfo } from '../../player/offline';
 import { requestFromSubscription } from '../data/continue-listening';
 import { requestFromFeedId } from '../../feeds/feed-id';
 import { queue } from '../../state/queue';
@@ -21,6 +21,7 @@ import { confirmDialog } from '../confirm';
 import { toast } from '../toast';
 import { h, icon, metaLine } from '../h';
 import { keepFocus } from '../keep-focus';
+import { stateBox } from '../states';
 import { registerView, viewEl, type View } from '../views';
 
 export interface LibraryViewDeps {
@@ -28,6 +29,7 @@ export interface LibraryViewDeps {
   /** Open a show and play one of its episodes, downloaded copy first. */
   playEpisode(req: FeedRequest, trackId: string): void;
   openQueue(): void;
+  openSearch(): void;
 }
 
 type TabName = 'subs' | 'downloads';
@@ -41,7 +43,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
     <div class="view-inner">
       <div class="lib-head">
         <h1 class="view-title" data-i18n="nav_library">Kütüphane</h1>
-        <button type="button" class="btn lib-queue" id="libQueue"><svg class="icon" aria-hidden="true"><use href="#ic-list"/></svg><span data-i18n="queue_title">Çalma kuyruğu</span><span class="lib-queue-count" id="libQueueCount" hidden></span></button>
+        <button type="button" class="btn btn-quiet lib-queue" id="libQueue"><svg class="icon" aria-hidden="true"><use href="#ic-list"/></svg><span data-i18n="queue_title">Çalma kuyruğu</span><span class="lib-queue-count" id="libQueueCount" hidden></span></button>
       </div>
       <div class="tabs" role="tablist" data-i18n-aria="nav_library">
         <button type="button" class="tab" role="tab" id="lib-tab-subs"
@@ -158,16 +160,15 @@ export function initLibraryView(deps: LibraryViewDeps): View {
   }
 
   function paintSubs(): void {
-    const list = subscriptions();
+    // A show from a source the app no longer reads would be a row that cannot open.
+    const list = subscriptions().filter((f) => requestFromSubscription(f));
     subsPanel.replaceChildren();
     if (list.length === 0) {
       subsPanel.append(
-        h(
-          'div',
-          { className: 'empty-state' },
-          h('div', {}, t('lib_empty_subs')),
-          h('div', { className: 'empty-state-hint' }, t('lib_empty_subs_hint')),
-        ),
+        stateBox('empty', t('lib_empty_subs'), {
+          hint: t('lib_empty_subs_hint'),
+          action: { label: t('home_empty_cta'), icon: 'ic-search', onPress: () => deps.openSearch() },
+        }),
       );
       return;
     }
@@ -188,7 +189,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
       on: {
         click: async () => {
           if (!(await confirmDialog('confirm_delete_download'))) return;
-          await removeDownload(rec.id);
+          await removeCopy(rec);
           await refreshDownloads();
           toast(t('dl_removed'));
         },
@@ -204,7 +205,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
         h('div', { className: 'row-name', attrs: { dir: 'auto' } }, rec.title),
         h(
           'div',
-          { className: 'row-sub' },
+          { className: 'row-sub', id: 'dlMeta' + i },
           metaLine([fmtBytes(rec.bytes), fmtDate(new Date(rec.addedAt).toISOString())]),
         ),
       ),
@@ -221,8 +222,11 @@ export function initLibraryView(deps: LibraryViewDeps): View {
                 className: 'row-open',
                 type: 'button',
                 dataset: { act: 'open' },
-                attrs: { 'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length) },
-                on: { click: () => deps.playEpisode(req, rec.id) },
+                attrs: {
+                  'aria-label': t('ep_open', rec.title, i + 1, dlRecords.length),
+                  'aria-describedby': 'dlMeta' + i,
+                },
+                on: { click: () => deps.playEpisode(req, episodeIdOf(rec)) },
               },
               ...body,
             ),
@@ -239,7 +243,7 @@ export function initLibraryView(deps: LibraryViewDeps): View {
   function paintDownloads(): void {
     dlPanel.replaceChildren();
     if (dlRecords.length === 0) {
-      dlPanel.append(h('div', { className: 'empty-state' }, t('lib_empty_downloads')));
+      dlPanel.append(stateBox('empty', t('lib_empty_downloads'), { hint: t('lib_empty_downloads_hint') }));
       return;
     }
     const totalBytes = dlRecords.reduce((a, d) => a + d.bytes, 0);

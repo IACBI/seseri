@@ -18,6 +18,7 @@ let live: Marquee[] = [];
 
 /** Enough of an Animation to follow: it keeps time unless paused or cancelled. */
 class FakeAnimation {
+  onfinish: (() => void) | null = null;
   private from: number | null = Date.now();
   private at = 0;
   get running(): boolean {
@@ -132,7 +133,27 @@ describe('initMarquee', () => {
     expect(frames[2]?.transform).toBe('translateX(-260px)');
     // 260px at 26px/s is 10s each way, plus a 1.8s rest at both ends.
     expect(timing.duration).toBe(2 * 10_000 + 2 * 1800);
-    expect(timing.iterations).toBe(Infinity);
+    expect(timing.iterations).toBe(1);
+  });
+
+  it('rests on the ellipsis after one pass, and plays again when pointed at', () => {
+    overflowPx = 260;
+    const el = host();
+    marquee(el).set('a title far longer than its box');
+    flushFrames();
+    drifts()[0]?.onfinish?.();
+    expect(el.className).toBe('marquee');
+    expect(edges(el)).toBe('');
+    vi.advanceTimersByTime(60_000);
+    expect(animate).toHaveBeenCalledTimes(1);
+
+    el.dispatchEvent(new Event('pointerenter'));
+    flushFrames();
+    expect(animate).toHaveBeenCalledTimes(2);
+    // Pointing at a drift that is under way does not start it over.
+    el.dispatchEvent(new Event('pointerenter'));
+    flushFrames();
+    expect(animate).toHaveBeenCalledTimes(2);
   });
 
   it('drifts the other way when the text runs right-to-left', () => {

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Episode } from './types';
 
-const fetchEpisodeNotes = vi.hoisted(() => vi.fn<(u: string, id: string) => Promise<string>>());
+const fetchEpisodeNotes = vi.hoisted(() => vi.fn<(u: string, id: string) => Promise<string | null>>());
 const patchCachedEpisode = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock('./proxy-chain', () => ({ fetchEpisodeNotes }));
@@ -115,4 +115,11 @@ describe('loadEpisodeNotes', () => {
     await expect(loadEpisodeNotes(FEED, ep({ trackId: '' }))).resolves.toBe('');
     expect(fetchEpisodeNotes).not.toHaveBeenCalled();
   });
+});
+
+it('asks again after a request that failed, which is not the same as no notes', async () => {
+  fetchEpisodeNotes.mockResolvedValueOnce(null);
+  await expect(loadEpisodeNotes(FEED, ep())).resolves.toBe('');
+  fetchEpisodeNotes.mockResolvedValue('<p>back online</p>');
+  await expect(loadEpisodeNotes(FEED, ep())).resolves.toBe('<p>back online</p>');
 });

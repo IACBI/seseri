@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 beforeEach(() => {
   localStorage.clear();
@@ -26,5 +26,49 @@ describe('after a wipe', () => {
     saveProgressNow();
 
     expect(Object.keys(localStorage)).toEqual([]);
+  });
+});
+
+describe('a browser told to block site data', () => {
+  // Chrome and Firefox throw on reading the property itself, so `typeof` does too.
+  beforeEach(() => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is treated as having no storage, not as an error', async () => {
+    const { local } = await import('./local');
+
+    expect(local.get('pp_settings', 'fallback')).toBe('fallback');
+    expect(local.keys('pp_last_')).toEqual([]);
+    expect(local.writeAll([['a', '1']])).toBe(false);
+    expect(() => {
+      local.set('a', 1);
+      local.rawSet('a', '1');
+      local.remove('a');
+      local.clear();
+    }).not.toThrow();
+  });
+
+  it('still loads every store the app starts with', async () => {
+    const { loadSettings } = await import('../state/settings');
+    const { loadProgress } = await import('./progress');
+    const { loadPlayed } = await import('./played');
+    const { loadSubscriptions } = await import('./subscriptions');
+    const { loadQueue } = await import('../state/queue');
+    const { loadInbox } = await import('../feeds/inbox');
+
+    expect(() => {
+      loadSettings();
+      loadProgress();
+      loadPlayed();
+      loadSubscriptions();
+      loadQueue();
+      loadInbox();
+    }).not.toThrow();
   });
 });

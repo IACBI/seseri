@@ -109,7 +109,8 @@ export function initWaveform(
   }
 
   wrap.addEventListener('pointerdown', (e) => {
-    if (!pbScrubLength()) return;
+    // The right button opens the context menu; it must not seek as well.
+    if (e.button || !pbScrubLength()) return;
     scrubbing = true;
     wrap.classList.add('scrubbing');
     try {

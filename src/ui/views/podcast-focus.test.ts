@@ -98,7 +98,7 @@ describe('a running download', () => {
     const id = String(playback.session().filtered[0]?.trackId);
     const job: DownloadJob = {
       id,
-      feedId: 'f1',
+      feedId: playback.session().meta?.id ?? '',
       title: 'Ep',
       received,
       total: 100,

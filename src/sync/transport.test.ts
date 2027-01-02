@@ -99,6 +99,20 @@ describe('pullBlob', () => {
     expect(getSkewMs()).toBe(0);
   });
 
+  it('keeps the skew it has when the next reading differs by jitter only', async () => {
+    const { pullBlob, getSkewMs } = await loadTransport();
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const reading = (skew: number): Response =>
+      res(404, { headers: { 'x-sync-time': String(1000 + skew) } });
+    stubFetch(reading(60_000), reading(61_200), reading(64_000));
+
+    await pullBlob(SYNC_ID);
+    await pullBlob(SYNC_ID);
+    expect(getSkewMs()).toBe(60_000);
+    await pullBlob(SYNC_ID);
+    expect(getSkewMs()).toBe(64_000);
+  });
+
   it('ignores a server clock more than a day away and keeps the reading it had', async () => {
     const { pullBlob, getSkewMs, MAX_SKEW_MS } = await loadTransport();
     vi.spyOn(Date, 'now').mockReturnValue(1000);

@@ -121,7 +121,13 @@ describe('growing the window', () => {
     expect(rows()[250]?.classList.contains('active')).toBe(true);
 
     const run = (received: number): void => {
-      const job = { id, received, total: 100, ephemeral: false } as unknown as DownloadJob;
+      const job = {
+        id,
+        feedId: 'rss:' + FEED,
+        received,
+        total: 100,
+        ephemeral: false,
+      } as unknown as DownloadJob;
       downloadJobs.set(new Map([[id, job]]));
     };
     run(10);

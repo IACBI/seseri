@@ -1,0 +1,67 @@
+/* Forced colours replace every author colour, which erases anything drawn only
+   with a background (range fill, toggle track and thumb, swatches, progress
+   bars). Give those parts system colours or a real border to survive on.
+   Imported after everything else: these rules are no more specific than the
+   ones they have to win over. */
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  .range { forced-color-adjust: none; }
+  /* One rule per engine: a selector list with a pseudo-element the browser does
+     not know is dropped whole. */
+  .range::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--range-pct, 0%), GrayText var(--range-pct, 0%));
+    border: 1px solid CanvasText;
+  }
+  .range::-moz-range-track {
+    background: linear-gradient(to right, Highlight var(--range-pct, 0%), GrayText var(--range-pct, 0%));
+    border: 1px solid CanvasText;
+  }
+  .range::-webkit-slider-thumb { background: ButtonText; border: 1px solid Canvas; }
+  .range::-moz-range-thumb { background: ButtonText; border: 1px solid Canvas; }
+  .range:focus-visible { outline-color: Highlight; }
+  /* Silent: an empty track, whatever level it will come back to. */
+  .is-muted .range::-webkit-slider-runnable-track { background: GrayText; }
+  .is-muted .range::-moz-range-track { background: GrayText; }
+  .is-muted .range::-webkit-slider-thumb { background: ButtonText; }
+  .is-muted .range::-moz-range-thumb { background: ButtonText; }
+  /* Selected was said with a wash and a colour, and both are gone here. */
+  .p-mode.active,
+  .nav-item.active,
+  .ep-item.active .ep-num,
+  .lang-menu-opt.selected,
+  .np-chapter.active,
+  .np-cue.active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .p-mode.active { border-color: Highlight; }
+  .nav-item.active .nav-dot,
+  .ep-item.active .ep-num i { background: HighlightText; }
+  /* A phone has no room for the number that carries the mark. */
+  .ep-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tab::after { border-color: Canvas; }
+  .tab[aria-selected="true"]::after { border-color: Highlight; }
+  .s-toggle-track { border: 2px solid ButtonText; background: Canvas; forced-color-adjust: none; }
+  .s-toggle-track::after { background: ButtonText; forced-color-adjust: none; }
+  .s-toggle input:checked + .s-toggle-track { background: Highlight; border-color: Highlight; }
+  .s-toggle input:checked + .s-toggle-track::after { background: HighlightText; }
+  .s-color-swatch {
+    forced-color-adjust: none;
+    border: 2px solid ButtonText;
+  }
+  .s-color-swatch.active { outline: 3px solid Highlight; outline-offset: 2px; }
+  .s-color-swatch:focus-visible { outline: 3px dashed CanvasText; outline-offset: 2px; }
+  /* Its ring is a shadow, which is not drawn here. */
+  .lang-menu-opt:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .lang-menu-opt.selected:focus-visible { outline-color: HighlightText; }
+  .signal-base i, .mini-progress-track, .home-progress, .ep-progress {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+  .signal-fill i, .signal-head, .signal-head::after, .mini-progress,
+  .home-progress-fill, .ep-progress i {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

@@ -14,10 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const lookup = vi.hoisted(() => ({
   impl: (_id: string): Promise<string | null> => Promise.resolve(null),
+  saved: new Set<string>(),
 }));
 vi.mock('../player/offline', async (original) => ({
   ...(await original<typeof import('../player/offline')>()),
   offlineAudioUrl: (id: string) => lookup.impl(id),
+  isDownloaded: async (id: string) => lookup.saved.has(id),
 }));
 vi.mock('../player/prefetch', () => ({
   initPrefetch: () => undefined,
@@ -33,7 +35,7 @@ import { audio } from '../player/engine';
 import { initMediaSession } from '../player/media-session';
 import { userWantsPlayback } from '../player/recovery';
 import { playing } from '../player/session';
-import { clearQueue, enqueue, queue } from '../state/queue';
+import { clearQueue, enqueue, queue, removeFromQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { clearPlayed, isPlayed } from '../storage/played';
 import { getProgress } from '../storage/progress';
@@ -163,6 +165,7 @@ beforeEach(async () => {
 afterEach(() => {
   ctl.reset();
   lookup.impl = () => Promise.resolve(null);
+  lookup.saved.clear();
   setError(null);
 });
 
@@ -387,6 +390,165 @@ describe('the queue at the end of an episode', () => {
 
     await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
     expect(queue()).toEqual([]);
+  });
+
+  it('leaves out an episode removed while its show was being looked up', async () => {
+    let answer!: (res: Response) => void;
+    feeds.set(QUEUED, () => new Promise((resolve) => (answer = resolve)));
+    await listenTo(0);
+    enqueue({ ...fromQueued, trackId: 'q7' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => answer !== undefined, 'the queued show to be requested');
+    removeFromQueue({ feedId: fromQueued.feedId, trackId: 'q7' });
+    answer(new Response(feedXml(['q7']), { status: 200 }));
+
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the next one');
+    expect(playing()?.trackId).toBe('s3');
+  });
+
+  it('moves on from an episode that will not play, and keeps it for later', async () => {
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the first of the queue');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the second of the queue');
+    expect(queue().map((q) => q.trackId)).toEqual(['s2']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('says so once when nothing in it will play, and loses none of it', async () => {
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    for (const id of ['s2', 's3']) {
+      await waitFor(() => audio.src.includes(id + '.mp3'), id);
+      setError(3);
+      audio.dispatchEvent(new Event('error'));
+    }
+
+    await waitFor(() => vi.mocked(toast).mock.calls.length > 0, 'the message');
+    await settle();
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(queue().map((q) => q.trackId)).toEqual(['s2', 's3']);
+  });
+
+  it('goes on with the show that was playing when nothing in it will play', async () => {
+    settings.set({ ...settings(), autoNext: true });
+    feeds.set(QUEUED, () => new Response(feedXml(['q1']), { status: 200 }));
+    await listenTo(0);
+    enqueue(fromQueued);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('q1.mp3'), 'the queued episode');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the next episode of the show');
+    expect(playing()?.feedId).toBe('rss:' + FEED);
+    expect(queue().map((q) => q.trackId)).toEqual(['q1']);
+  });
+
+  it('keeps its place when it is the connection that is missing', async () => {
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the first of the queue');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+    await settle();
+
+    expect(playing()?.trackId).toBe('s2');
+    expect(queue().map((q) => q.trackId)).toEqual(['s3']);
+    expect(toast).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('gives way without a connection only to one that is downloaded', async () => {
+    feeds.set(QUEUED, () => new Response(feedXml(['q1']), { status: 200 }));
+    await listenTo(0);
+    enqueue({ ...s3, trackId: 's2', title: 's2' });
+    enqueue(fromQueued);
+    enqueue(s3);
+    audio.dispatchEvent(new Event('ended'));
+    await waitFor(() => audio.src.includes('s2.mp3'), 'the first of the queue');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    lookup.saved.add('s3');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+    await waitFor(() => playing()?.trackId === 's3', 'the downloaded one');
+
+    expect(queue().map((q) => q.trackId)).toEqual(['q1', 's2']);
+    expect(toast).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('moves on when a show answers and then goes quiet', async () => {
+    const online = fetch;
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      String(url).includes(encodeURIComponent(QUEUED))
+        ? Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start: (c) =>
+                  init.signal?.addEventListener('abort', () =>
+                    c.error(new DOMException('aborted', 'AbortError')),
+                  ),
+              }),
+            ),
+          )
+        : online(url, init),
+    );
+    await listenTo(0);
+    enqueue({ ...fromQueued, trackId: 'q5' });
+    enqueue(s3);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    audio.dispatchEvent(new Event('ended'));
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setImmediate(r));
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    vi.useRealTimers();
+    await waitFor(() => audio.src.includes('s3.mp3'), 'the reachable episode');
+    expect(queue().map((q) => q.trackId)).toEqual(['q5']);
+  });
+});
+
+describe('a stored copy the browser cannot play', () => {
+  it('gives way to the stream, at the same place', async () => {
+    lookup.impl = (id) => Promise.resolve(id === 's1' ? 'blob:http://localhost/broken' : null);
+    ctl.playEpisode(0, true);
+    await waitFor(() => audio.src.startsWith('blob:'), 'the stored copy');
+    audio.dispatchEvent(new Event('canplay'));
+    at = 200;
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    await waitFor(() => audio.src.includes('s1.mp3'), 'the stream');
+    audio.dispatchEvent(new Event('canplay'));
+    expect(audio.currentTime).toBe(200);
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failure while another show is on screen', () => {
+  it('is not written on that show', async () => {
+    const other = 'https://feeds.example.com/elsewhere';
+    feeds.set(other, () => new Response(feedXml(['o1'])));
+    await listenTo(0);
+    ctl.openFeed({ kind: 'rss', url: other });
+    await waitFor(() => ctl.session().filtered.length === 1, 'the other show');
+    setError(3);
+    audio.dispatchEvent(new Event('error'));
+
+    expect(toast).toHaveBeenCalledWith(t('audio_err'), 'error');
+    expect(ctl.session().status.kind).toBe('ok');
   });
 });
 

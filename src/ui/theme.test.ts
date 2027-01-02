@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   ACCENT_SWATCHES,
-  accentGradEndFor,
+  accentPressFor,
   accentInkFor,
   accentTextFor,
   contrast,
@@ -76,15 +76,15 @@ describe('accent contrast', () => {
     expect(contrast(hex, accentTextFor(hex))).toBeGreaterThanOrEqual(4.5);
   });
 
-  // The primary button's label sits on the gradient, not on the flat accent.
-  it.each(ACCENTS)('text on a %s gradient reaches 4.5:1 at its far end too', (hex) => {
+  // A hovered or held button goes as far as this shade, label and all.
+  it.each(ACCENTS)('text on a %s fill reaches 4.5:1 while it is held down too', (hex) => {
     const ink = accentTextFor(hex);
-    expect(contrast(accentGradEndFor(hex, ink), ink)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(accentPressFor(hex, ink), ink)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps the full depth where the ink already clears the dim end', () => {
     // Amber: dark ink on the 78% shade is 5.4:1.
-    expect(accentGradEndFor('#f2a33c', accentTextFor('#f2a33c'))).toBe('#bd7f2f');
+    expect(accentPressFor('#f2a33c', accentTextFor('#f2a33c'))).toBe('#bd7f2f');
   });
 
   for (const theme of THEMES) {
@@ -111,6 +111,17 @@ describe('accent contrast', () => {
   it('leaves an already-readable accent untouched on dark', () => {
     expect(accentInkFor('#f2a33c', 'dark')).toBe('#f2a33c');
   });
+});
+
+describe('text tokens', () => {
+  for (const theme of THEMES) {
+    it.each(['--text', '--text2', '--text3'])(`%s reaches 4.5:1 on every ${theme} surface`, (key) => {
+      const ink = themeToken(theme, key) as string;
+      for (const surface of themeSurfaces(theme)) {
+        expect(contrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
 });
 
 describe('control boundary token', () => {

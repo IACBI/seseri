@@ -27,9 +27,10 @@ import { onEpisodeRemap } from './archive';
 import { requestFromFeedId } from './feed-id';
 import { t } from '../i18n';
 import { chronological } from './order';
+import { workerBusyMs } from './proxy-chain';
 import { resolveFeed } from './resolve';
 import { getCachedFeed, putCachedFeed } from '../storage/db';
-import { refreshSubscription } from '../storage/subscriptions';
+import { refreshSubscription, subscriptions } from '../storage/subscriptions';
 import { isPlayed } from '../storage/played';
 import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from '../state/settings';
@@ -161,6 +162,33 @@ onEpisodeRemap((feedId, pairs) => {
   }
 });
 
+/**
+ * A show that is no longer followed takes its news with it, and the mark of
+ * where it was up to: followed again months later, it would otherwise announce
+ * everything in between.
+ */
+let followed = new Set<string>();
+/**
+ * Tells, from now on, which shows have been unfollowed since. Work that takes a
+ * while must not bring back a show that was let go in the middle of it.
+ */
+function unfollowedSince(): (feedId: string) => boolean {
+  const then = followed;
+  return (feedId) => then.has(feedId) && !followed.has(feedId);
+}
+subscriptions.subscribe((subs) => {
+  const now = new Set(subs.map((s) => String(s.id)));
+  const dropped = new Set([...followed].filter((id) => !now.has(id)));
+  followed = now;
+  if (!dropped.size) return;
+  if (inbox().some((i) => dropped.has(i.feedId))) {
+    persistInbox(inbox().filter((i) => !dropped.has(i.feedId)));
+  }
+  const marked = [...dropped].filter((id) => id in seen);
+  for (const id of marked) delete seen[id];
+  if (marked.length) persistSeen();
+});
+
 function persistInbox(list: InboxItem[]): void {
   inbox.set(list);
   local.set(INBOX_KEY, list);
@@ -263,7 +291,16 @@ export function sweepMessage(r: SweepResult): [string, 'info' | 'error'] {
  */
 const AUTO_DOWNLOAD_PER_SWEEP = 5;
 
-async function autoDownload(found: ReadonlyArray<{ ep: Episode; feedId: string }>): Promise<void> {
+/** Automatic downloads, one batch after another. */
+let autoDownloads: Promise<void> = Promise.resolve();
+
+/** Test seam: resolves once the downloads the sweeps so far asked for are over. */
+export const autoDownloadsSettled = (): Promise<void> => autoDownloads;
+
+async function autoDownload(
+  found: ReadonlyArray<{ ep: Episode; feedId: string }>,
+  unfollowed: (feedId: string) => boolean,
+): Promise<void> {
   const policy = settings().autoDownload;
   if (policy === 'never' || !found.length) return;
   if (!transferAllowed(policy)) return;
@@ -279,6 +316,7 @@ async function autoDownload(found: ReadonlyArray<{ ep: Episode; feedId: string }
     });
   }
   for (const { ep, feedId } of wanted) {
+    if (unfollowed(feedId)) continue;
     // Sequential on purpose: these are tens of megabytes each, and the point is
     // to have them by the time the listener looks, not to saturate the radio.
     await startDownload(ep, feedId).catch(() => undefined);
@@ -311,7 +349,11 @@ async function keepExtrasAndCache(resolved: ResolvedFeed): Promise<void> {
  * one" — but they are counted as failures rather than as checks, so "nothing
  * new" is not reported for a sweep that could not look.
  */
-async function checkFeed(sub: Subscription, now: number): Promise<InboxItem[] | null> {
+async function checkFeed(
+  sub: Subscription,
+  now: number,
+  unfollowed: (feedId: string) => boolean,
+): Promise<InboxItem[] | null> {
   // A subscription's id IS its feed id (see feeds/feed-id.ts); the request is
   // the round trip back to something fetchable, and null for a retired source.
   const feedId = String(sub.id);
@@ -337,7 +379,7 @@ async function checkFeed(sub: Subscription, now: number): Promise<InboxItem[] | 
   } finally {
     clearTimeout(deadline);
   }
-  if (!episodes.length) return [];
+  if (!episodes.length || unfollowed(feedId)) return [];
 
   // An episode dated ahead of now (a typo in the year, a scheduled release)
   // would stay "the newest" and hide everything published until that day. It
@@ -398,9 +440,14 @@ export function sweepSubscriptions(
 
   if (running) {
     if (!force || running.force) return running.promise;
+    const unfollowed = unfollowedSince();
     return running.promise.then(
       (first) =>
-        sweepSubscriptions(subs, opts).then((second) => ({
+        // Less what was unfollowed while this waited its turn.
+        sweepSubscriptions(
+          subs.filter((s) => !unfollowed(String(s.id))),
+          opts,
+        ).then((second) => ({
           ...second,
           found: first.found + second.found,
         })),
@@ -422,6 +469,7 @@ async function runSweep(
 ): Promise<SweepResult> {
   const result: SweepResult = { checked: 0, skipped: 0, found: 0, failed: 0 };
   foundEpisodes = [];
+  const unfollowed = unfollowedSince();
   try {
     const due = subs.filter((s) => {
       const feedId = String(s.id);
@@ -441,14 +489,26 @@ async function runSweep(
     const settled: Array<InboxItem[] | null> = [];
     const queue = due.entries();
     const lane = async (): Promise<void> => {
-      for (const [i, sub] of queue) settled[i] = await checkFeed(sub, now);
+      // A long list of shows spends the Worker's budget for the minute, and the
+      // rest of it used to be reported as unreachable.
+      const workerReady = async (): Promise<boolean> => {
+        const pause = workerBusyMs();
+        if (pause) await new Promise((done) => setTimeout(done, pause));
+        return pause > 0;
+      };
+      for (const [i, sub] of queue) {
+        if (workerBusyMs()) await workerReady(); // another lane was told to wait
+        let items = await checkFeed(sub, now, unfollowed);
+        if (!items && (await workerReady())) items = await checkFeed(sub, now, unfollowed);
+        settled[i] = items;
+      }
     };
     await Promise.all(Array.from({ length: CONCURRENCY }, lane));
     for (const items of settled) {
       if (items === null) result.failed++;
       else {
         result.checked++;
-        found.push(...items);
+        found.push(...items.filter((item) => !unfollowed(item.feedId)));
       }
     }
 
@@ -466,8 +526,11 @@ async function runSweep(
     }
     persistSeen();
     // After the marks are written: a download that fails must not make the
-    // sweep announce the same episodes again next time.
-    await autoDownload(foundEpisodes);
+    // sweep announce the same episodes again next time. And not waited for: the
+    // sweep has its answer, and "Checking…" stayed up for as long as tens of
+    // megabytes took to arrive.
+    const batch = foundEpisodes;
+    autoDownloads = autoDownloads.then(() => autoDownload(batch, unfollowed));
     return result;
   } finally {
     foundEpisodes = [];

@@ -30,7 +30,7 @@ import { initOfflineBanner } from './ui/offline-banner';
 import { createPlaybackController } from './ui/playback-controller';
 import { initRouter, parseLocation, type AppView } from './ui/router';
 import { renderShell, must } from './ui/shell';
-import { applyAccent, applyTheme } from './ui/theme';
+import { initAppearance } from './ui/theme';
 import { initToast, toast } from './ui/toast';
 import { showView, type ViewName } from './ui/views';
 import { initHomeView } from './ui/views/home';
@@ -74,11 +74,14 @@ export function boot(): void {
   loadFeedSpeeds();
   loadFeedTrims();
   const S = settings();
-  applyTheme(S.theme);
-  applyAccent(S.accentColor);
-  void applyLang(S.lang);
-  document.documentElement.style.setProperty('--player-font-size', S.fontSize);
-  document.documentElement.style.setProperty('--list-row-height', S.rowHeight);
+  initAppearance();
+  let lang = S.lang;
+  void applyLang(lang);
+  settings.subscribe((s) => {
+    if (s.lang === lang) return;
+    lang = s.lang;
+    void applyLang(lang);
+  });
   // One place writes the element's level, so the two volume controls never
   // have to agree with each other — both of them only write settings.
   const applyVolume = (s: Settings): void => {
@@ -151,12 +154,12 @@ export function boot(): void {
       toast(...sweepMessage(result));
     },
   });
-  // (Phase 3 wires search.restoreFocus into back-navigation focus hand-off.)
   const search = initSearchView({ openFeed: (req) => openFeed(req) });
   initLibraryView({
     openFeed: (req) => openFeed(req),
     playEpisode: (req, trackId) => openEpisode(req, trackId),
     openQueue: () => goView('queue'),
+    openSearch: () => goView('search'),
   });
   const nowPlayingSheet = initNowPlaying({
     playback,
@@ -181,14 +184,14 @@ export function boot(): void {
     showFeed: (req) => {
       rememberFeed(req);
       playback.openFeed(req);
-      showView('podcast');
+      showView('podcast', { back: true });
     },
-    showHome: () => {
+    showHome: (back = false) => {
       saveProgressNow();
       nowPlayingSheet.close();
-      showView('home'); // playback continues — the mini player takes over
+      showView('home', { back }); // playback continues — the mini player takes over
     },
-    showView: (view: AppView) => showView(view as ViewName),
+    showView: (view: AppView) => showView(view as ViewName, { back: true }),
   });
 
   /** Nav/tab intent: home is the bare path, other views get ?view=. */

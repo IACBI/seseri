@@ -4,8 +4,7 @@
  * retired <dialog> panel: markup `ed59840:src/ui/shell.ts` (SETTINGS_PANEL) +
  * logic `ed59840:src/ui/screens/settings.ts`, now a plain page view.
  *
- * Keeps the legacy element IDs and data-i18n keys, keeps writing the
- * --player-font-size / --list-row-height side-effect tokens on documentElement.
+ * Keeps the legacy element IDs and data-i18n keys.
  */
 
 import { currentLang, loadLang, t } from '../../i18n';
@@ -34,7 +33,7 @@ import {
 import { clearFeedTrims, feedTrimCount, feedTrimRevision } from '../../state/feed-trim';
 import { saveProgressNow } from '../../storage/progress';
 import { hardReset } from '../../storage/reset';
-import { exportBackup, restoreBackup } from '../../storage/backup';
+import { exportBackup, isBackup, restoreBackup } from '../../storage/backup';
 import { exportOpml, parseOpml, unfollowedEntries } from '../../storage/opml';
 import { addSubscriptions, subscriptions } from '../../storage/subscriptions';
 import { pbSetRate } from '../../player/engine';
@@ -52,7 +51,7 @@ import { collectDiagnostics } from '../../lib/diagnostics';
 import { feedCacheInfo } from '../../storage/db';
 import { toast } from '../toast';
 import { confirmDialog } from '../confirm';
-import { ACCENT_SWATCHES, normalizeAccent, applyAccent, applyTheme } from '../theme';
+import { ACCENT_SWATCHES, normalizeAccent } from '../theme';
 import { registerView, viewEl, type View } from '../views';
 import { h } from '../h';
 
@@ -72,7 +71,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_default_speed">Varsayılan Hız</div>
         <div class="s-sublabel" data-i18n="s_speed_sub">Bölümler arası korunur</div>
       </div>
-      <select class="s-select" id="s_defaultSpeed">
+      <select class="seri-select" id="s_defaultSpeed">
         <option value="0.5">0.5×</option>
         <option value="0.75">0.75×</option>
         <option value="1" selected>1×</option>
@@ -89,7 +88,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_feed_speeds">Şova özel hızlar</div>
         <div class="s-sublabel" id="feedSpeedInfo"></div>
       </div>
-      <button class="s-btn" id="btnResetFeedSpeeds" data-i18n="btn_reset_feed_speeds">Sıfırla</button>
+      <button class="btn" id="btnResetFeedSpeeds" data-i18n="btn_reset_feed_speeds">Sıfırla</button>
     </div>
 
     <div class="s-row">
@@ -97,12 +96,12 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_feed_trims">Giriş/kapanış atlamaları</div>
         <div class="s-sublabel" id="feedTrimInfo"></div>
       </div>
-      <button class="s-btn" id="btnResetFeedTrims" data-i18n="btn_reset_feed_trims">Sıfırla</button>
+      <button class="btn" id="btnResetFeedTrims" data-i18n="btn_reset_feed_trims">Sıfırla</button>
     </div>
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_skip_back">Geri Atla (saniye)</div></div>
-      <select class="s-select" id="s_skipBack">
+      <select class="seri-select" id="s_skipBack">
         <option value="5">5s</option>
         <option value="10">10s</option>
         <option value="15" selected>15s</option>
@@ -113,7 +112,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_skip_fwd">İleri Atla (saniye)</div></div>
-      <select class="s-select" id="s_skipForward">
+      <select class="seri-select" id="s_skipForward">
         <option value="10">10s</option>
         <option value="15">15s</option>
         <option value="30" selected>30s</option>
@@ -138,6 +137,17 @@ const MARKUP = `
         <span class="s-toggle-track"></span>
       </label>
     </div>
+
+    <div class="s-row">
+      <div>
+        <div class="s-label" data-i18n="sc_title">Klavye kısayolları</div>
+        <div class="s-sublabel" data-i18n="s_shortcuts_sub">Boşluk, ok tuşları, [ ve ?. Tam liste için ? tuşuna bas.</div>
+      </div>
+      <label class="s-toggle">
+        <input type="checkbox" id="s_keyShortcuts" checked>
+        <span class="s-toggle-track"></span>
+      </label>
+    </div>
   </section>
 
   <section class="s-section">
@@ -150,7 +160,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_font_size">Yazı Boyutu</div></div>
-      <select class="s-select" id="s_fontSize">
+      <select class="seri-select" id="s_fontSize">
         <option value="11px" data-i18n="size_small">Küçük</option>
         <option value="13px" selected data-i18n="size_normal">Normal</option>
         <option value="15px" data-i18n="size_large">Büyük</option>
@@ -160,7 +170,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_row_height">Liste Satır Yüksekliği</div></div>
-      <select class="s-select" id="s_rowHeight">
+      <select class="seri-select" id="s_rowHeight">
         <option value="42px" data-i18n="row_compact">Sıkı</option>
         <option value="54px" selected data-i18n="size_normal">Normal</option>
         <option value="66px" data-i18n="row_spacious">Geniş</option>
@@ -169,7 +179,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_theme_label">Karanlık / Açık Tema</div></div>
-      <select class="s-select" id="s_theme">
+      <select class="seri-select" id="s_theme">
         <option value="auto" selected data-i18n="theme_auto">Otomatik (sistem)</option>
         <option value="dark" data-i18n="theme_dark">Karanlık</option>
         <option value="light" data-i18n="theme_light">Açık</option>
@@ -194,7 +204,7 @@ const MARKUP = `
 
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_default_sort">Varsayılan Sıralama</div></div>
-      <select class="s-select" id="s_defaultSort">
+      <select class="seri-select" id="s_defaultSort">
         <option value="auto" selected data-i18n="sort_auto">Podcast'e göre (önerilen)</option>
         <option value="asc" data-i18n="sort_asc">Eskiden → Yeniye</option>
         <option value="desc" data-i18n="sort_desc">Yeniden → Eskiye</option>
@@ -214,7 +224,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_prefetch">Çalarken önbelleğe al</div>
         <div class="s-sublabel" data-i18n="s_prefetch_sub">Çalan bölümün yerel bir kopyasını tutar; böylece ekran kilitlendiğinde ses kesilmez. Otomatik olarak silinir.</div>
       </div>
-      <select class="s-select" id="s_prefetchAudio">
+      <select class="seri-select" id="s_prefetchAudio">
         <option value="always" data-i18n="s_prefetch_always">Her zaman</option>
         <option value="wifi" selected data-i18n="s_prefetch_wifi">Yalnızca Wi-Fi</option>
         <option value="never" data-i18n="s_prefetch_never">Asla</option>
@@ -226,7 +236,7 @@ const MARKUP = `
         <div class="s-label" data-i18n="s_auto_download">Yeni bölümleri indir</div>
         <div class="s-sublabel" data-i18n="s_auto_download_sub">Abone olduğun şovlarda çıkan bölümler arka planda iner; her denetlemede en fazla 5 tanesi.</div>
       </div>
-      <select class="s-select" id="s_autoDownload">
+      <select class="seri-select" id="s_autoDownload">
         <option value="always" data-i18n="s_prefetch_always">Her zaman</option>
         <option value="wifi" data-i18n="s_prefetch_wifi">Yalnızca Wi-Fi</option>
         <option value="never" selected data-i18n="s_prefetch_never">Asla</option>
@@ -271,7 +281,7 @@ const MARKUP = `
     <h2 class="s-section-title" data-i18n="s_sync">Cihazlar Arası Eşitleme</h2>
     <div class="s-row">
       <div><div class="s-label" data-i18n="s_sync_state">Durum</div></div>
-      <span class="s-sublabel" id="syncStatus">—</span>
+      <span class="s-sublabel" id="syncStatus" role="status">—</span>
     </div>
     <div class="s-row" id="syncCodeRow" hidden>
       <div>
@@ -281,21 +291,21 @@ const MARKUP = `
       <code class="sync-code" id="syncCode"></code>
     </div>
     <div class="s-row" id="syncLinkRow" hidden>
-      <input class="sync-input" id="syncCodeInput" type="text" autocomplete="off"
+      <input class="text-input sync-input" id="syncCodeInput" type="text" autocomplete="off"
              spellcheck="false" autocapitalize="characters"
              data-i18n-ph="s_sync_code_ph" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
              data-i18n-aria="sync_code_label" aria-label="Eşleştirme kodu">
-      <button class="s-btn" id="btnSyncLinkGo" data-i18n="btn_sync_link_go">Bağlan</button>
+      <button class="btn" id="btnSyncLinkGo" data-i18n="btn_sync_link_go">Bağlan</button>
     </div>
     <div class="s-data-btns">
-      <button class="s-btn" id="btnSyncStart" data-i18n="btn_sync_start">Eşitlemeyi Başlat</button>
-      <button class="s-btn" id="btnSyncLink" data-i18n="btn_sync_link">Kod Gir</button>
-      <button class="s-btn" id="btnSyncNow" data-i18n="btn_sync_now">Şimdi Eşitle</button>
-      <button class="s-btn" id="btnSyncCopy" data-i18n="btn_sync_copy">Kodu Kopyala</button>
+      <button class="btn" id="btnSyncStart" data-i18n="btn_sync_start">Eşitlemeyi Başlat</button>
+      <button class="btn" id="btnSyncLink" aria-expanded="false" aria-controls="syncLinkRow" data-i18n="btn_sync_link">Kod Gir</button>
+      <button class="btn" id="btnSyncNow" data-i18n="btn_sync_now">Şimdi Eşitle</button>
+      <button class="btn" id="btnSyncCopy" data-i18n="btn_sync_copy">Kodu Kopyala</button>
     </div>
     <div class="s-data-btns is-danger">
-      <button class="s-btn danger" id="btnSyncUnlink" data-i18n="btn_sync_unlink">Bu Cihazda Durdur</button>
-      <button class="s-btn danger" id="btnSyncForget" data-i18n="btn_sync_forget">Sunucudaki Veriyi Sil</button>
+      <button class="btn btn-quiet btn-danger" id="btnSyncUnlink" data-i18n="btn_sync_unlink">Bu Cihazda Durdur</button>
+      <button class="btn btn-quiet btn-danger" id="btnSyncForget" data-i18n="btn_sync_forget">Sunucudaki Veriyi Sil</button>
     </div>
   </section>
 
@@ -309,21 +319,39 @@ const MARKUP = `
       <span class="s-sublabel" id="storageUsage">—</span>
     </div>
     <div class="s-data-btns">
-      <button class="s-btn" id="btnOpmlExport" data-i18n="btn_opml_export">OPML Dışa Aktar</button>
-      <button class="s-btn" id="btnOpmlImport" data-i18n="btn_opml_import">OPML İçe Aktar</button>
-      <button class="s-btn" id="btnJsonExport" data-i18n="btn_json_export">JSON Yedeği İndir</button>
-      <button class="s-btn" id="btnJsonImport" data-i18n="btn_json_import">JSON Yedeğini Geri Yükle</button>
-      <button class="s-btn" id="btnDiagnostics" data-i18n="btn_diagnostics">Teşhis Bilgisini Kopyala</button>
+      <button class="btn" id="btnOpmlExport" data-i18n="btn_opml_export">OPML Dışa Aktar</button>
+      <button class="btn" id="btnOpmlImport" data-i18n="btn_opml_import">OPML İçe Aktar</button>
+      <button class="btn" id="btnJsonExport" data-i18n="btn_json_export">JSON Yedeği İndir</button>
+      <button class="btn" id="btnJsonImport" data-i18n="btn_json_import">JSON Yedeğini Geri Yükle</button>
+      <button class="btn" id="btnDiagnostics" data-i18n="btn_diagnostics">Teşhis Bilgisini Kopyala</button>
       <input type="file" id="opmlFile" accept=".opml,.xml,text/xml,application/xml" hidden>
       <input type="file" id="jsonFile" accept=".json,application/json" hidden>
     </div>
     <div class="s-data-btns is-danger">
-      <button class="s-btn danger" id="btnClearDownloads"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_downloads">İndirilenleri Sil</span></button>
-      <button class="s-btn danger" id="btnClearProgress"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_progress">Tüm İlerlemeyi Sıfırla</span></button>
-      <button class="s-btn danger" id="btnClearAll"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg><span data-i18n="btn_clear_all">Tüm Verileri Temizle</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearDownloads"><span data-i18n="btn_clear_downloads">İndirilenleri Sil</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearProgress"><span data-i18n="btn_clear_progress">Tüm İlerlemeyi Sıfırla</span></button>
+      <button class="btn btn-quiet btn-danger" id="btnClearAll"><span data-i18n="btn_clear_all">Tüm Verileri Temizle</span></button>
     </div>
   </section>
 </div>`;
+
+/**
+ * Put text on the clipboard. Safari allows that only during the tap itself, so
+ * text that is still being gathered is handed over as a promise.
+ */
+async function copyText(text: string | Promise<string>): Promise<void> {
+  const clipboard = navigator.clipboard as Clipboard | undefined;
+  if (!clipboard) throw new Error('no clipboard');
+  if (typeof text !== 'string' && typeof ClipboardItem === 'function') {
+    const blob = text.then((s) => new Blob([s], { type: 'text/plain' }));
+    try {
+      return await clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+    } catch {
+      /* no promises in a ClipboardItem here: the plain way below */
+    }
+  }
+  return clipboard.writeText(await text);
+}
 
 /** Survives the reload after a restore, and nothing longer. */
 const RESTORED_KEY = 'pp_restored';
@@ -364,6 +392,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   const sFontSize = pick<HTMLSelectElement>('s_fontSize');
   const sRowHeight = pick<HTMLSelectElement>('s_rowHeight');
   const sTheme = pick<HTMLSelectElement>('s_theme');
+  const sShortcuts = pick<HTMLInputElement>('s_keyShortcuts');
   const sAmbient = pick<HTMLInputElement>('s_ambientArt');
   const sSort = pick<HTMLSelectElement>('s_defaultSort');
   const sShowDl = pick<HTMLInputElement>('s_showDl');
@@ -389,9 +418,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   function refreshFeedSpeeds(): void {
     const n = feedSpeedCount();
     feedSpeedInfoEl.textContent = t('s_feed_speeds_sub', n);
-    resetSpeedsBtn.disabled = n === 0;
+    // Not `disabled`: that takes the focus away from the button just pressed.
+    resetSpeedsBtn.setAttribute('aria-disabled', String(n === 0));
   }
   resetSpeedsBtn.addEventListener('click', () => {
+    if (!feedSpeedCount()) return;
     clearFeedSpeeds();
     toast(t('toast_feed_speeds_reset'));
   });
@@ -403,9 +434,10 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   function refreshFeedTrims(): void {
     const n = feedTrimCount();
     feedTrimInfoEl.textContent = t('s_feed_trims_sub', n);
-    resetTrimsBtn.disabled = n === 0;
+    resetTrimsBtn.setAttribute('aria-disabled', String(n === 0));
   }
   resetTrimsBtn.addEventListener('click', () => {
+    if (!feedTrimCount()) return;
     clearFeedTrims();
     toast(t('toast_feed_trims_reset'));
   });
@@ -423,8 +455,6 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     });
     const choose = (): void => {
       setSetting('accentColor', hex);
-      applyAccent(hex);
-      updateSwatchActive();
     };
     sw.addEventListener('click', choose);
     return sw;
@@ -443,7 +473,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   // switch's label also flips it (a 44px-tall row is a far easier target than
   // the track).
   for (const row of el.querySelectorAll<HTMLElement>('.s-row')) {
-    const control = row.querySelector<HTMLElement>('.s-toggle input, select.s-select');
+    const control = row.querySelector<HTMLElement>('.s-toggle input, select.seri-select');
     const label = row.querySelector<HTMLElement>('.s-label');
     if (!control || !label) continue;
     label.id ||= 'lbl_' + control.id;
@@ -484,6 +514,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     sSkipFwd.value = String(S.skipForward);
     sAutoNext.checked = S.autoNext;
     sResume.checked = S.resumePos;
+    sShortcuts.checked = S.keyShortcuts;
     sAmbient.checked = S.ambientArt;
     sFontSize.value = S.fontSize;
     sRowHeight.value = S.rowHeight;
@@ -497,16 +528,18 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     updateSwatchActive();
   }
 
-  function applySide(S: Settings): void {
-    document.documentElement.style.setProperty('--player-font-size', S.fontSize);
-    document.documentElement.style.setProperty('--list-row-height', S.rowHeight);
-  }
-
   async function refreshStorageUsage(): Promise<void> {
     const info = await storageInfo();
     storageUsageEl.textContent =
-      t('storage_usage', fmtBytes(info.usageBytes), fmtBytes(info.quotaBytes)) +
-      (info.downloadCount ? ` · ${info.downloadCount} ⤓ ${fmtBytes(info.downloadBytes)}` : '');
+      [
+        // A browser that does not say reads as zero of both.
+        info.quotaBytes
+          ? t('storage_usage', fmtBytes(info.usageBytes), fmtBytes(info.quotaBytes))
+          : '',
+        info.downloadCount ? `${info.downloadCount} ⤓ ${fmtBytes(info.downloadBytes)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || '—';
     // The feed cache was an invisible consumer of the same quota: it kept every
     // feed ever opened, and one full archive is a couple of megabytes.
     const feeds = await feedCacheInfo();
@@ -526,19 +559,11 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   sSkipFwd.addEventListener('change', () => setSetting('skipForward', parseInt(sSkipFwd.value) || 30));
   sAutoNext.addEventListener('change', () => setSetting('autoNext', sAutoNext.checked));
   sResume.addEventListener('change', () => setSetting('resumePos', sResume.checked));
+  sShortcuts.addEventListener('change', () => setSetting('keyShortcuts', sShortcuts.checked));
   sAmbient.addEventListener('change', () => setSetting('ambientArt', sAmbient.checked));
-  sFontSize.addEventListener('change', () => {
-    setSetting('fontSize', sFontSize.value);
-    applySide(settings());
-  });
-  sRowHeight.addEventListener('change', () => {
-    setSetting('rowHeight', sRowHeight.value);
-    applySide(settings());
-  });
-  sTheme.addEventListener('change', () => {
-    setSetting('theme', sTheme.value as ThemeName);
-    applyTheme(settings().theme);
-  });
+  sFontSize.addEventListener('change', () => setSetting('fontSize', sFontSize.value));
+  sRowHeight.addEventListener('change', () => setSetting('rowHeight', sRowHeight.value));
+  sTheme.addEventListener('change', () => setSetting('theme', sTheme.value as ThemeName));
   sSort.addEventListener('change', () => setSetting('defaultSort', sSort.value as SortDir));
   sShowDl.addEventListener('change', () => setSetting('showDl', sShowDl.checked));
   sProxies.addEventListener('change', () =>
@@ -585,14 +610,25 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       deleted: 'sync_deleted',
     };
 
+    const linkBtn = pick('btnSyncLink');
+    const showLinkRow = (on: boolean): void => {
+      linkRow.hidden = !on;
+      linkBtn.setAttribute('aria-expanded', String(on));
+    };
+
     const render = (s: SyncState): void => {
+      const focused = document.activeElement as HTMLElement | null;
       codeRow.hidden = !s.linked;
       codeEl.textContent = s.code ? formatCode(s.code) : '';
       for (const id of ['btnSyncStart', 'btnSyncLink']) pick(id).hidden = s.linked;
       for (const id of ['btnSyncNow', 'btnSyncCopy', 'btnSyncUnlink', 'btnSyncForget']) {
         pick(id).hidden = !s.linked;
       }
-      if (s.linked) linkRow.hidden = true;
+      if (s.linked) showLinkRow(false);
+      // Pairing and unpairing swap the buttons: the one just pressed is gone.
+      if (focused && syncSection.contains(focused) && focused.closest('[hidden]')) {
+        pick(s.linked ? 'btnSyncNow' : 'btnSyncStart').focus();
+      }
       const known = s.linked || s.status === 'deleted';
       const label = known ? t(STATUS_KEY[s.status]) : t('sync_not_linked');
       statusEl.textContent =
@@ -612,11 +648,14 @@ export function initSettingsView(deps: SettingsViewDeps): View {
       void startSync();
     });
 
-    pick('btnSyncLink').addEventListener('click', () => {
-      linkRow.hidden = !linkRow.hidden;
+    linkBtn.addEventListener('click', () => {
+      showLinkRow(linkRow.hidden);
       if (!linkRow.hidden) input.focus();
     });
 
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') pick('btnSyncLinkGo').click();
+    });
     pick('btnSyncLinkGo').addEventListener('click', () => {
       void (async () => {
         // The check character means a mistyped code fails here rather than
@@ -638,15 +677,18 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     pick('btnSyncCopy').addEventListener('click', () => {
       const code = syncState().code;
       if (!code) return;
-      void navigator.clipboard?.writeText(formatCode(code)).then(
+      void copyText(formatCode(code)).then(
         () => toast(t('toast_sync_copied')),
         () => toast(t('toast_sync_copy_failed'), 'error'),
       );
     });
 
     pick('btnSyncUnlink').addEventListener('click', () => {
-      // Local only: this device stops syncing and keeps everything it has.
-      unlinkSync();
+      // Local only: this device stops syncing and keeps everything it has. Asked
+      // first because the pairing code goes too, and this may be its only copy.
+      void confirmDialog('confirm_sync_stop').then((ok) => {
+        if (ok) unlinkSync();
+      });
     });
 
     pick('btnSyncForget').addEventListener('click', () => {
@@ -702,7 +744,7 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     if (!f) return;
     void f.text().then((text) => {
       if (!restoreBackup(text)) {
-        toast(t('json_invalid'), 'error');
+        toast(t(isBackup(text) ? 'json_no_space' : 'json_invalid'), 'error');
         return;
       }
       // Reload rather than re-deriving every signal by hand: the loaders run
@@ -714,11 +756,9 @@ export function initSettingsView(deps: SettingsViewDeps): View {
   });
 
   pick('btnDiagnostics').addEventListener('click', () => {
-    void collectDiagnostics().then((text) =>
-      navigator.clipboard?.writeText(text).then(
-        () => toast(t('toast_diagnostics')),
-        () => toast(t('toast_sync_copy_failed'), 'error'),
-      ),
+    void copyText(collectDiagnostics()).then(
+      () => toast(t('toast_diagnostics')),
+      () => toast(t('toast_sync_copy_failed'), 'error'),
     );
   });
 
@@ -764,7 +804,6 @@ export function initSettingsView(deps: SettingsViewDeps): View {
     void loadLang(settings().lang).then(() => toast(t('json_imported')));
   }
   syncInputs(settings());
-  applySide(settings());
   settings.subscribe((S) => syncInputs(S));
 
   const view: View = {

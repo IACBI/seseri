@@ -7,48 +7,47 @@
   /* ─ Surfaces — warm charcoal, faint ember cast ─ */
   --bg: #171310;
   --bg2: #1e1915;
-  --surface: #262019;
-  --surface2: #302822;
-  --border: #3e342a;
-  --border2: #4e4234;
+  --surface: #272019;
+  --surface2: #322921;
+  --border: #3b3027;
+  --border2: #54463a;
   /* control boundaries (>=3:1); decorative lines stay on --border/--border2 */
-  --border-ui: #80725a;
+  --border-ui: #87775f;
   /* ─ Signature accent — amber dial glow (JS-overridable) ─ */
   --accent: #f2a33c;
-  --accent-dim: #bd7f2f;
-  --accent-glow: rgba(242,163,60,0.18);
+  /* the accent held down; the button's label clears AA on it as well */
+  --accent-press: #bd7f2f;
+  --accent-hover: color-mix(in srgb, var(--accent) 55%, var(--accent-press));
   --accent-soft: rgba(242,163,60,0.10);
   --accent-text: #1a1510;
   /* accent for text and rings: JS recomputes it per theme for >=4.5:1 */
   --accent-ink: #f2a33c;
-  --accent-grad: linear-gradient(135deg, #f2a33c 0%, #bd7f2f 100%);
-  --text: #f6f1e7;
-  --text2: #cabfae;
-  --text3: #9a8d76;
+  --text: #f7f1e6;
+  --text2: #cdc1af;
+  --text3: #a6987f;
   --green: #66bf90;
   --red: #f58a84;
   --yellow: #d9a83c;
 
-  /* ─ Wordmark sheen — overridden per-theme so it never collapses into the
-       background ─ */
-  --wm-shine: #ffffff;
-
-  /* ─ Translucent chrome (recomputed per-theme by .theme-* overrides) ─ */
-  --glass: rgba(26,22,18,0.78);
-  --hairline: rgba(255,255,255,0.05);
+  /* ─ What dims the page behind a dialog ─ */
+  --scrim: rgba(8,6,4,0.62);
+  /* What floats over a list: 6% is the most that keeps every text step at
+     4.5:1 whatever scrolls under it. */
+  --bar: color-mix(in srgb, var(--bg2) 94%, transparent);
 
   /* ─ Typography ─ */
   --font-display: 'Bricolage Grotesque', 'Schibsted Grotesk', sans-serif;
   --font-body: 'Schibsted Grotesk', system-ui, sans-serif;
   --font-mono: 'Spline Sans Mono', ui-monospace, monospace;
 
-  /* ─ Motion — easings + a tuned duration scale ─ */
+  /* ─ Motion — it answers a touch or shows where something came from, then
+       stops. 150 to 300ms, on transform and opacity. ─ */
   --ease-spring: cubic-bezier(0.34, 1.42, 0.64, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
-  --d-fast: 0.13s;
-  --d-base: 0.22s;
-  --d-slow: 0.42s;
+  --d-fast: 0.15s;
+  --d-base: 0.2s;
+  --d-slow: 0.3s;
 
   /* ─ Spacing scale (4-pt rhythm) ─ */
   --s-1: 4px;
@@ -66,17 +65,16 @@
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 22px;
-  --fs-2xl: 40px;
+  --fs-2xl: clamp(26px, 23px + 0.8vw, 32px);
 
   /* ─ Radii ─ */
-  --r-xs: 8px;
-  --r-sm: 11px;
+  --r-xs: 6px;
+  --r-sm: 10px;
   --r: 14px;
   --r-lg: 18px;
-  --r-xl: 24px;
 
-  /* ─ Elevation — layered, diffuse ramp for depth on charcoal ─ */
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.30), 0 2px 8px -5px rgba(0,0,0,0.45);
+  /* ─ Elevation — only for what really lies over the page: a menu, a toast, the
+       peeking rail (md) and a dialog or the cover art (lg) ─ */
   --shadow-md: 0 2px 6px -3px rgba(0,0,0,0.40), 0 8px 24px -10px rgba(0,0,0,0.55);
   --shadow-lg: 0 8px 24px -12px rgba(0,0,0,0.50), 0 30px 70px -24px rgba(0,0,0,0.65);
 
@@ -95,6 +93,8 @@
   --nav-w: var(--nav-w-full); /* whichever the sidebar currently occupies */
   --tabbar-h: 60px;    /* mobile bottom tab bar */
   --mini-h: 64px;      /* mini-player dock */
+  --dock-h: 0px;       /* what the dock takes off the page: --mini-h while a track is loaded */
+  --col: 760px;        /* every view's reading column */
 
   /* ─ Stacking order — one scale for the layered UI (low → high). Local
        stacking inside a single component (0/1/2/3) stays literal. ─ */
@@ -104,4 +104,13 @@
   --z-sheet: 90;
   --z-panel: 101;
   --z-toast: 300;
+}
+
+/* The mono face has no Arabic letters, and the system's own is a typewriter
+   face that breaks their joins. It still draws the digits. */
+:root:lang(ar) { --font-mono: 'Spline Sans Mono', system-ui, sans-serif; }
+
+/* Without color-mix these would be no colour at all. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --bar: var(--bg2); --accent-hover: var(--accent-press); }
 }

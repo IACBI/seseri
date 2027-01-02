@@ -16,6 +16,8 @@ export type EngineEvent =
    * a tick does at 2.5×.
    */
   | { type: 'timeupdate'; current: number; duration: number; seek?: boolean }
+  /** The episode's length just became known. Nothing else says so while it is paused. */
+  | { type: 'duration'; duration: number }
   /** Data ran out mid-playback, or the element is waiting on the network. */
   | { type: 'stalled' }
   /** `code` is a `MediaError` constant: 2 is NETWORK, 3 DECODE, 4 SRC_NOT_SUPPORTED. */
@@ -144,6 +146,9 @@ audio.addEventListener('timeupdate', () => {
 audio.addEventListener('seeked', () => {
   lastUi = performance.now();
   emit({ type: 'timeupdate', current: audio.currentTime, duration: audio.duration, seek: true });
+});
+audio.addEventListener('loadedmetadata', () => {
+  if (pbScrubLength()) emit({ type: 'duration', duration: audio.duration });
 });
 audio.addEventListener('play', () => emit({ type: 'play' }));
 audio.addEventListener('pause', () => emit({ type: 'pause' }));

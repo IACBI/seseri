@@ -6,6 +6,9 @@
  * ("… 15. Bölüm" vs "… 16. Bölüm"). The label drifts to its end, waits, and
  * drifts back, so the whole title can be read without opening anything.
  *
+ * Once there and back, then it rests on the ellipsis: text that never stops
+ * moving is hard to read anything beside. Pointing at it plays it again.
+ *
  * It only moves when the text really does overflow; otherwise the element
  * behaves like the plain truncated line it always was, which is also the
  * reduced-motion fallback.
@@ -20,7 +23,7 @@ const MIN_OVERFLOW_PX = 6;
 /** Width of the fade on the edge that is cutting text off. */
 const FADE_PX = 14;
 /** How long a fade takes to come or go: `--d-slow`, which signal-line.css uses. */
-const FADE_MS = 420;
+const FADE_MS = 300;
 
 export interface Marquee {
   /** Replace the text, then re-measure and restart the drift if it overflows. */
@@ -87,9 +90,10 @@ export function initMarquee(host: HTMLElement): Marquee {
         { offset: at[3], transform: away, easing: 'ease-in-out' },
         { offset: at[4], transform: 'none' },
       ],
-      { duration: total, iterations: Infinity },
+      { duration: total, iterations: 1 },
     );
     anim = drift;
+    drift.onfinish = stop;
 
     // The edge that has text running past it fades; the one that does not stays
     // crisp, so a title at rest starts with a whole first letter. A mask cannot
@@ -135,9 +139,14 @@ export function initMarquee(host: HTMLElement): Marquee {
     else schedule();
   }
 
+  const replay = (): void => {
+    if (!anim) schedule();
+  };
+
   const ro = new ResizeObserver(schedule);
   ro.observe(host);
   reduce?.addEventListener('change', schedule);
+  host.addEventListener('pointerenter', replay);
   document.addEventListener('visibilitychange', onVisibility);
   // Webfonts land after first paint and change the text width, not the box's.
   void document.fonts?.ready.then(schedule);
@@ -161,6 +170,7 @@ export function initMarquee(host: HTMLElement): Marquee {
       stop();
       ro.disconnect();
       reduce?.removeEventListener('change', schedule);
+      host.removeEventListener('pointerenter', replay);
       document.removeEventListener('visibilitychange', onVisibility);
       if (frame) cancelAnimationFrame(frame);
     },

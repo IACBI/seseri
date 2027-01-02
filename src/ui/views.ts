@@ -24,6 +24,34 @@ const views = new Map<ViewName, View>();
 const changeListeners = new Set<(name: ViewName) => void>();
 let current: ViewName | null = null;
 
+/** Where the reader was in a view when they left it. */
+interface Place {
+  top: number;
+  focus: HTMLElement | null;
+}
+const places = new Map<ViewName, Place>();
+
+function placeIn(view: View): Place {
+  const active = document.activeElement;
+  return {
+    top: view.el.scrollTop,
+    focus: active instanceof HTMLElement && view.el.contains(active) ? active : null,
+  };
+}
+
+/** The control the reader left from, or the one that replaced it in a re-rendered list. */
+function sameControl(view: View, left: HTMLElement | null): HTMLElement | null {
+  if (!left || left.isConnected) return left;
+  const key = left.closest<HTMLElement>('[data-key]')?.dataset.key;
+  if (key === undefined) return null;
+  for (const row of view.el.querySelectorAll<HTMLElement>('[data-key]')) {
+    if (row.dataset.key !== key) continue;
+    const controls = [row, ...row.querySelectorAll<HTMLElement>('[data-act]')];
+    return controls.find((c) => c.dataset.act === left.dataset.act) ?? null;
+  }
+  return null;
+}
+
 export function viewEl(name: ViewName): HTMLElement {
   return must('view-' + name);
 }
@@ -41,6 +69,8 @@ export function onViewChange(fn: (name: ViewName) => void): () => void {
 export interface ShowOptions {
   /** Move keyboard focus into the view (default true — pass false on cold deep links). */
   focus?: boolean;
+  /** Going back to it: land where the reader was rather than at the top. */
+  back?: boolean;
 }
 
 export function showView(name: ViewName, opts: ShowOptions = {}): void {
@@ -52,6 +82,7 @@ export function showView(name: ViewName, opts: ShowOptions = {}): void {
   }
   const prev = current ? views.get(current) : null;
   if (prev) {
+    places.set(prev.name, placeIn(prev));
     prev.onHide?.();
     prev.el.hidden = true;
   }
@@ -66,11 +97,13 @@ export function showView(name: ViewName, opts: ShowOptions = {}): void {
   next.el.classList.remove('view-enter');
   void next.el.offsetWidth; // restart the enter animation
   next.el.classList.add('view-enter');
+  const place = opts.back ? places.get(name) : undefined;
   next.el.scrollTop = 0;
   next.onShow?.();
+  if (place) next.el.scrollTop = place.top;
 
   if (opts.focus !== false) {
-    const target = next.focusTarget?.() ?? next.el;
+    const target = sameControl(next, place?.focus ?? null) ?? next.focusTarget?.() ?? next.el;
     target.focus({ preventScroll: true });
   }
 

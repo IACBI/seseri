@@ -1,22 +1,21 @@
 /**
  * Styled confirmation dialog — replaces native confirm() so destructive
  * actions share one look, translate in place and stay keyboard-friendly.
- * Native <dialog> gives the focus trap, Esc and backdrop for free; Cancel is
- * the default-focused button so Enter never destroys anything by accident.
+ * Cancel is the default-focused button so Enter never destroys anything by
+ * accident.
  */
 
 import { h } from './h';
 import { t } from '../i18n';
 import type { LangKey } from '../i18n/types';
+import { dialogShell, type DialogShell } from './dialog-shell';
 
-let dialog: HTMLDialogElement | null = null;
+let shell: DialogShell | null = null;
 let msgEl: HTMLParagraphElement;
 let titleEl: HTMLHeadingElement;
 let okBtn: HTMLButtonElement;
 let cancelBtn: HTMLButtonElement;
 let resolveOpen: ((ok: boolean) => void) | null = null;
-/** Ends the closing animation at once; null when nothing is closing. */
-let finishClosing: (() => void) | null = null;
 
 /**
  * The answer is given only once the dialog is gone. The browser hands focus back
@@ -24,60 +23,42 @@ let finishClosing: (() => void) | null = null;
  * by removing that very row — the list can see where the keyboard was.
  */
 function settle(ok: boolean): void {
-  if (!dialog?.open || finishClosing) return;
   const resolve = resolveOpen;
+  if (!resolve) return;
   resolveOpen = null;
-  dialog.classList.remove('open');
-  const finish = (): void => {
-    clearTimeout(timer);
-    finishClosing = null;
-    dialog?.close();
-    resolve?.(ok);
-  };
-  const timer = setTimeout(finish, 180);
-  finishClosing = finish;
+  shell?.close(() => resolve(ok));
 }
 
-function build(): HTMLDialogElement {
-  okBtn = h('button', { className: 's-btn danger confirm-ok', on: { click: () => settle(true) } });
-  cancelBtn = h('button', { className: 's-btn confirm-cancel', on: { click: () => settle(false) } });
+function build(): DialogShell {
+  okBtn = h('button', {
+    className: 'btn btn-danger confirm-ok',
+    type: 'button',
+    on: { click: () => settle(true) },
+  });
+  cancelBtn = h('button', {
+    className: 'btn confirm-cancel',
+    type: 'button',
+    on: { click: () => settle(false) },
+  });
   titleEl = h('h2', { className: 'confirm-title', id: 'confirmTitle' });
   msgEl = h('p', { className: 'confirm-msg', id: 'confirmMsg' });
-  const d = h(
-    'dialog',
-    { className: 'confirm-dialog', attrs: { 'aria-labelledby': 'confirmTitle', 'aria-describedby': 'confirmMsg' } },
+  return dialogShell(
+    { labelledBy: 'confirmTitle', describedBy: 'confirmMsg', onDismiss: () => settle(false) },
     titleEl,
     msgEl,
     h('div', { className: 'confirm-actions' }, cancelBtn, okBtn),
   );
-  d.addEventListener('cancel', (e) => {
-    e.preventDefault(); // Esc → animated close, resolved as "no"
-    settle(false);
-  });
-  d.addEventListener('click', (e) => {
-    const r = d.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
-      settle(false); // backdrop click
-    }
-  });
-  document.body.appendChild(d);
-  return d;
 }
 
 /** Ask the user to confirm a destructive action. Resolves false on Esc/backdrop. */
 export function confirmDialog(messageKey: LangKey): Promise<boolean> {
-  dialog ??= build();
-  // Never stack two prompts, and never let the closing timer of the last one
-  // take this one away: whatever is still up is ended here and now.
-  settle(false);
-  finishClosing?.();
+  shell ??= build();
+  settle(false); // never two questions at once
   titleEl.textContent = t('confirm_title');
   msgEl.textContent = t(messageKey);
   okBtn.textContent = t('confirm_ok');
   cancelBtn.textContent = t('confirm_cancel');
-  dialog.showModal();
-  requestAnimationFrame(() => dialog?.classList.add('open'));
-  cancelBtn.focus();
+  shell.open(cancelBtn);
   return new Promise((resolve) => {
     resolveOpen = resolve;
   });

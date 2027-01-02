@@ -10,8 +10,9 @@
      caching one while it plays both fetch the enclosure from whichever host
      the feed names, and a podcast's audio can be anywhere; an allowlist would
      have to contain the whole podcast internet. It is no wider than the
-     media-src and img-src above, which already accept any https origin, and
-     the app holds no account or token to exfiltrate.
+     media-src and img-src above, which already accept any https origin. The
+     app does store things worth taking (the sync code, private feed
+     addresses), so what protects them is script-src staying 'self'.
      Trusted Types make the innerHTML-only-constants rule browser-enforced;
      the one policy, `default`, lives in src/lib/trusted-types.ts. -->
 <meta http-equiv="Content-Security-Policy" content="

@@ -11,6 +11,7 @@ import { keepFocus } from '../keep-focus';
 import { t, currentLang } from '../../i18n';
 import { artTile, ROW_ART_PX, SUB_TILE_PX } from '../art-tile';
 import { fmtDate, fmtDur, fmtTime } from '../../lib/format';
+import { brandMark } from '../brand-mark';
 import { BRAND_MARK } from '../icons';
 import { createLangMenu } from '../lang-menu';
 import {
@@ -56,7 +57,7 @@ const MARKUP = `
         <div class="home-brand-id">
           <span class="home-brand-mark" aria-hidden="true">${BRAND_MARK}</span>
           <div class="home-brand-text">
-            <h1 class="home-wordmark wm" tabindex="-1">Seseri</h1>
+            <h1 class="home-wordmark" tabindex="-1">Seseri</h1>
             <p class="home-tagline" data-i18n="home_tagline">Ücretsiz, hesapsız podcast çalar</p>
           </div>
         </div>
@@ -101,7 +102,10 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
    * still true.
    */
   function firstRun(fresh: boolean): HTMLElement {
-    const topics = h('div', { className: 'topic-row home-topics', attrs: { role: 'group' } });
+    const topics = h('div', {
+      className: 'topic-row home-topics',
+      attrs: { role: 'group', 'aria-label': t('sec_browse') },
+    });
     for (const key of TOPIC_KEYS) {
       topics.append(
         h(
@@ -114,6 +118,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     return h(
       'div',
       { className: 'empty-state home-first-run' },
+      brandMark(true),
       fresh ? h('h2', { className: 'home-first-title' }, t('home_empty')) : null,
       fresh ? h('p', { className: 'empty-state-hint' }, t('home_empty_hint')) : null,
       h(
@@ -121,6 +126,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         {
           className: 'btn btn-primary home-first-cta',
           type: 'button',
+          dataset: { act: 'find' }, // what keeps the focus on it when Home is drawn again
           on: { click: () => deps.openSearch() },
         },
         icon('ic-search'),
@@ -205,7 +211,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
   // One element for the life of the view: a render during a sweep would
   // otherwise leave a second button behind that nobody repaints.
   const checkBtn = h('button', {
-    className: 's-btn home-check',
+    className: 'btn btn-quiet home-check',
     type: 'button',
     dataset: { act: 'check' },
     on: {
@@ -226,7 +232,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     checkBtn.setAttribute('aria-disabled', String(checking));
   }
 
-  function continueRow(item: ContinueItem): HTMLElement {
+  function continueRow(item: ContinueItem, lead: boolean): HTMLElement {
     const row = h(
       'div',
       {
@@ -247,6 +253,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         ),
       ),
       h('div', { className: 'row-meta' }, fmtTime(item.positionSec)),
+      h('span', { className: 'row-go', attrs: { 'aria-hidden': 'true' } }, icon('ic-play', 'icon-fill')),
     );
     activate(row, () => deps.resumeFeed(item.req));
 
@@ -257,7 +264,10 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     );
     return h(
       'div',
-      { className: 'home-continue-item', dataset: { key: 'continue\u0000' + item.feed.id } },
+      {
+        className: 'home-continue-item' + (lead ? ' is-lead' : ''),
+        dataset: { key: 'continue\u0000' + item.feed.id },
+      },
       row,
       bar,
     );
@@ -289,9 +299,9 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
     return tile;
   }
 
-  /** Where the keyboard lands on Home: the first row, else the heading. */
+  /** Where the keyboard lands on Home: the first row, else the way to a first show. */
   function landing(): HTMLElement {
-    return el.querySelector<HTMLElement>('[data-home-row]') ?? heading;
+    return el.querySelector<HTMLElement>('[data-home-row], .home-first-cta') ?? heading;
   }
 
   async function render(): Promise<void> {
@@ -316,7 +326,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
         { className: 'home-new-head' },
         sectionLabel('home_new'),
         h('button', {
-          className: 's-btn home-new-clear',
+          className: 'btn btn-quiet home-new-clear',
           type: 'button',
           dataset: { act: 'clear' },
           on: { click: () => clearInbox() },
@@ -328,7 +338,7 @@ export function initHomeView(deps: HomeViewDeps): HomeView {
 
     if (items.length) {
       nodes.push(sectionLabel('home_continue'));
-      for (const item of items) nodes.push(continueRow(item));
+      items.forEach((item, i) => nodes.push(continueRow(item, i === 0)));
     }
 
     if (subs.length) {

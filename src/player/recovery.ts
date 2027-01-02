@@ -21,6 +21,8 @@ export interface RecoveryHooks {
   resume: (url: string, positionSec: number) => void;
   /** Every attempt is spent; show the user an error. */
   onGiveUp: () => void;
+  /** The element refused its source. True when a different one was loaded instead. */
+  sourceFailed?: () => boolean;
 }
 
 /** Backoff between attempts. Its length is also the attempt budget. */
@@ -254,6 +256,7 @@ export function initRecovery(h: RecoveryHooks): () => void {
         // same bytes will decode the same way, so the listener is told at once;
         // everything else is worth a fresh URL. `recovering` suppresses the
         // error our own reload emits.
+        if (hooks?.sourceFailed?.()) break;
         if (e.code === 3) {
           if (wantsPlayback) giveUp();
           break;

@@ -102,6 +102,7 @@ describe('the library tabs', () => {
       openFeed: () => undefined,
       playEpisode: () => undefined,
       openQueue: () => undefined,
+      openSearch: () => undefined,
     });
     const tab = document.getElementById('lib-tab-subs') as HTMLElement;
     expect(press(tab, init).defaultPrevented).toBe(false);
@@ -112,6 +113,7 @@ describe('the library tabs', () => {
       openFeed: () => undefined,
       playEpisode: () => undefined,
       openQueue: () => undefined,
+      openSearch: () => undefined,
     });
     const tab = document.getElementById('lib-tab-subs') as HTMLElement;
     expect(press(tab, { key: 'ArrowRight' }).defaultPrevented).toBe(true);

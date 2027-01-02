@@ -77,6 +77,18 @@ afterEach(() => {
 /** `aria-disabled`: the button keeps the focus of whoever pressed it. */
 const busy = (): boolean => button.getAttribute('aria-disabled') === 'true';
 
+describe('coming to Search again after a show was opened from it', () => {
+  it('puts the keyboard in the box, not on the old result', async () => {
+    search('hello');
+    pending[0]?.resolve([ROW]);
+    await vi.advanceTimersByTimeAsync(0);
+    const row = list.querySelector<HTMLElement>('.row');
+    expect(row).not.toBeNull();
+    row?.click();
+    expect(view.focusTarget?.()).toBe(input);
+  });
+});
+
 describe('a search that never answers', () => {
   it('ends in an error with the button usable again', async () => {
     search('history');
@@ -125,5 +137,28 @@ describe('a topic opened from Home while a search is still running', () => {
     expect(list.querySelectorAll('.row')).toHaveLength(1);
     expect(list.textContent).not.toContain('…');
     expect(busy()).toBe(false);
+  });
+});
+
+describe('the topic chips', () => {
+  const chip = (i: number): HTMLButtonElement =>
+    list.querySelectorAll<HTMLButtonElement>('.topic-chip')[i] as HTMLButtonElement;
+  beforeEach(() => view.onShow?.());
+
+  it('work with text in the box, which they replace', async () => {
+    input.value = 'half a wo';
+    chip(1).click();
+    await vi.waitFor(() => expect(list.querySelectorAll('.row')).toHaveLength(1));
+    expect(input.value).toBe('');
+    expect(chip(1).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('load again on coming back to a topic that had failed', async () => {
+    topicShows.mockRejectedValueOnce(new Error('down'));
+    chip(0).click();
+    await vi.waitFor(() => expect(list.querySelector('[role="alert"]')).not.toBeNull());
+
+    view.onShow?.();
+    await vi.waitFor(() => expect(list.querySelectorAll('.row')).toHaveLength(1));
   });
 });

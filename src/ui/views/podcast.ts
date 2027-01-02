@@ -22,10 +22,11 @@ import { stateBox } from '../states';
 import { fmtDate, fmtDur } from '../../lib/format';
 import { artAt, artSrcset } from '../../lib/art';
 import { dprWidths, HEADER_ART_PX } from '../art-tile';
+import { brandMark } from '../brand-mark';
 import { currentLang, t } from '../../i18n';
 import { getProgress } from '../../storage/progress';
 import { isExplicitlyUnplayed, isPlayed } from '../../storage/played';
-import { jobFraction, isDownloading } from '../../player/download-jobs';
+import { downloadJobs, jobFraction, isDownloading } from '../../player/download-jobs';
 import { queue, queuePositions } from '../../state/queue';
 import { settings, type Settings } from '../../state/settings';
 import { isSubscribed, toggleSubscription } from '../../storage/subscriptions';
@@ -33,7 +34,7 @@ import { confirmDialog } from '../confirm';
 import { shareUrlFor } from '../router';
 import { shareFeedLink } from '../share-guard';
 import { openShowTrim } from '../show-trim';
-import { feedTrimRevision, hasOwnTrim } from '../../state/feed-trim';
+import { feedTrimRevision, hasOwnTrim, trimFor } from '../../state/feed-trim';
 import { toast } from '../toast';
 import { previewFor } from '../feed-preview';
 import { feedIdOf, requestFromFeedId } from '../../feeds/feed-id';
@@ -60,7 +61,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     <div class="view-inner p-inner">
       <div class="p-header">
         <button class="icon-btn p-back" id="backBtn" data-i18n-aria="btn_back" aria-label="Geri"><svg class="icon icon-flip" aria-hidden="true"><use href="#ic-back"/></svg></button>
-        <div class="p-art"><img id="pThumb" alt="" loading="lazy" decoding="async" hidden /></div>
+        <div class="p-art art-none"><img id="pThumb" alt="" loading="lazy" decoding="async" hidden /></div>
         <div class="p-meta">
           <h1 class="p-title" id="pTitle" dir="auto" tabindex="-1">—</h1>
           <div class="p-author" id="pAuthor" dir="auto"></div>
@@ -68,7 +69,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         </div>
         <div class="p-header-actions">
           <button class="btn p-fav" id="favBtn" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#ic-star"/></svg><span id="favLabel">Abone ol</span></button>
-          <button class="icon-btn p-trim" id="trimBtn" data-i18n-aria="trim_btn" aria-label="Giriş ve kapanışı atla"><svg class="icon" aria-hidden="true"><use href="#ic-trim"/></svg></button>
+          <button class="icon-btn p-trim" id="trimBtn" type="button" data-i18n-aria="trim_btn" aria-label="Giriş ve kapanışı atla"><svg class="icon" aria-hidden="true"><use href="#ic-trim"/></svg></button>
           <button class="icon-btn p-share" id="shareBtn" data-i18n-aria="share_btn" aria-label="Linki paylaş"><svg class="icon" aria-hidden="true"><use href="#ic-share"/></svg></button>
         </div>
       </div>
@@ -89,6 +90,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         <input class="text-input p-filter" id="filterInput" type="text" placeholder="Bölüm ara..." data-i18n-ph="filter_placeholder" data-i18n-aria="filter_label" aria-label="Bölümlerde ara" />
       </div>
       <div class="p-modes" id="epModes" role="group" data-i18n-aria="filter_group" aria-label="Bölümleri filtrele"></div>
+      <div class="sr-only" role="status" id="epListStatus"></div>
       <div class="ep-list" id="epList" role="list"></div>
     </div>`;
 
@@ -98,6 +100,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   const titleEl = q('pTitle');
   const authorEl = q('pAuthor');
   const thumbEl = q<HTMLImageElement>('pThumb');
+  thumbEl.before(brandMark());
   const countEl = q('pEpCount');
   const countUnitEl = q('pEpUnit');
   const countWrap = q('pCount');
@@ -117,6 +120,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   const filterInput = q<HTMLInputElement>('filterInput');
   const modesEl = q('epModes');
   const epList = q('epList');
+  const listStatus = q('epListStatus');
 
   // ── episode list rendering ───────────────────────────────────────
   function skeleton(rows = 8): HTMLElement {
@@ -165,6 +169,11 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       S.resumePos ? 1 : 0,
       S.showDl ? 1 : 0,
       ep.trackName,
+      // A refresh can correct these on a row that is already up.
+      ep.releaseDate,
+      ep.trackTimeMillis,
+      // The label says "3 of 120".
+      s.filtered.length,
       // Labels, tooltips and dates are all translated.
       currentLang(),
     ].join('\u0001');
@@ -191,8 +200,9 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
    * not. `''` means there is no download in flight.
    */
   function dlLabel(id: string): string {
-    if (!isDownloading(id)) return '';
-    const fraction = jobFraction(id);
+    const feedId = playback.session().meta?.id;
+    if (!isDownloading(id, feedId)) return '';
+    const fraction = jobFraction(id, feedId);
     return fraction === null ? '…' : String(Math.round(fraction * 100));
   }
 
@@ -236,7 +246,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
 
     const dateDur = h(
       'div',
-      { className: 'ep-date-dur' },
+      { className: 'ep-date-dur', id: 'epWhen' + i },
       fmtDate(ep.releaseDate),
       ep.trackTimeMillis ? ' · ' + fmtDur(ep.trackTimeMillis) : '',
     );
@@ -264,7 +274,11 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         // Roving tabindex: one stop for the whole list, not one per episode.
         tabIndex: -1,
         dataset: { idx: String(i), act: 'open' },
-        attrs: { 'aria-label': t('ep_open', title, i + 1, s.filtered.length) },
+        attrs: {
+          'aria-label': t('ep_open', title, i + 1, s.filtered.length),
+          // The label replaces the row's text, so the date has to be named.
+          'aria-describedby': 'epWhen' + i,
+        },
       },
       num,
       h('div', { className: 'ep-info' }, h('div', { className: 'ep-name', title, attrs: { dir: 'auto' } }, title), dateDur),
@@ -292,8 +306,9 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
           tabIndex: -1,
           dataset: { idx: String(i), act: 'played' },
           attrs: {
+            // What a press does. With a pressed state beside it, a heard
+            // episode read "Mark as unplayed, pressed".
             'aria-label': listened ? t('mark_unplayed') : t('mark_played'),
-            'aria-pressed': String(listened),
             title: listened ? t('mark_unplayed') : t('mark_played'),
           },
         },
@@ -420,7 +435,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
     const btn = h(
       'button',
       {
-        className: 's-btn ep-more',
+        className: 'btn btn-quiet ep-more',
         type: 'button',
         on: { click: () => grow() },
       },
@@ -433,7 +448,9 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       },
       // Start the next batch before the reader reaches the end, so scrolling a
       // long archive never stops at a button.
-      { root: null, rootMargin: '600px' },
+      // The view is the root: it is what scrolls, and a margin on the viewport
+      // does not reach past the box that clips the list.
+      { root: el, rootMargin: '600px' },
     );
     growObserver.observe(btn);
     return btn;
@@ -462,6 +479,25 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
 
   /** Identity of the list the window belongs to: feed, order and filters. */
   let windowKey = '';
+  /** The filters the count was last announced for. */
+  let announcedKey = '';
+
+  /**
+   * Say what a filter left. The rows change without the focus moving, which a
+   * screen reader has no other way to notice.
+   */
+  function announceFilter(s: PlaybackSession): void {
+    const key = [s.meta?.id ?? '', s.mode, s.filter].join('\u0000');
+    if (key === announcedKey) return;
+    const sameShow = announcedKey.split('\u0000')[0] === (s.meta?.id ?? '');
+    announcedKey = key;
+    listStatus.textContent =
+      !sameShow || !s.episodes.length
+        ? ''
+        : s.filtered.length
+          ? `${s.filtered.length} ${t('ep_count_unit', s.filtered.length)}`
+          : t('filter_no_match');
+  }
 
   function renderList(s: PlaybackSession): void {
     keepFocus(
@@ -470,6 +506,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       // Nothing left in the list: the filter that emptied it, else the title.
       () => (s.episodes.length ? modeButtons.get(s.mode) : titleEl),
     );
+    announceFilter(s);
   }
 
   function paintList(s: PlaybackSession): void {
@@ -526,6 +563,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       renderedIds.length <= ids.length &&
       renderedIds.every((id, i) => ids[i] === id);
     const kept = keeps ? renderedIds.length : 0;
+    const remaining = s.filtered.length - window.length;
 
     if (!keeps) resetRowCache();
     window.slice(0, kept).forEach((ep, i) => {
@@ -551,9 +589,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
         rowSigs.set(id, rowSignature(ep, i, s, S, qPos));
         frag.append(row);
       }
-      const remaining = s.filtered.length - window.length;
       if (remaining > 0) frag.append(growButton(remaining));
-      else growObserver?.disconnect();
       renderedIds = ids;
       if (keeps) {
         epList.querySelector('.ep-more')?.remove();
@@ -561,7 +597,15 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       } else {
         epList.replaceChildren(frag);
       }
+    } else if (remaining > 0) {
+      // The archive can grow past a window that stays as it is.
+      const more = epList.querySelector('.ep-more');
+      if (more) more.textContent = t('ep_show_more', remaining);
+      else epList.append(growButton(remaining));
+    } else {
+      epList.querySelector('.ep-more')?.remove();
     }
+    if (remaining <= 0) growObserver?.disconnect();
     applyRovingTabindex();
     epList.setAttribute('aria-busy', 'false');
 
@@ -638,7 +682,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       filterInput.value = s.filter;
     }
 
-    if (!el.hidden && meta) document.title = `${meta.name} – Seseri`;
+    if (!el.hidden) document.title = shown?.name ? `${shown.name} – Seseri` : appTitle;
 
     renderList(s);
   }
@@ -760,9 +804,18 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
 
   /** Lit while this show skips anything, so a skip that surprises has a visible cause. */
   function syncTrim(): void {
-    const on = hasOwnTrim(playback.session().meta?.id);
+    const id = playback.session().meta?.id;
+    const on = hasOwnTrim(id);
     trimBtn.classList.toggle('has-own', on);
     trimBtn.setAttribute('aria-pressed', String(on));
+    const { intro, outro } = trimFor(id);
+    trimBtn.title =
+      [
+        intro ? `${t('trim_intro')} ${t('trim_len', intro)}` : '',
+        outro ? `${t('trim_outro')} ${t('trim_len', outro)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || t('trim_btn');
   }
   trimBtn.addEventListener('click', () => {
     const meta = playback.session().meta;
@@ -930,10 +983,19 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
   // The queue is no longer feed-scoped, so a mutation from anywhere (the queue
   // view, auto-next consuming an entry) must refresh this list's badges.
   queue.subscribe(() => render(playback.session()));
-  // Played marks and download progress need no subscription here: the
-  // controller re-emits the session for both, and listening again rendered
-  // every change twice — for downloads, once per progress step.
+  // Played marks and downloads starting or ending need no subscription here:
+  // the controller re-emits the session for both, and listening again rendered
+  // every change twice.
   render(playback.session());
+  // A step of progress is written straight into the rows that show one.
+  downloadJobs.subscribe((jobs) => {
+    const feedId = playback.session().meta?.id;
+    for (const job of jobs.values()) {
+      const row = job.feedId === feedId ? rowEls.get(job.id) : undefined;
+      if (row) paintProgress(row, job.id);
+    }
+  });
+  currentLang.subscribe(syncTrim);
 
   const view: PodcastView = {
     name: 'podcast',

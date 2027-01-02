@@ -22,12 +22,16 @@ const transport = vi.hoisted(() => ({
     | { kind: 'deleted' }
     | Promise<{ kind: 'empty' }>
     | null,
+  /** Refuse the next push, handing back what another device wrote meanwhile. */
+  conflict: null as Uint8Array | null,
   /** Answer every push as a server whose row was deleted. */
   pushGone: false,
   /** Holds back the answer to every push sent while it is set. */
   pushHeld: null as Promise<void> | null,
   /** The server's side of it, in the order things arrived. */
   arrived: [] as string[],
+  /** The revision each push said it was built on. */
+  bases: [] as number[],
   /** Whether each push asked for `keepalive`. */
   keepalive: [] as boolean[],
   skipKeepalive: false,
@@ -49,7 +53,8 @@ vi.mock('./transport', () => ({
       ? { kind: 'ok', blob: transport.remote, rev: transport.rev }
       : { kind: 'empty' };
   },
-  pushBlob: async (_id: string, blob: Uint8Array, _rev: number, o?: { keepalive?: boolean }) => {
+  pushBlob: async (_id: string, blob: Uint8Array, rev: number, o?: { keepalive?: boolean }) => {
+    transport.bases.push(rev);
     transport.keepalive.push(o?.keepalive === true);
     if (o?.keepalive && transport.skipKeepalive) return { kind: 'skipped' };
     transport.pushes++;
@@ -58,6 +63,11 @@ vi.mock('./transport', () => ({
     await transport.pushHeld;
     transport.arrived.push('push');
     if (gone) return { kind: 'deleted' };
+    if (transport.conflict) {
+      const theirs = transport.conflict;
+      transport.conflict = null;
+      return { kind: 'conflict', blob: theirs, rev: ++transport.rev };
+    }
     return { kind: 'ok', rev: ++transport.rev };
   },
   deleteBlob: async () => {
@@ -81,6 +91,8 @@ import { decodeCode } from './code';
 import { deriveKeys, openPayload, sealPayload } from './crypto';
 import { emptyPayload } from './merge';
 import type { SyncPayload } from './types';
+import { audio } from '../player/engine';
+import { playing } from '../player/session';
 import { isPlayed, loadPlayed, markPlayed, setPlayedStamped } from '../storage/played';
 import { clearProgress, getProgress, loadProgress, setProgress } from '../storage/progress';
 
@@ -277,6 +289,17 @@ describe('a cycle that changes nothing', () => {
     expect(transport.pulls).toBe(1);
     expect(transport.pushes).toBe(0);
   });
+
+  it('leaves this device’s own lists unwritten too', async () => {
+    transport.remote = transport.last;
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    await syncNow();
+    await idle();
+    const keys = write.mock.calls.map(([key]) => key);
+    write.mockRestore();
+    // The position is written at the start, for the payload to be current.
+    expect(keys.filter((key) => !/^pp_(sync|prog|prog_at|last_at)$/.test(key))).toEqual([]);
+  });
 });
 
 async function opened(): Promise<SyncPayload | null> {
@@ -339,6 +362,23 @@ describe('changing one’s mind on one device', () => {
 });
 
 describe('leaving the app', () => {
+  it('sends nothing when nothing has changed since the last sync', async () => {
+    setProgress('e', 10);
+    await syncNow();
+    await idle();
+    const before = transport.pushes;
+
+    syncFlush(false);
+    syncFlush(true);
+    await new Promise((r) => setTimeout(r, 0) && setImmediate(r));
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    expect(transport.pushes).toBe(before);
+
+    setProgress('e', 20);
+    syncFlush(false);
+    await until(() => transport.pushes === before + 1, 'the push');
+  });
+
   it('sends a payload too big for keepalive the ordinary way when only hidden', async () => {
     transport.skipKeepalive = true;
     setProgress('e', 10);
@@ -509,6 +549,7 @@ describe('server data another device deleted', () => {
 
   it('also when the push on hiding the app is the one to find out', async () => {
     transport.pushGone = true;
+    setProgress('ep-heard', 200);
     syncFlush(false);
     await until(() => !syncState().linked, 'the pairing to end');
     expect(syncState()).toMatchObject(stopped);
@@ -527,6 +568,7 @@ describe('server data another device deleted', () => {
     transport.deletes = new Promise((r) => (settle = r));
     transport.pushGone = true;
     const release = holdPushes();
+    setProgress('ep-forget', 300);
     syncFlush(false);
     await until(() => transport.pushes === 1, 'the push');
     const gone = forgetRemote();
@@ -542,6 +584,7 @@ describe('server data another device deleted', () => {
   it('leaves a pairing made meanwhile alone', async () => {
     transport.pushGone = true;
     const release = holdPushes();
+    setProgress('ep-meanwhile', 400);
     syncFlush(false);
     await until(() => transport.pushes === 1, 'the push');
     transport.pushGone = false;
@@ -609,4 +652,124 @@ describe('another window of the app', () => {
     await syncNow();
     expect(localStorage.getItem('pp_sync')).toBeNull();
   });
+});
+
+/** A row as another device of this pairing would have written it. */
+async function fromElsewhere(payload: Partial<SyncPayload>): Promise<Uint8Array> {
+  const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+  return sealPayload(keys, { ...emptyPayload(), ...payload });
+}
+
+describe('an episode marked unplayed on another device', () => {
+  afterEach(() => playing.set(null));
+
+  it('starts over here too, when it is loaded and paused', async () => {
+    const episode = {
+      trackId: 'again',
+      trackName: 'Again',
+      releaseDate: '',
+      episodeUrl: 'https://cdn.example.com/again.mp3',
+      trackTimeMillis: 0,
+    };
+    playing.set({
+      feedId: 'f',
+      meta: { id: 'f', name: 'F', artist: '', art: '' },
+      episodes: [episode],
+      index: 0,
+      trackId: 'again',
+    });
+    setProgress('again', 300);
+    audio.currentTime = 300;
+    transport.remote = await fromElsewhere({
+      played: { again: { at: Date.now() + 5000, unplayed: true } },
+    });
+
+    await syncNow();
+    await idle();
+    expect(getProgress('again')).toBe(0);
+    expect(audio.currentTime).toBe(0);
+  });
+});
+
+describe('a push sealed while a newer row was being pulled', () => {
+  it('names the row it was built on, not the newer one', async () => {
+    transport.bases = [];
+    const before = transport.rev;
+    setProgress('here', 120);
+    transport.remote = await fromElsewhere({ progress: { there: { t: 60, at: Date.now() } } });
+    transport.rev = before + 5;
+
+    syncFlush(false); // reads this device, then seals
+    await syncNow(); // moves on to the newer row meanwhile
+    await until(() => transport.bases.length >= 2, 'both pushes');
+    await idle();
+    expect(transport.bases).toContain(before);
+  });
+});
+
+describe('a push another device got in ahead of', () => {
+  it('is merged into what that device wrote, and sent again on top of it', async () => {
+    const at = Date.now();
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    transport.conflict = await sealPayload(keys, {
+      ...emptyPayload(),
+      played: { theirs: { at } },
+      seq: 1000,
+    });
+    transport.bases = [];
+    const theirRev = transport.rev + 1;
+    setPlayedStamped({ mine: at }, {});
+
+    await syncNow();
+    await idle();
+
+    expect(syncState().status).toBe('ok');
+    expect(transport.pushes).toBe(2);
+    expect(transport.bases).toEqual([expect.any(Number), theirRev]);
+    const sent = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(Object.keys(sent?.played ?? {}).sort()).toEqual(['mine', 'theirs']);
+    expect(sent?.seq).toBe(1001);
+    expect(isPlayed('theirs')).toBe(true);
+    setPlayedStamped({}, {});
+  });
+});
+
+describe('a history that was too big once', () => {
+  it('goes whole again when what made it big is gone', async () => {
+    const at = Date.now();
+    const many = (prefix: string): Record<string, number> =>
+      Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [prefix + i, at - i]));
+    setPlayedStamped(many('x'.repeat(900)), {});
+    await syncNow();
+    await idle();
+    setPlayedStamped(many('e'), {});
+    await syncNow();
+    await idle();
+
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    const sent = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(Object.keys(sent?.played ?? {})).toHaveLength(1500);
+    setPlayedStamped({}, {});
+  }, 20_000);
+});
+
+describe('a history that only compresses well', () => {
+  it('is trimmed to what the other devices will open', async () => {
+    // Long ids that are almost all alike: tiny sealed, over the limit opened.
+    const at = Date.now();
+    const long = 'x'.repeat(900);
+    setPlayedStamped(
+      Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [long + i, at - i])),
+      {},
+    );
+    await syncNow();
+    await idle();
+
+    const keys = await deriveKeys(decodeCode(syncState().code ?? '') as Uint8Array<ArrayBuffer>);
+    const opened = await openPayload(keys, transport.last as Uint8Array<ArrayBuffer>);
+    expect(opened).not.toBeNull();
+    expect(Object.keys(opened?.played ?? {}).length).toBeLessThan(1500);
+    expect(opened?.played?.[long + 0]).toBeDefined();
+    setPlayedStamped({}, {});
+  }, 20_000);
 });

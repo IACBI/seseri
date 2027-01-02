@@ -78,6 +78,9 @@ function noteServerTime(res: Response, t0: number, t1: number): void {
   // Out of range: keep what we had rather than adopt it or reset to zero, so a
   // single bad response neither shifts the clock nor erases a good reading.
   if (Math.abs(measured) > MAX_SKEW_MS) return;
+  // Jitter around the value in use is not news either. Each new skew restamps
+  // everything this device sends, and the row then looks changed to everybody.
+  if (Math.abs(measured - skewMs) < SKEW_FLOOR_MS) return;
   skewMs = Math.abs(measured) < SKEW_FLOOR_MS ? 0 : measured;
 }
 
