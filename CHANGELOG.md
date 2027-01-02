@@ -4,13 +4,15 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
-## Unreleased
+## 4.2.27 — 2027-01-02
 
 - **Two shows that number their episodes alike no longer share a position or a
   "played" mark.** An id that only means something within its show ("1",
   "episode-12", a date) is now kept with the show. Addresses, UUIDs and Apple's
   numbers stay as they are. Positions and marks you already have are still read;
   nothing is deleted, and sync and backup files keep their format.
+- The site, the Worker and the installer are built on Node 24, and the tests run on
+  Vitest 5. `vite-plugin-pwa` 2 builds the same files as version 1 did.
 
 ## 4.2.26 — 2027-01-02
 
