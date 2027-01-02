@@ -250,6 +250,20 @@ Same machine and commands as the baseline, on the last state of the branch.
 The smokes ran just before the last change, which is one padding value (110). The
 script grew by 5 % with the code for these fixes.
 
+Measured afterwards in headless Chrome: 4.2.25 against `main` with the upgrades
+below, same made-up feeds, same machine.
+
+| Measure | 4.2.25 | After |
+| --- | --- | --- |
+| Main thread while Now Playing is open and playing, two runs | 303 and 310 ms per second | 43 and 50 ms per second |
+| Animations that never end on that screen | 144 | 0 |
+| Episode row updates during one download of 40 chunks | 1032 | 112 |
+| Cover art samples while the volume moves 50 steps, two runs | 39 and 49 | 0 |
+| Start-up, CPU slowed 4×, median of 12: first paint / largest paint | 880 / 1440 ms | 868 / 1444 ms |
+| Start-up, the same runs: layout and style time | 848 ms | 583 ms |
+
+Start-up is not faster to the eye.
+
 Changed with the behaviour they test: the sync smoke makes a real change before it
 forces a conflict, the migration smoke reads the player and blocks the audio host,
 the marquee test expects one pass, and the Home focus test expects the search
@@ -295,6 +309,9 @@ frequency line. What weakens it is everything competing with it. So:
   it, decided from the id alone so every device agrees, and sync and backups carry
   the result as one more opaque id. What is stored under a plain id is read until
   the show has its own, and never deleted.
-- Major upgrades: TypeScript 7, Vitest 5, jsdom 31, `vite-plugin-pwa` 2,
-  `@types/node` 26, and the rename of `@cloudflare/vitest-pool-workers`.
+- Major upgrades. Approved and merged after 4.2.26: Vitest 5 with
+  `@cloudflare/vitest-plugin`, `vite-plugin-pwa` 2, and Node 24 in CI with its
+  types. Held: jsdom 31 (19 tests fail, most of them about focus; cause not
+  known), TypeScript 7 (`typescript-eslint` supports versions below 6.1) and
+  `@types/node` 26 (the types follow the Node version CI runs).
 - Deploying the Worker. Approved; deployed with `v4.2.26`.
