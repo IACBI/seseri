@@ -289,12 +289,12 @@ frequency line. What weakens it is everything competing with it. So:
 
 ## Needs approval
 
-- **Progress and played marks are keyed by the bare episode id** (Codex rated it
-  P0). Two shows with the same `<guid>` share a position. The same keys are the
-  sync payload and the backup file, so scoping them to a show changes a format
-  other devices already hold. It needs a versioned migration across all paired
-  devices.
+- **Progress and played marks were keyed by the bare episode id** (Codex rated it
+  P0). Approved and fixed after 4.2.26, without the format change expected here:
+  `src/storage/history-key.ts` puts the show on ids that are only unique within
+  it, decided from the id alone so every device agrees, and sync and backups carry
+  the result as one more opaque id. What is stored under a plain id is read until
+  the show has its own, and never deleted.
 - Major upgrades: TypeScript 7, Vitest 5, jsdom 31, `vite-plugin-pwa` 2,
   `@types/node` 26, and the rename of `@cloudflare/vitest-pool-workers`.
-- Deploying the Worker. Worker fixes on this branch reach production with the
-  next `v*` tag.
+- Deploying the Worker. Approved; deployed with `v4.2.26`.

@@ -426,6 +426,10 @@ opened from Apple move from Apple's ids to the feed's.
 - [ ] Two paired devices: mark an episode played by hand on one and wait
       **without pausing** → within ~30 s it shows as played on the other.
 
+- [ ] Two shows that both number their episodes `1`, `2`, …: a position or a "played" mark in one
+      does not show in the other. Positions saved before 4.2.27 still show in both, until each
+      episode is played again.
+
 ## 21. Chapters and transcripts
 
 - [ ] A feed with `podcast:chapters`: the chapter list shows in order in Now
