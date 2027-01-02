@@ -93,7 +93,15 @@ import { emptyPayload } from './merge';
 import type { SyncPayload } from './types';
 import { audio } from '../player/engine';
 import { playing } from '../player/session';
-import { isPlayed, loadPlayed, markPlayed, setPlayedStamped } from '../storage/played';
+import { historyKey } from '../storage/history-key';
+import {
+  isPlayed,
+  loadPlayed,
+  markPlayed,
+  savedPosition,
+  savePosition,
+  setPlayedStamped,
+} from '../storage/played';
 import { clearProgress, getProgress, loadProgress, setProgress } from '../storage/progress';
 
 /** The debounce in index.ts. */
@@ -688,6 +696,59 @@ describe('an episode marked unplayed on another device', () => {
     await idle();
     expect(getProgress('again')).toBe(0);
     expect(audio.currentTime).toBe(0);
+  });
+});
+
+describe('the loaded episode of a show whose ids are only its own', () => {
+  const key = historyKey('1', 'f');
+  const load = (): void => {
+    playing.set({
+      feedId: 'f',
+      meta: { id: 'f', name: 'F', artist: '', art: '' },
+      episodes: [
+        {
+          trackId: '1',
+          trackName: 'One',
+          releaseDate: '',
+          episodeUrl: 'https://cdn.example.com/1.mp3',
+          trackTimeMillis: 0,
+        },
+      ],
+      index: 0,
+      trackId: '1',
+    });
+    savePosition(key, 300);
+    audio.currentTime = 300;
+  };
+  afterEach(() => playing.set(null));
+
+  it('moves to a newer position from another device, not to another show\'s', async () => {
+    load();
+    const at = Date.now() + 120_000;
+    transport.remote = await fromElsewhere({
+      progress: { [key]: { t: 800, at }, [historyKey('1', 'g')]: { t: 50, at } },
+    });
+    await syncNow();
+    await idle();
+    expect(savedPosition(key)).toBe(800);
+    expect(savedPosition(historyKey('1', 'g'))).toBe(50);
+    expect(audio.currentTime).toBe(800);
+  });
+
+  it('is left alone while it plays', async () => {
+    load();
+    const paused = vi.spyOn(audio, 'paused', 'get').mockReturnValue(false);
+    try {
+      transport.remote = await fromElsewhere({
+        progress: { [key]: { t: 800, at: Date.now() + 120_000 } },
+      });
+      await syncNow();
+      await idle();
+      expect(savedPosition(key)).toBe(300);
+      expect(audio.currentTime).toBe(300);
+    } finally {
+      paused.mockRestore();
+    }
   });
 });
 

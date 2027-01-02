@@ -49,6 +49,7 @@ import {
 } from './inbox';
 import { applyEpisodeRemap } from './archive';
 import { applyLang } from '../i18n';
+import { historyKey } from '../storage/history-key';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { loadProgress } from '../storage/progress';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
@@ -405,6 +406,25 @@ describe('an automatic download waiting its turn', () => {
     subscriptions.set([]);
     startDownload.mockImplementation(async () => 'ok');
     settings.set({ ...DEFAULT_SETTINGS });
+  });
+});
+
+describe('two shows with the same episode id', () => {
+  it('hearing one leaves the other on the list', () => {
+    inbox.set(
+      ['f1', 'f2'].map((feedId) => ({
+        feedId,
+        trackId: '1',
+        title: 'One',
+        feedName: feedId,
+        releaseDate: '',
+        trackTimeMillis: 600_000,
+        art: '',
+        foundAt: NOW,
+      })),
+    );
+    markPlayed(historyKey('1', 'f1'));
+    expect(pendingInbox().map((i) => i.feedId)).toEqual(['f2']);
   });
 });
 

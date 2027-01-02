@@ -1,6 +1,9 @@
 import { local, onOtherTabWrite } from './local';
 
-/** Resume positions: episode id → seconds. Legacy key `pp_prog`. */
+/**
+ * Resume positions: history key (`history-key.ts`) → seconds. Legacy key `pp_prog`.
+ * The app reads and saves them through `played.ts`, which knows the older keys.
+ */
 let prog: Record<string, number> = {};
 
 /**

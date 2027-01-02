@@ -7,8 +7,9 @@
 import type { Episode, FeedMeta, FeedRequest, Subscription } from '../../feeds/types';
 import { feedIdOf, requestFromFeedId } from '../../feeds/feed-id';
 import { subscriptions } from '../../storage/subscriptions';
-import { isPlayed } from '../../storage/played';
-import { getLastPlayed, getProgress, lastPlayedAt } from '../../storage/progress';
+import { historyKey } from '../../storage/history-key';
+import { isPlayed, savedPosition } from '../../storage/played';
+import { getLastPlayed, lastPlayedAt } from '../../storage/progress';
 import { getCachedFeed, getResume } from '../../storage/db';
 import { local } from '../../storage/local';
 
@@ -85,7 +86,8 @@ async function buildItem(
 ): Promise<ContinueItem | null> {
   const episodeId = getLastPlayed(feedId);
   if (!episodeId) return null;
-  const positionSec = getProgress(episodeId);
+  const key = historyKey(episodeId, feedId);
+  const positionSec = savedPosition(key);
   if (positionSec <= 5) return null;
 
   // The `resume` projection is one small record. Only fall back to the full
@@ -112,7 +114,7 @@ async function buildItem(
       : 0;
   // `isPlayed` rather than the percentage alone: an episode marked heard by
   // hand has to leave the rail, and one marked unheard has to come back to it.
-  if (isPlayed(String(episode.trackId), episode.trackTimeMillis)) return null;
+  if (isPlayed(key, episode.trackTimeMillis)) return null;
 
   const feed = meta ?? fallbackMeta;
   if (!feed) return null;

@@ -11,10 +11,20 @@ import {
   notePlaybackEnded,
   playedRevision,
   playedSnapshot,
+  savedPosition,
+  savePosition,
   setPlayedStamped,
   togglePlayed,
 } from './played';
-import { getProgress, loadProgress, setProgress, saveProgressNow } from './progress';
+import { historyKey } from './history-key';
+import {
+  getProgress,
+  loadProgress,
+  progressSnapshot,
+  progressStamp,
+  setProgress,
+  saveProgressNow,
+} from './progress';
 import { readLocalPayload } from '../sync/snapshot';
 import { mergePayload } from '../sync/merge';
 
@@ -48,6 +58,58 @@ describe('isPlayed — the derived case', () => {
     expect(isPlayed('e1', 0)).toBe(false);
     markPlayed('e1');
     expect(isPlayed('e1', 0)).toBe(true);
+  });
+});
+
+describe('history an older version left under the plain id', () => {
+  const MINE = historyKey('7', 'rss:https://a.example.com/feed');
+  const OTHER = historyKey('7', 'rss:https://b.example.com/feed');
+
+  it('is read until the episode has its own, and is never changed', () => {
+    setProgress('7', 300);
+    expect(savedPosition(MINE)).toBe(300);
+    savePosition(MINE, 900);
+    expect(savedPosition(MINE)).toBe(900);
+    expect(savedPosition(OTHER)).toBe(300);
+    expect(getProgress('7')).toBe(300);
+  });
+
+  it('writes nothing by being read', () => {
+    setProgress('7', 300);
+    savedPosition(MINE);
+    isPlayed(MINE, HOUR_MS);
+    expect(Object.keys(progressSnapshot().prog)).toEqual(['7']);
+  });
+
+  it('comes along whole, with the time it was written', () => {
+    localStorage.setItem('pp_prog', '{"7":300}');
+    localStorage.setItem('pp_prog_at', '{"7":1000}');
+    localStorage.setItem('pp_played', '{"7":2000}');
+    loadProgress();
+    loadPlayed();
+    savePosition(MINE, 300); // the seek back to where it was is not a new listen
+    expect(progressStamp(MINE)).toBe(1000);
+    expect(playedSnapshot().played).toEqual({ '7': 2000, [MINE]: 2000 });
+    expect(isPlayed(MINE)).toBe(true);
+  });
+
+  it('does not come back after the episode is marked unheard', () => {
+    setProgress('7', 300);
+    markPlayed('7');
+    markUnplayed(MINE);
+    expect(savedPosition(MINE)).toBe(0);
+    expect(isPlayed(MINE)).toBe(false);
+    expect(isPlayed(OTHER)).toBe(true);
+    loadProgress();
+    loadPlayed();
+    expect(savedPosition(MINE)).toBe(0);
+  });
+
+  it('keeps the place of an episode that is marked heard', () => {
+    setProgress('7', 300);
+    markPlayed(MINE);
+    expect(savedPosition(MINE)).toBe(300);
+    expect(isPlayed(OTHER)).toBe(false);
   });
 });
 

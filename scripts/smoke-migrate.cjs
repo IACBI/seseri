@@ -42,7 +42,10 @@ const CORS = { 'access-control-allow-origin': '*' };
 
 /** The three Apple knows about, and the three more only the feed has. */
 const TITLES = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
-const APPLE_IDS = ['9001', '9002', '9003'];
+/** Where the app keeps the history of an id that is only unique within its show. */
+const inShow = (id) => `${APPLE_ID}\n${id}`;
+/** Shaped like Apple's own, which are kept as they are. */
+const APPLE_IDS = ['1000000009001', '1000000009002', '1000000009003'];
 const audio = (i) => `https://cdn.example.com/a${i + 1}.wav`;
 
 function lookup(limited) {
@@ -190,7 +193,7 @@ const rowByTitle = (title) => `
       `${stage1.rows} rows, header ${stage1.count}`,
     );
 
-    // Download "One" — a real transfer into the Cache API, keyed on 9001.
+    // Download "One" — a real transfer into the Cache API, keyed on 1000000009001.
     await page.evaluate(`${rowByTitle('One')}.querySelector('.ep-dl-btn').click()`);
     const cached = await page
       .waitForFunction(
@@ -256,15 +259,15 @@ const rowByTitle = (title) => `
     const queueIds = before.queue.map((q) => String(q.trackId));
     ok(
       'stage 1 state is keyed on Apple ids',
-      progIds.includes('9002') && queueIds.includes('9003'),
+      progIds.includes('1000000009002') && queueIds.includes('1000000009003'),
       `progress ${progIds.join(',')} · queue ${queueIds.join(',')}`,
     );
     ok(
       'stage 1 remembered the last-played episode too',
-      before.last === '9002',
+      before.last === '1000000009002',
       String(before.last),
     );
-    const savedBefore = Number(before.prog['9002'] ?? 0);
+    const savedBefore = Number(before.prog['1000000009002'] ?? 0);
 
     // ── stage 2: Apple admits the list is short ─────────────────────
     limited = true;
@@ -298,23 +301,25 @@ const rowByTitle = (title) => `
 
     ok(
       'the saved position moved to the feed id, and kept its value',
-      after.prog['guid-2'] === savedBefore && !('9002' in after.prog),
-      `guid-2 = ${after.prog['guid-2']} (was 9002 = ${savedBefore})`,
+      savedBefore > 0 &&
+        after.prog[inShow('guid-2')] === savedBefore &&
+        !('1000000009002' in after.prog),
+      `guid-2 = ${after.prog[inShow('guid-2')]} (was 1000000009002 = ${savedBefore})`,
     );
     ok(
       'the position kept its sync stamp, so another device cannot undo it',
-      typeof after.progAt['guid-2'] === 'number' && after.progAt['guid-2'] > 0,
-      String(after.progAt['guid-2']),
+      after.progAt[inShow('guid-2')] > 0,
+      String(after.progAt[inShow('guid-2')]),
     );
     ok(
       'the queued episode moved with it',
-      afterQueue.includes('guid-3') && !afterQueue.includes('9003'),
+      afterQueue.includes('guid-3') && !afterQueue.includes('1000000009003'),
       `queue ${afterQueue.join(',')}`,
     );
     ok('the last-played pointer moved with it', after.last === 'guid-2', String(after.last));
     ok(
       'nothing was left behind under an Apple id',
-      !afterProg.some((id) => APPLE_IDS.includes(id)) &&
+      !afterProg.some((key) => APPLE_IDS.some((id) => key.includes(id))) &&
         !afterQueue.some((id) => APPLE_IDS.includes(id)),
       `progress ${afterProg.join(',')} · queue ${afterQueue.join(',')}`,
     );

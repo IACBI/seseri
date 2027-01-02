@@ -29,7 +29,9 @@ import type {
 /**
  * 2 added `played`. Nothing branches on this number — a v1 payload from an
  * older device is applied as-is, with an empty `played` — but a shape that
- * changed without the version moving is a lie waiting to matter.
+ * changed without the version moving is a lie waiting to matter. Which ids carry
+ * their show (`storage/history-key.ts`) is not part of the shape: to the merge,
+ * and to an older device, each is one more id.
  */
 const PAYLOAD_VERSION = 2;
 

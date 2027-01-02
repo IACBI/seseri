@@ -4,6 +4,14 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
+## Unreleased
+
+- **Two shows that number their episodes alike no longer share a position or a
+  "played" mark.** An id that only means something within its show ("1",
+  "episode-12", a date) is now kept with the show. Addresses, UUIDs and Apple's
+  numbers stay as they are. Positions and marks you already have are still read;
+  nothing is deleted, and sync and backup files keep their format.
+
 ## 4.2.26 — 2027-01-02
 
 A full audit of the app, the Worker and the Windows shell. `AUDIT.md` lists every

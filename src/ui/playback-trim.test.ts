@@ -20,6 +20,7 @@ import { playing } from '../player/session';
 import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { loadFeedTrims, setFeedTrim } from '../state/feed-trim';
+import { historyKey } from '../storage/history-key';
 import { clearProgress, setProgress } from '../storage/progress';
 import { clearPlayed, isPlayed } from '../storage/played';
 
@@ -173,7 +174,7 @@ describe('the outro', () => {
     await tick(DURATION - 59.9);
 
     expect(pause).toHaveBeenCalled();
-    expect(isPlayed(first)).toBe(true);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(true);
     await waitFor(() => audio.src.includes(`${second}.mp3`), 'auto-next to start the next one');
   });
 
@@ -184,7 +185,7 @@ describe('the outro', () => {
     await tick(DURATION - 59.9);
 
     expect(paused).toBe(true);
-    expect(isPlayed(first)).toBe(true);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(true);
     expect(audio.src).toContain(`${first}.mp3`);
   });
 
@@ -220,7 +221,7 @@ describe('the outro', () => {
     await tick(DURATION - 29.75);
 
     expect(pause).not.toHaveBeenCalled();
-    expect(isPlayed(first)).toBe(false);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(false);
   });
 
   it('lets a small scrub across the boundary play on', async () => {
@@ -230,7 +231,7 @@ describe('the outro', () => {
     await tick(DURATION - 58.75);
 
     expect(pause).not.toHaveBeenCalled();
-    expect(isPlayed(first)).toBe(false);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(false);
   });
 
   it('lets a waveform drag through the boundary play on', async () => {
@@ -241,7 +242,7 @@ describe('the outro', () => {
     await tick(DURATION - 54.75);
 
     expect(pause).not.toHaveBeenCalled();
-    expect(isPlayed(first)).toBe(false);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(false);
   });
 
   it("ignores the element's own timeupdate for a seek still in progress", async () => {
@@ -252,7 +253,7 @@ describe('the outro', () => {
     delete (audio as unknown as Record<string, unknown>)['seeking'];
 
     expect(pause).not.toHaveBeenCalled();
-    expect(isPlayed(first)).toBe(false);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(false);
   });
 
   it('still fires when playback carries on past a scrub that stopped short of it', async () => {
@@ -261,7 +262,7 @@ describe('the outro', () => {
     await tick(DURATION - 60.25);
     await tick(DURATION - 59.95);
 
-    expect(isPlayed(first)).toBe(true);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(true);
   });
 
   it('does not fire while paused', async () => {
@@ -269,6 +270,6 @@ describe('the outro', () => {
     paused = true;
     await tick(DURATION - 60.2);
     await tick(DURATION - 59.9);
-    expect(isPlayed(first)).toBe(false);
+    expect(isPlayed(historyKey(first, 'rss:' + FEED))).toBe(false);
   });
 });

@@ -67,10 +67,13 @@ import {
   listDownloads,
   type DownloadRecord,
 } from '../storage/db';
+import { historyKey } from '../storage/history-key';
 import {
   isPlayed,
   notePlaybackEnded,
   playedRevision,
+  savedPosition,
+  savePosition,
   togglePlayed as togglePlayedMark,
 } from '../storage/played';
 import {
@@ -79,7 +82,7 @@ import {
   setMediaPosition,
   setPlaybackState,
 } from '../player/media-session';
-import { getLastPlayed, getProgress, setLastPlayed, setProgress } from '../storage/progress';
+import { getLastPlayed, setLastPlayed } from '../storage/progress';
 import { playing, nowPlayingLabel, type PlayingSession } from '../player/session';
 import {
   enqueue,
@@ -279,6 +282,7 @@ function applyFilters(
   text: string,
   mode: EpisodeFilter,
   downloadedIds: ReadonlySet<string>,
+  feedId: string,
 ): { filtered: Episode[]; hiddenByMode: number } {
   const q = text.trim().toLowerCase();
   const byText = q
@@ -288,11 +292,12 @@ function applyFilters(
 
   const keep = byText.filter((e) => {
     const id = String(e.trackId);
+    const key = historyKey(id, feedId);
     switch (mode) {
       case 'unplayed':
-        return !isPlayed(id, e.trackTimeMillis);
+        return !isPlayed(key, e.trackTimeMillis);
       case 'inprogress':
-        return getProgress(id) > RESUME_FLOOR_SEC && !isPlayed(id, e.trackTimeMillis);
+        return savedPosition(key) > RESUME_FLOOR_SEC && !isPlayed(key, e.trackTimeMillis);
       case 'downloaded':
         return downloadedIds.has(id);
     }
@@ -322,7 +327,9 @@ export function createPlaybackController(): PlaybackController {
    * at once, but the old source keeps playing through the offline lookup, and
    * its `timeupdate` would save the old episode's position under the new id.
    */
-  let loadedTrackId: string | null = null;
+  let loaded: { trackId: string; feedId: string } | null = null;
+  const isLoaded = (p: { trackId: string; feedId: string } | null): boolean =>
+    !!p && p.trackId === loaded?.trackId && p.feedId === loaded.feedId;
   /** How the playing list was put together; the browsed one has its own. */
   let playingView: ListView | null = null;
   /** Counts starts and stops, so work that awaited can tell it was overtaken. */
@@ -485,6 +492,7 @@ export function createPlaybackController(): PlaybackController {
         live.filter,
         live.mode,
         live.downloadedIds,
+        resolved.meta.id,
       );
 
       patch({
@@ -654,13 +662,19 @@ export function createPlaybackController(): PlaybackController {
       if (!id) return;
       for (const to of renamed.values()) listed.add(to);
       trackId = id;
-      if (loadedTrackId === p.trackId) loadedTrackId = id;
+      if (isLoaded(p)) loaded = { trackId: id, feedId: p.feedId };
     }
     const { sortAsc, filter, mode } = playingView;
     const sorted = sortEpisodes(refreshed, sortAsc);
     // An episode already in the list stays, even if the filter would drop it
     // now: hearing one must not take away the way back to it.
-    const { filtered } = applyFilters(sorted, filter, mode, session().downloadedIds);
+    const { filtered } = applyFilters(
+      sorted,
+      filter,
+      mode,
+      session().downloadedIds,
+      meta.id,
+    );
     for (const e of filtered) listed.add(String(e.trackId));
     const episodes = sorted.filter((e) => listed.has(String(e.trackId)));
     playing.set({ ...p, meta, episodes, index: rowOf(episodes, trackId), trackId });
@@ -746,7 +760,7 @@ export function createPlaybackController(): PlaybackController {
       if (local) URL.revokeObjectURL(local); // user moved on during the lookup
       return;
     }
-    startAudio(local ?? src, id, autoplay);
+    startAudio(local ?? src, id, feedId, autoplay);
   }
 
   /** The saved copy, unless the element refused it and there is a network to use instead. */
@@ -804,7 +818,7 @@ export function createPlaybackController(): PlaybackController {
   function unload(): void {
     resetRecovery();
     reload = null;
-    loadedTrackId = null;
+    loaded = null;
     audio.removeAttribute('src');
     audio.load();
     if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
@@ -812,7 +826,7 @@ export function createPlaybackController(): PlaybackController {
     pbPause();
   }
 
-  function startAudio(src: string, id: string, autoplay: boolean): void {
+  function startAudio(src: string, id: string, feedId: string, autoplay: boolean): void {
     const isBlob = src.startsWith('blob:');
     const safe = safeMediaSrc(src);
     if (!safe) {
@@ -834,7 +848,7 @@ export function createPlaybackController(): PlaybackController {
     reload = null;
     audio.src = safe;
     audio.load();
-    loadedTrackId = id;
+    loaded = { trackId: id, feedId };
     lastTick = 0;
     if (!isBlob) {
       // Streaming from the network — start pulling a local copy alongside it.
@@ -912,12 +926,13 @@ export function createPlaybackController(): PlaybackController {
       const trim = trimFor(playing()?.feedId);
       let from = 0;
       if (S.resumePos) {
-        const saved = getProgress(id);
+        const key = historyKey(id, feedId);
+        const saved = savedPosition(key);
         if (
           saved > RESUME_FLOOR_SEC &&
           isFinite(audio.duration) &&
           saved < audio.duration - 2 &&
-          !(isPlayed(id) && finishedAtOutro(saved, audio.duration, trim))
+          !(isPlayed(key) && finishedAtOutro(saved, audio.duration, trim))
         ) {
           from = saved;
         }
@@ -1039,21 +1054,21 @@ export function createPlaybackController(): PlaybackController {
 
   function setFilter(q: string): void {
     const s = session();
-    const { filtered, hiddenByMode } = applyFilters(s.episodes, q, s.mode, s.downloadedIds);
+    const { filtered, hiddenByMode } = applyFilters(s.episodes, q, s.mode, s.downloadedIds, s.meta?.id ?? '');
     patchList(filtered, { filter: q, hiddenByMode });
   }
 
   function setFilterMode(mode: EpisodeFilter): void {
     const s = session();
     if (s.mode === mode) return;
-    const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, mode, s.downloadedIds);
+    const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, mode, s.downloadedIds, s.meta?.id ?? '');
     patchList(filtered, { mode, hiddenByMode });
   }
 
   /** Recompute the visible list from whatever the filters currently are. */
   function refilter(): void {
     const s = session();
-    const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, s.mode, s.downloadedIds);
+    const { filtered, hiddenByMode } = applyFilters(s.episodes, s.filter, s.mode, s.downloadedIds, s.meta?.id ?? '');
     patchList(filtered, { hiddenByMode });
   }
 
@@ -1061,8 +1076,10 @@ export function createPlaybackController(): PlaybackController {
   function togglePlayed(idx: number): void {
     const ep = session().filtered[idx];
     if (!ep) return;
-    const nowPlayed = togglePlayedMark(String(ep.trackId), ep.trackTimeMillis);
-    if (nowPlayed) void cleanUpAfterPlayed(String(ep.trackId), session().meta?.id ?? '');
+    const id = String(ep.trackId);
+    const feedId = session().meta?.id ?? '';
+    const nowPlayed = togglePlayedMark(historyKey(id, feedId), ep.trackTimeMillis);
+    if (nowPlayed) void cleanUpAfterPlayed(id, feedId);
   }
 
   /**
@@ -1418,7 +1435,7 @@ export function createPlaybackController(): PlaybackController {
   function finishEpisode(): void {
     const ended = playing();
     if (ended) {
-      notePlaybackEnded(ended.trackId);
+      notePlaybackEnded(historyKey(ended.trackId, ended.feedId));
       void cleanUpAfterPlayed(ended.trackId, ended.feedId);
     }
     // "Sleep at end of episode" must win over both the queue and auto-next.
@@ -1453,8 +1470,8 @@ export function createPlaybackController(): PlaybackController {
         // may never have been saved — and a pause is when the listener is most
         // likely to pick up the other device.
         const p = playing();
-        if (p && p.trackId === loadedTrackId && audio.currentTime > RESUME_FLOOR_SEC) {
-          setProgress(p.trackId, audio.currentTime);
+        if (p && isLoaded(p) && audio.currentTime > RESUME_FLOOR_SEC) {
+          savePosition(historyKey(p.trackId, p.feedId), audio.currentTime);
         }
         break;
       }
@@ -1462,8 +1479,8 @@ export function createPlaybackController(): PlaybackController {
         // The old episode can run out during the lookup for the one just
         // started. It was heard; the new one was not, and still has to play.
         const p = playing();
-        if (loadedTrackId && p && p.trackId !== loadedTrackId) {
-          notePlaybackEnded(loadedTrackId);
+        if (loaded && p && !isLoaded(p)) {
+          notePlaybackEnded(historyKey(loaded.trackId, loaded.feedId));
           break;
         }
         finishEpisode();
@@ -1477,8 +1494,8 @@ export function createPlaybackController(): PlaybackController {
         }
         const prevTick = lastTick;
         lastTick = e.current;
-        if (p && p.trackId === loadedTrackId && e.current > RESUME_FLOOR_SEC) {
-          setProgress(p.trackId, e.current);
+        if (p && isLoaded(p) && e.current > RESUME_FLOOR_SEC) {
+          savePosition(historyKey(p.trackId, p.feedId), e.current);
         }
         // The real rate, not the stored preference: a speed change applied to
         // the element must move the lock-screen bar with it.
@@ -1491,7 +1508,7 @@ export function createPlaybackController(): PlaybackController {
          */
         if (
           p &&
-          p.trackId === loadedTrackId &&
+          isLoaded(p) &&
           !audio.paused &&
           !e.seek &&
           crossedOutro(prevTick, e.current, e.duration, trimFor(p.feedId))
