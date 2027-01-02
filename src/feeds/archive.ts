@@ -30,8 +30,9 @@
 import type { Episode } from './types';
 import { episodeIdOf, ownedBy, remapDownload } from '../player/offline';
 import { listDownloads } from '../storage/db';
-import { remapPlayedIds } from '../storage/played';
-import { remapLastPlayed, remapProgressIds } from '../storage/progress';
+import { historyKey } from '../storage/history-key';
+import { remapHistory } from '../storage/played';
+import { remapLastPlayed } from '../storage/progress';
 import { remapQueueIds } from '../state/queue';
 
 /**
@@ -135,8 +136,13 @@ export async function applyEpisodeRemap(
   const report: MigrationReport = { positions: 0, queued: 0, downloads: 0, lastPlayed: false };
   if (!pairs.length) return report;
 
-  report.positions = remapProgressIds(pairs);
-  remapPlayedIds(pairs);
+  // An id of Apple's may have been used on its own or with the show.
+  report.positions = remapHistory(
+    pairs.flatMap(([from, to]) => {
+      const key = historyKey(to, feedId);
+      return [[from, key] as const, [historyKey(from, feedId), key] as const];
+    }),
+  );
   report.lastPlayed = remapLastPlayed(feedId, pairs);
   report.queued = remapQueueIds(feedId, pairs);
   for (const fn of remapListeners) fn(feedId, pairs);

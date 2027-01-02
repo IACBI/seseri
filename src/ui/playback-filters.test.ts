@@ -14,6 +14,7 @@ import { audio } from '../player/engine';
 import { playing } from '../player/session';
 import { clearQueue } from '../state/queue';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
+import { historyKey } from '../storage/history-key';
 import { isPlayed, loadPlayed, markPlayed, markUnplayed } from '../storage/played';
 import { loadProgress, saveProgressNow, setProgress } from '../storage/progress';
 
@@ -134,7 +135,7 @@ describe('the unplayed filter', () => {
     ctl.togglePlayed(0); // e1
 
     expect(visibleIds()).toEqual(['e2', 'e3', 'e4']);
-    expect(isPlayed('e1', DURATION_SEC * 1000)).toBe(true);
+    expect(isPlayed(historyKey('e1', 'rss:' + FEED), DURATION_SEC * 1000)).toBe(true);
   });
 });
 
@@ -231,7 +232,7 @@ describe('reaching the end of an episode', () => {
 
     audio.dispatchEvent(new Event('ended'));
 
-    expect(isPlayed('n1', 0)).toBe(true);
+    expect(isPlayed(historyKey('n1', 'rss:' + NO_DURATION_FEED), 0)).toBe(true);
   });
 
   it('does not override a listener who just said unheard', async () => {
@@ -242,7 +243,7 @@ describe('reaching the end of an episode', () => {
 
     audio.dispatchEvent(new Event('ended'));
 
-    expect(isPlayed('n1', 0)).toBe(false);
+    expect(isPlayed(historyKey('n1', 'rss:' + NO_DURATION_FEED), 0)).toBe(false);
   });
 });
 
