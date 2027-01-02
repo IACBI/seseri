@@ -3,6 +3,7 @@ import { playing } from '../player/session';
 import { queue } from '../state/queue';
 import { signal } from '../state/signals';
 import { local, onOtherTabWrite } from '../storage/local';
+import { historyKey, plainId } from '../storage/history-key';
 import { playedRevision } from '../storage/played';
 import { saveProgressNow } from '../storage/progress';
 import { subscriptions } from '../storage/subscriptions';
@@ -157,8 +158,8 @@ function nowServer(): number {
  * that older position over the newer one everywhere.
  */
 function excluded(): Set<string> {
-  const id = playing()?.trackId;
-  return id && !pbPaused() ? new Set([id]) : new Set<string>();
+  const p = playing();
+  return p && !pbPaused() ? new Set([historyKey(p.trackId, p.feedId)]) : new Set<string>();
 }
 
 /**
@@ -167,8 +168,11 @@ function excluded(): Set<string> {
  * and never to a value this device wrote itself.
  */
 function adoptHeldPosition(local: SyncPayload, merged: SyncPayload): void {
-  const id = playing()?.trackId;
-  if (!id || !pbPaused()) return;
+  const p = playing();
+  if (!p || !pbPaused()) return;
+  const key = historyKey(p.trackId, p.feedId);
+  const own = merged.progress[key] || merged.played?.[key];
+  const id = own ? key : (plainId(key) ?? key);
   const next = merged.progress[id];
   const before = local.progress[id];
   if (!next) {

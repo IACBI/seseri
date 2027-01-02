@@ -31,6 +31,7 @@ import { workerBusyMs } from './proxy-chain';
 import { resolveFeed } from './resolve';
 import { getCachedFeed, putCachedFeed } from '../storage/db';
 import { refreshSubscription, subscriptions } from '../storage/subscriptions';
+import { historyKey } from '../storage/history-key';
 import { isPlayed } from '../storage/played';
 import { local, onOtherTabWrite } from '../storage/local';
 import { settings } from '../state/settings';
@@ -208,7 +209,7 @@ function persistSeen(): void {
  */
 export function pendingInbox(): InboxItem[] {
   return inbox()
-    .filter((i) => !isPlayed(i.trackId, i.trackTimeMillis))
+    .filter((i) => !isPlayed(historyKey(i.trackId, i.feedId), i.trackTimeMillis))
     .sort((a, b) => b.foundAt - a.foundAt);
 }
 

@@ -25,15 +25,23 @@
  * Storage: `pp_played` and `pp_played_rm`, both `episodeId → ms epoch`, beside
  * the existing keys rather than folded into `pp_prog` — which would invalidate
  * every backup file ever exported.
+ *
+ * Everything here takes the key from `historyKey`, and is also the way to read
+ * and save a position: a show whose ids are only its own starts out with what an
+ * older version left under the plain id.
  */
 
 import {
   clearProgress,
   clearProgressFor,
   getProgress,
+  mergeProgress,
   progressSnapshot,
   progressStamp,
+  remapProgressIds,
+  setProgress,
 } from './progress';
+import { plainId } from './history-key';
 import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
@@ -94,6 +102,39 @@ function persist(): void {
   touch();
 }
 
+const isKept = (key: string): boolean => key in played || key in unplayed || getProgress(key) > 0;
+
+/** Where this episode's history is: under its key, or still under the plain id. */
+function kept(key: string): string {
+  const plain = plainId(key);
+  return plain === undefined || isKept(key) ? key : plain;
+}
+
+/**
+ * Give the episode its own copy before the first change to it. The old entry
+ * stays: nothing says which show it was for, and another may still read it.
+ */
+function takeOver(key: string): void {
+  const from = kept(key);
+  if (from === key || !isKept(from)) return;
+  const t = getProgress(from);
+  if (t > 0) mergeProgress({ [key]: { t, at: progressStamp(from) } }, {});
+  const heard = played[from];
+  const notHeard = unplayed[from];
+  if (heard !== undefined) played[key] = heard;
+  if (notHeard !== undefined) unplayed[key] = notHeard;
+  if (heard !== undefined || notHeard !== undefined) persist();
+}
+
+export function savedPosition(key: string): number {
+  return getProgress(kept(key));
+}
+
+export function savePosition(key: string, seconds: number): void {
+  takeOver(key);
+  setProgress(key, seconds);
+}
+
 /**
  * True when the listener said so by hand and has not gone back to it since.
  *
@@ -101,7 +142,8 @@ function persist(): void {
  * to the end again, weeks later, and still read as new with no progress shown.
  * A position that merely came back from another device keeps its older stamp.
  */
-export function isExplicitlyUnplayed(episodeId: string): boolean {
+export function isExplicitlyUnplayed(key: string): boolean {
+  const episodeId = kept(key);
   const markedAt = unplayed[episodeId];
   return markedAt !== undefined && progressStamp(episodeId) <= markedAt + RELISTEN_AFTER_MS;
 }
@@ -111,7 +153,8 @@ export function isExplicitlyUnplayed(episodeId: string): boolean {
  * case; pass 0 when the feed does not say and the answer rests on the
  * overrides alone.
  */
-export function isPlayed(episodeId: string, durationMs = 0): boolean {
+export function isPlayed(key: string, durationMs = 0): boolean {
+  const episodeId = kept(key);
   if (isExplicitlyUnplayed(episodeId)) return false;
   if (played[episodeId] !== undefined) return true;
   if (durationMs <= 0) return false;
@@ -122,6 +165,7 @@ export function isPlayed(episodeId: string, durationMs = 0): boolean {
 
 export function markPlayed(episodeId: string): void {
   if (!episodeId) return;
+  takeOver(episodeId);
   delete unplayed[episodeId];
   played[episodeId] = Date.now();
   persist();
@@ -157,6 +201,7 @@ export function togglePlayed(episodeId: string, durationMs = 0): boolean {
  */
 export function notePlaybackEnded(episodeId: string): void {
   if (!episodeId || isExplicitlyUnplayed(episodeId)) return;
+  takeOver(episodeId);
   if (played[episodeId] !== undefined) return;
   delete unplayed[episodeId];
   played[episodeId] = Date.now();
@@ -211,11 +256,20 @@ export function clearHistory(paired: boolean): void {
   persist();
 }
 
+/** Move positions and marks to new keys. Returns how many positions moved. */
+export function remapHistory(pairs: ReadonlyArray<readonly [string, string]>): number {
+  // What the destination had under its plain id takes part in the comparison.
+  for (const [from, to] of pairs) if (from !== to && isKept(from)) takeOver(to);
+  const moved = remapProgressIds(pairs);
+  remapPlayedIds(pairs);
+  return moved;
+}
+
 /**
  * Move marks from one episode id to another, for the Apple→RSS archive switch
  * (see `remapProgressIds`). When both ids carry one, the later answer stays.
  */
-export function remapPlayedIds(pairs: ReadonlyArray<readonly [string, string]>): number {
+function remapPlayedIds(pairs: ReadonlyArray<readonly [string, string]>): number {
   let moved = 0;
   for (const [from, to] of pairs) {
     if (from === to) continue;

@@ -24,8 +24,8 @@ import { artAt, artSrcset } from '../../lib/art';
 import { dprWidths, HEADER_ART_PX } from '../art-tile';
 import { brandMark } from '../brand-mark';
 import { currentLang, t } from '../../i18n';
-import { getProgress } from '../../storage/progress';
-import { isExplicitlyUnplayed, isPlayed } from '../../storage/played';
+import { historyKey } from '../../storage/history-key';
+import { isExplicitlyUnplayed, isPlayed, savedPosition } from '../../storage/played';
 import { downloadJobs, jobFraction, isDownloading } from '../../player/download-jobs';
 import { queue, queuePositions } from '../../state/queue';
 import { settings, type Settings } from '../../state/settings';
@@ -186,9 +186,9 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
    * means from the start, so a leftover hairline would be a lie.
    */
   function rowState(ep: Episode): { pct: number; played: boolean; saved: number } {
-    const id = String(ep.trackId);
+    const id = historyKey(String(ep.trackId), playback.session().meta?.id ?? '');
     if (isExplicitlyUnplayed(id)) return { pct: 0, played: false, saved: 0 };
-    const savedSec = getProgress(id);
+    const savedSec = savedPosition(id);
     const durSec = ep.trackTimeMillis ? ep.trackTimeMillis / 1000 : 0;
     const pct = durSec && savedSec > 5 ? Math.min(100, (savedSec / durSec) * 100) : 0;
     return { pct, played: isPlayed(id, ep.trackTimeMillis), saved: savedSec };
@@ -853,7 +853,7 @@ export function initPodcastView(deps: PodcastViewDeps): PodcastView {
       const idx = parseInt(actBtn.dataset.idx ?? '-1', 10);
       if (actBtn.dataset.act === 'played') {
         const target = playback.session().filtered[idx];
-        const wasPlayed = !!target && isPlayed(String(target.trackId), target.trackTimeMillis);
+        const wasPlayed = !!target && rowState(target).played;
         playback.togglePlayed(idx);
         toast(wasPlayed ? t('toast_marked_unplayed') : t('toast_marked_played'));
       } else if (actBtn.dataset.act === 'queue') {
