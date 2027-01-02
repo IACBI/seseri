@@ -5,7 +5,7 @@
  * both the pointer fraction and the arrow keys have to mirror.
  */
 
-export function isRtl(): boolean {
+function isRtl(): boolean {
   return document.documentElement.dir === 'rtl';
 }
 

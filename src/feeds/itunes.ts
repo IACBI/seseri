@@ -22,8 +22,8 @@ const LANG_STOREFRONT: Record<LangCode, string> = {
   ru: 'ru',
 };
 
-/** Exported: the chart endpoint is per-storefront too (see feeds/charts.ts). */
-export function storefront(): string {
+/** The Apple store to search: results differ from one country's to the next. */
+function storefront(): string {
   return LANG_STOREFRONT[settings().lang] ?? 'us';
 }
 

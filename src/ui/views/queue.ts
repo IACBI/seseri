@@ -13,6 +13,8 @@ import type { FeedRequest } from '../../feeds/types';
 import { clearQueue, moveInQueue, queue, removeFromQueue, type QueueItem } from '../../state/queue';
 import { effect } from '../../state/signals';
 import { t, currentLang } from '../../i18n';
+import { confirmDialog } from '../confirm';
+import { stateBox } from '../states';
 import { registerView, viewEl, type View } from '../views';
 import { h, icon } from '../h';
 import { keepFocus } from '../keep-focus';
@@ -31,10 +33,14 @@ export function initQueueView(deps: QueueViewDeps): View {
   const inner = el.querySelector<HTMLElement>('.queue-inner')!;
 
   const listEl = h('div', { className: 'queue-list', attrs: { role: 'list', tabindex: '-1' } });
-  const emptyEl = h('div', { className: 'empty-state' });
+  const emptyEl = h('div');
   const clearBtn = h('button', {
-    className: 's-btn danger queue-clear',
-    on: { click: () => clearQueue() },
+    className: 'btn btn-quiet btn-danger queue-clear',
+    type: 'button',
+    on: {
+      // The order was put together by hand and nothing brings it back.
+      click: () => void confirmDialog('confirm_clear_queue').then((ok) => ok && clearQueue()),
+    },
   });
   inner.append(emptyEl, listEl, h('div', { className: 'queue-foot' }, clearBtn));
 
@@ -43,10 +49,13 @@ export function initQueueView(deps: QueueViewDeps): View {
     name: string,
     action: string,
     onClick: () => void,
+    spent = false,
   ): HTMLButtonElement {
     const b = h('button', { className: 'icon-btn', title: label, on: { click: onClick } }, icon(name));
     b.setAttribute('aria-label', label);
     b.dataset.act = action;
+    // Not `disabled`: the row just moved to the end keeps the keyboard on it.
+    if (spent) b.setAttribute('aria-disabled', 'true');
     return b;
   }
 
@@ -58,7 +67,7 @@ export function initQueueView(deps: QueueViewDeps): View {
       { className: 'queue-info' },
       h('span', { className: 'queue-name', title, attrs: { dir: 'auto' } }, title),
       item.feedName
-        ? h('span', { className: 'queue-feed', attrs: { dir: 'auto' } }, item.feedName)
+        ? h('span', { className: 'queue-feed', id: 'queueFeed' + i, attrs: { dir: 'auto' } }, item.feedName)
         : null,
     );
     return h(
@@ -75,15 +84,18 @@ export function initQueueView(deps: QueueViewDeps): View {
               className: 'row-open queue-open',
               type: 'button',
               dataset: { act: 'open' },
-              attrs: { 'aria-label': t('ep_open', title, i + 1, queue().length) },
+              attrs: {
+                'aria-label': t('ep_open', title, i + 1, queue().length),
+                ...(item.feedName ? { 'aria-describedby': 'queueFeed' + i } : {}),
+              },
               on: { click: () => deps.playEpisode(req, item.trackId) },
             },
             h('span', { className: 'queue-pos' }, String(i + 1)),
             info,
           )
         : h('div', { className: 'queue-open' }, h('span', { className: 'queue-pos' }, String(i + 1)), info),
-      iconBtn(t('queue_move_up'), 'ic-up', 'up', () => moveInQueue(item, -1)),
-      iconBtn(t('queue_move_down'), 'ic-down', 'down', () => moveInQueue(item, 1)),
+      iconBtn(t('queue_move_up'), 'ic-up', 'up', () => moveInQueue(item, -1), i === 0),
+      iconBtn(t('queue_move_down'), 'ic-down', 'down', () => moveInQueue(item, 1), i === queue().length - 1),
       iconBtn(t('queue_remove'), 'ic-x', 'remove', () => removeFromQueue(item)),
     );
   }
@@ -94,8 +106,9 @@ export function initQueueView(deps: QueueViewDeps): View {
     // Hiding the focused button would drop the keyboard to <body>.
     if (!q.length && document.activeElement === clearBtn) listEl.focus();
     clearBtn.hidden = q.length === 0;
-    emptyEl.textContent = t('queue_empty');
-    emptyEl.hidden = q.length !== 0;
+    emptyEl.replaceChildren(
+      ...(q.length ? [] : [stateBox('empty', t('queue_empty'), { hint: t('queue_empty_hint') })]),
+    );
     keepFocus(
       listEl,
       () => listEl.replaceChildren(...q.map(row)),

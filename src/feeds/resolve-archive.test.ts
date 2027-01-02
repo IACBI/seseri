@@ -94,7 +94,7 @@ describe('resolveFeed — the Apple archive switch', () => {
     // Nothing is a slice of anything any more, so the "of N in the archive"
     // note must stop appearing.
     expect(feed.limited).toBe(false);
-    expect(fetchParsedFeed).toHaveBeenCalledWith(FEED_URL, undefined);
+    expect(fetchParsedFeed).toHaveBeenCalledWith(FEED_URL, expect.any(AbortSignal));
   });
 
   it('keeps the Apple identity, so subscriptions and pointers still resolve', async () => {
@@ -305,6 +305,25 @@ describe('resolveFeed — the Apple archive switch', () => {
     expect(feed.episodes).toHaveLength(41);
     expect(feed.episodes[0]?.trackId).toBe('1000');
     expect(applyEpisodeRemap).not.toHaveBeenCalled();
+  });
+
+  it('keeps the short list when the archive never arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      lookupPodcast.mockResolvedValue(appleLookup(41, 2676));
+      fetchParsedFeed.mockImplementation(() => new Promise(() => undefined));
+      const onListed = vi.fn();
+      const pending = resolveFeed({ kind: 'itunes', id: ID }, { onListed });
+      await vi.advanceTimersByTimeAsync(0);
+      // From here the caller's own deadline would only throw this list away.
+      expect(onListed).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const feed = await pending;
+      expect(feed.episodes).toHaveLength(41);
+      expect(feed.limited).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('propagates an abort instead of falling back', async () => {

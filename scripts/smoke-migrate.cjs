@@ -122,11 +122,22 @@ const rowByTitle = (title) => `
   const { ok, finish } = results();
   let browser;
   let limited = false; // stage 1 until we say otherwise
+  let hostGone = false; // the audio host, for playing what was downloaded
   try {
     await waitServer(ORIGIN + '/');
     browser = await puppeteer.launch(launchOptions());
     const page = await browser.newPage();
     await page.setViewport({ width: 480, height: 900 });
+
+    // The app's player is not in the document, so it is caught being made.
+    await page.evaluateOnNewDocument(() => {
+      const Real = window.Audio;
+      window.Audio = function (...args) {
+        const el = new Real(...args);
+        window.player ??= el;
+        return el;
+      };
+    });
 
     const body = xml();
     await page.setRequestInterception(true);
@@ -149,7 +160,9 @@ const rowByTitle = (title) => `
             .respond({ status: 200, contentType: 'application/rss+xml', headers: CORS, body })
             .catch(() => {});
         }
-        if (u.includes('cdn.example.com')) return respondAudio(req);
+        if (new URL(u).hostname === 'cdn.example.com') {
+          return hostGone ? req.abort('failed').catch(() => {}) : respondAudio(req);
+        }
         return req.continue().catch(() => {});
       } catch {
         /* the page moved on */
@@ -366,13 +379,17 @@ const rowByTitle = (title) => `
 
     // The downloaded copy has to be playable, not merely badged: the Cache API
     // entry was re-keyed too, and a stale key reads as a download with no file.
+    // Read from the player itself: the dock still shows the time of the episode
+    // before while this one is looked up, which would pass for playback. And the
+    // host is gone by now, or the stream would pass for the download.
+    hostGone = true;
     await page.evaluate(`${rowByTitle('One')}.querySelector('.ep-open').click()`);
     const offlinePlays = await page
       .waitForFunction(
         () => {
-          const el = document.getElementById('miniScrub');
-          const txt = el?.getAttribute('aria-valuetext') || '';
-          return /^0:0[1-9]|^0:[1-9]/.test(txt);
+          if (!/\bOne\b/.test(document.getElementById('miniTitle')?.textContent || '')) return false;
+          const p = window.player;
+          return p.src.startsWith('blob:') && !p.paused && p.currentTime > 1;
         },
         { timeout: 30000, polling: 500 },
       )

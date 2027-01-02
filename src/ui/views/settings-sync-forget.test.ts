@@ -5,7 +5,8 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../confirm', () => ({ confirmDialog: async () => true }));
+const confirmed = vi.hoisted(() => vi.fn(async (_key: string) => true));
+vi.mock('../confirm', () => ({ confirmDialog: confirmed }));
 const said = vi.hoisted(() => vi.fn());
 vi.mock('../toast', () => ({ toast: said }));
 const forget = vi.hoisted(() => vi.fn(async () => true));
@@ -76,5 +77,21 @@ describe('server data deleted from another device', () => {
     document.getElementById('btnSyncLinkGo')?.click();
     await settle();
     expect(said).not.toHaveBeenCalledWith(t('toast_sync_linked'));
+  });
+});
+
+describe('stopping sync on this device', () => {
+  it('asks first, because the pairing code goes with it', async () => {
+    const paired = { linked: true, code: 'ABCD', lastSyncAt: 0, status: 'ok' } as const;
+    syncState.set(paired);
+    confirmed.mockResolvedValueOnce(false);
+    document.getElementById('btnSyncUnlink')?.click();
+    await settle();
+    expect(confirmed).toHaveBeenCalledWith('confirm_sync_stop');
+    expect(syncState().linked).toBe(true);
+
+    document.getElementById('btnSyncUnlink')?.click();
+    await settle();
+    expect(syncState().linked).toBe(false);
   });
 });

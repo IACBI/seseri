@@ -17,6 +17,31 @@ afterEach(() => {
   settings.set({ ...DEFAULT_SETTINGS });
 });
 
+describe('a Worker that has had enough for the minute', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['as long as it asks', { 'retry-after': '20' }, 20_000],
+    ['for a minute when it does not say', {}, 60_000],
+    ['never for longer than a minute and a half', { 'retry-after': '86400' }, 90_000],
+  ])('is left alone %s', async (_name, headers: Record<string, string>, ms) => {
+    vi.stubEnv('VITE_API_BASE', 'https://api.test');
+    vi.resetModules();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const chain = await import('./proxy-chain');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429, headers })));
+
+    expect(chain.workerBusyMs()).toBe(0);
+    await expect(chain.fetchTextProxied('https://example.com/feed')).rejects.toThrow();
+    expect(chain.workerBusyMs()).toBe(ms);
+    vi.setSystemTime(Date.now() + ms);
+    expect(chain.workerBusyMs()).toBe(0);
+  });
+});
+
 describe('fetchTextProxied', () => {
   it('returns the first proxy that answers with a body', async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {

@@ -11,7 +11,7 @@ import type { FeedRequest, SearchResult } from '../../feeds/types';
 import type { LangKey } from '../../i18n/types';
 import { searchPodcasts } from '../../feeds/itunes';
 import { TOPIC_KEYS, topicShows } from '../../feeds/topics';
-import { parseDirectInput } from '../../feeds/input-parse';
+import { isUnsupportedAddress, parseDirectInput } from '../../feeds/input-parse';
 import { currentLang, t } from '../../i18n';
 import { artTile, ROW_ART_PX } from '../art-tile';
 import { errorText } from '../error-text';
@@ -79,8 +79,6 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   }
 
   let searchAbort: AbortController | null = null;
-  // The row the user activated to open a feed — restored on back navigation.
-  let lastFocusedRow: HTMLElement | null = null;
 
   /**
    * The topic the reader last looked at, and what it found.
@@ -121,14 +119,10 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       ),
       opts.count ? h('div', { className: 'row-meta' }, opts.count) : null,
     );
-    row.addEventListener('click', () => {
-      lastFocusedRow = row;
-      opts.onOpen();
-    });
+    row.addEventListener('click', opts.onOpen);
     row.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      lastFocusedRow = row;
       opts.onOpen();
     });
     return row;
@@ -144,7 +138,10 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     const box = h('div');
     box.append(h('div', { className: 'search-hint' }, t('sec_browse')));
 
-    const chips = h('div', { className: 'topic-row', attrs: { role: 'group' } });
+    const chips = h('div', {
+      className: 'topic-row',
+      attrs: { role: 'group', 'aria-label': t('sec_browse') },
+    });
     for (const key of TOPIC_KEYS) {
       const on = key === openTopic;
       chips.append(
@@ -155,7 +152,12 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
             type: 'button',
             dataset: { act: key },
             attrs: { 'aria-pressed': String(on) },
-            on: { click: () => openTopicNamed(key) },
+            on: {
+              click: () => {
+                leaveSearch();
+                openTopicNamed(key);
+              },
+            },
           },
           t(key),
         ),
@@ -238,7 +240,19 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       topicCache.clear();
       openTopic = null;
     }
-    renderTopics();
+    // A topic that never loaded has nothing to show but its chip.
+    if (openTopic && !topicCache.has(t(openTopic))) openTopicNamed(openTopic);
+    else renderTopics();
+  }
+
+  /**
+   * As clearing the box by hand does: a search still in flight would otherwise
+   * settle later and write its empty or error state over the topic.
+   */
+  function leaveSearch(): void {
+    input.value = '';
+    searchAbort?.abort();
+    idle();
   }
 
   /** The search box is ready again: button live, list no longer busy. */
@@ -253,6 +267,21 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
     if (!raw) return;
 
     searchAbort?.abort();
+    if (isUnsupportedAddress(raw)) {
+      idle();
+      announce('');
+      list.replaceChildren(stateBox('error', t('err_address')));
+      return;
+    }
+    // An Apple id or a feed address opens directly: nothing is searched for.
+    const direct = parseDirectInput(raw);
+    if (direct) {
+      idle();
+      announce('');
+      list.replaceChildren(); // the address stays, for correcting a typo
+      deps.openFeed(direct);
+      return;
+    }
     const ctrl = new AbortController();
     searchAbort = ctrl;
     const signal = ctrl.signal;
@@ -274,16 +303,6 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
       () => list.replaceChildren(stateBox('loading', t('searching'))),
       () => btn,
     );
-
-    // Direct input: Apple id / RSS URL
-    const direct = parseDirectInput(raw);
-    if (direct) {
-      clearTimeout(searchTimeout);
-      idle();
-      list.replaceChildren();
-      deps.openFeed(direct);
-      return;
-    }
 
     const podsBox = h('div');
     let podsDone = false;
@@ -361,27 +380,14 @@ export function initSearchView(deps: SearchViewDeps): SearchView {
   const view: SearchView = {
     name: 'search',
     showTopic(key) {
-      input.value = '';
-      // As clearing the box by hand does: a search still in flight would
-      // otherwise settle later and write its empty or error state over the topic.
-      searchAbort?.abort();
-      idle();
+      leaveSearch();
       showBrowse();
       // openTopicNamed toggles, and a second tap on the same chip closes it.
       if (openTopic !== key) openTopicNamed(key);
     },
     el,
-    /**
-     * Coming back from a feed lands on the row that opened it rather than the
-     * search box, so the keyboard position is not lost. This used to be a
-     * separate `restoreFocus()` that nothing ever called; folding it into the
-     * focus target the view registry already consults makes it actually run.
-     */
-    focusTarget() {
-      const row = lastFocusedRow?.isConnected ? lastFocusedRow : null;
-      lastFocusedRow = null;
-      return row ?? input;
-    },
+    /** Back is the registry's: it puts the focus on the row that was opened. */
+    focusTarget: () => input,
     onShow() {
       if (!input.value.trim()) showBrowse();
     },

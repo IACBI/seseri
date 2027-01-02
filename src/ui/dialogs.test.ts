@@ -72,7 +72,7 @@ describe('confirmDialog', () => {
 
 describe('numberPrompt', () => {
   const box = (): HTMLInputElement => el<HTMLInputElement>('#numPromptInput');
-  const ok = (): HTMLButtonElement => el<HTMLButtonElement>('.num-prompt .primary');
+  const ok = (): HTMLButtonElement => el<HTMLButtonElement>('.num-prompt .btn-primary');
   const dialog = (): HTMLDialogElement => el<HTMLDialogElement>('.num-prompt');
 
   it('does not take an emptied box for the smallest number', async () => {
@@ -85,6 +85,11 @@ describe('numberPrompt', () => {
     expect(answer).not.toHaveBeenCalled();
     expect(dialog().open).toBe(true);
     expect(box().getAttribute('aria-invalid')).toBe('true');
+    // Says what is wrong, where a screen reader and the eye both find it.
+    const error = document.getElementById(box().getAttribute('aria-describedby') ?? '');
+    expect(error?.textContent).toBe('Enter a number from 1 to 600.');
+    box().dispatchEvent(new Event('input'));
+    expect(error?.textContent).toBe('');
 
     box().value = '20';
     ok().click();

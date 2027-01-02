@@ -22,12 +22,13 @@
  *   - The feed keeps its Apple identity (`meta.id` stays the numeric id), so
  *     subscriptions, the last-played pointer, the feed cache key and queued
  *     items all keep working. Only the per-episode ids move.
- *   - It only runs when Apple admits the list is short, so a show whose whole
- *     archive fits in the lookup response costs no extra request.
+ *   - It only replaces Apple's list when the feed's own is longer. Where Apple
+ *     already returned everything, the feed is read for the show's extras only
+ *     (see `resolve.ts`).
  */
 
 import type { Episode } from './types';
-import { remapDownload } from '../player/offline';
+import { episodeIdOf, ownedBy, remapDownload } from '../player/offline';
 import { listDownloads } from '../storage/db';
 import { remapPlayedIds } from '../storage/played';
 import { remapLastPlayed, remapProgressIds } from '../storage/progress';
@@ -68,7 +69,9 @@ export type IdPair = readonly [from: string, to: string];
 
 /**
  * Episode id pairs to migrate: Apple's id → the feed's id, for every episode
- * both lists describe. Pairs where the id is unchanged are left out.
+ * both lists describe. Pairs where the id is unchanged are left out, and so is
+ * one whose id names a different episode in the other list: these run again on
+ * every open, and would then move that episode's history as well.
  */
 export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly Episode[]): IdPair[] {
   const byAudio = new Map<string, string>();
@@ -80,6 +83,8 @@ export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly E
     if (key && id && !byAudio.has(key)) byAudio.set(key, id);
   }
 
+  const appleIds = new Set(apple.map((ep) => String(ep.trackId ?? '')));
+  const archiveIds = new Set(archive.map((ep) => String(ep.trackId ?? '')));
   const applePaths = solePaths(apple);
   const archivePaths = solePaths(archive);
   const pairs: IdPair[] = [];
@@ -91,6 +96,7 @@ export function buildEpisodeRemap(apple: readonly Episode[], archive: readonly E
     const short = archivePaths.get(path) ? applePaths.get(path) : undefined;
     const from = byAudio.get(key) ?? (short ? byAudio.get(short) : undefined);
     if (!from || !to || from === to || seen.has(from)) continue;
+    if (appleIds.has(to) || archiveIds.has(from)) continue;
     seen.add(from);
     pairs.push([from, to]);
   }
@@ -137,9 +143,11 @@ export async function applyEpisodeRemap(
 
   // Listed once: asking `remapDownload` about every pair is an IndexedDB read
   // each, on every open of a show, to learn that most were never downloaded.
-  const downloaded = new Set((await listDownloads()).map((d) => d.id));
+  const downloaded = new Set(
+    (await listDownloads()).filter((d) => ownedBy(d, feedId)).map(episodeIdOf),
+  );
   for (const [from, to] of pairs) {
-    if (downloaded.has(from) && (await remapDownload(from, to))) report.downloads++;
+    if (downloaded.has(from) && (await remapDownload(from, to, feedId))) report.downloads++;
   }
   return report;
 }

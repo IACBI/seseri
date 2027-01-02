@@ -69,7 +69,12 @@ function fakeBlob(shape: Shape, size = SIZE): unknown {
   };
 }
 
-const SRC = { id: 'ep-1', url: 'https://cdn.example/ep1.mp3' };
+const SRC = {
+  id: 'feed-1 ep-1',
+  episodeId: 'ep-1',
+  feedId: 'feed-1',
+  url: 'https://cdn.example/ep1.mp3',
+};
 const FINAL = 'https://edge.example/ep1.mp3';
 
 /** A host that answers the probe with a length and every Range with a 206. */

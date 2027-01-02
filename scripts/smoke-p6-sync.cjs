@@ -37,7 +37,8 @@ const LOOKUP = {
 // ── the fake sync backend, shared by both contexts ───────────────────
 const rows = new Map(); // syncId -> { rev, blob: Buffer }
 const wire = { gets: 0, puts: 0, conflicts: 0, bodies: [], urls: [] };
-let forceConflictOnce = false;
+/** Refuse pushes as if another device got in first: the next one, or every one. */
+let refuse = null;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -81,8 +82,8 @@ function syncApi(req, res, body) {
     const current = row ? row.rev : 0;
     // Real compare-and-set, plus a one-shot forced conflict so the client's 409
     // recovery path is actually exercised.
-    if (forceConflictOnce || want !== current) {
-      forceConflictOnce = false;
+    if (refuse || want !== current) {
+      if (refuse === 'next') refuse = null;
       wire.conflicts++;
       if (!row) return send(400, { 'content-type': 'application/json' }, '{"error":"bad if-match"}');
       return send(409, { 'content-type': 'application/octet-stream', etag: `"${row.rev}"`, 'x-sync-conflict': '1' }, row.blob);
@@ -364,11 +365,37 @@ async function scrubSeconds(page, minSeconds = 0) {
     ok('unsubscribe propagates and stays gone', !!favsA && !favsA.includes('777000111'), `A_at=${atA} A_rm=${rmA} B_rm=${rmB}`);
 
     // ── the stale-push path ──────────────────────────────────────────
+    // A device with nothing new pushes nothing, so it needs a change to push,
+    // and that change has to come out the other side of the conflict. Leaving
+    // the page pushes it too, where a refusal is not worked out but left for
+    // later, so everything is refused until the button is about to be pressed.
     const beforeConflict = await progOf(a, '111');
-    forceConflictOnce = true;
+    await a.goto(`${ORIGIN}/?podcast=777000111`, { waitUntil: 'networkidle2' });
+    await a.waitForSelector('.ep-played-btn', { timeout: 15000 });
+    const marksBefore = Object.keys(JSON.parse((await store(a, 'pp_played')) || '{}'));
+    refuse = 'all';
+    await a.evaluate(() => document.querySelector('.ep-played-btn:not(.done)').click());
+    await a.waitForFunction(
+      (n) => Object.keys(JSON.parse(localStorage.getItem('pp_played') || '{}')).length > n,
+      { timeout: 8000 },
+      marksBefore.length,
+    );
+    const marked = Object.keys(JSON.parse(await store(a, 'pp_played'))).find((id) => !marksBefore.includes(id));
+    await openSettings(a);
+    await new Promise((r) => setTimeout(r, 1500)); // the sync on start, refused as well
+    const refusedBefore = wire.conflicts;
+    const putsBefore = wire.puts;
+    refuse = 'next';
     await syncNow(a);
+    const metOnce = wire.conflicts === refusedBefore + 1 && wire.puts === putsBefore + 2;
+    await syncNow(b);
     const afterConflict = await progOf(a, '111');
-    ok('a stale push recovers without losing ground', wire.conflicts >= 1 && afterConflict >= beforeConflict, `conflicts=${wire.conflicts} ${beforeConflict}→${afterConflict}`);
+    const markOnB = !!JSON.parse((await store(b, 'pp_played')) || '{}')[marked];
+    ok(
+      'a stale push recovers without losing ground',
+      metOnce && afterConflict >= beforeConflict && markOnB,
+      `refused ${wire.conflicts - refusedBefore} of ${wire.puts - putsBefore} ${beforeConflict}→${afterConflict} mark ${marked} on B=${markOnB}`,
+    );
 
     // ── the end-to-end encryption claim ──────────────────────────────
     const leaks = [];
@@ -386,7 +413,9 @@ async function scrubSeconds(page, minSeconds = 0) {
     // ── unlinking is local only ──────────────────────────────────────
     await openSettings(b);
     await b.click('#btnSyncUnlink');
-    await new Promise((r) => setTimeout(r, 300));
+    await b.waitForSelector('.confirm-ok', { timeout: 8000 });
+    await b.click('.confirm-ok');
+    await b.waitForFunction(() => !document.querySelector('.confirm-dialog[open]'), { timeout: 8000 });
     const stillHasData = await progOf(b, '111');
     ok('unlinking keeps local data', (await store(b, 'pp_sync')) === null && stillHasData !== null, `t=${stillHasData}`);
 

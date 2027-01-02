@@ -70,7 +70,7 @@ describe('a new-episode row', () => {
 });
 
 describe('keyboard focus on Home', () => {
-  it('moves to the next row when one is dismissed, and to the heading after the last', async () => {
+  it('moves to the next row when one is dismissed, and to the search button after the last', async () => {
     const dismiss = async (): Promise<void> => {
       q('.home-new-x').focus();
       q('.home-new-x').click();
@@ -81,7 +81,19 @@ describe('keyboard focus on Home', () => {
     expect(document.querySelectorAll('.home-new-row')).toHaveLength(1);
     expect(document.activeElement).toBe(q('.home-new-x'));
     await dismiss();
-    expect(document.activeElement).toBe(q('.home-wordmark'));
+    expect(document.activeElement).toBe(q('.home-first-cta'));
+  });
+
+  it('stays on the search button when an empty Home is drawn again', async () => {
+    inbox.set([]);
+    view.el.hidden = false;
+    await settle();
+    q('.home-first-cta').focus();
+    const stale = document.activeElement;
+    view.refresh();
+    await settle();
+    expect(stale?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(q('.home-first-cta'));
   });
 
   it('survives the render that follows coming back to the view', async () => {

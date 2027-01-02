@@ -52,6 +52,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('gives up on an Apple that never answers', async () => {
+  vi.stubEnv('VITE_API_BASE', '');
+  vi.resetModules();
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        }),
+    ),
+  );
+  const { itunesFetch } = await import('./proxy-chain');
+  const outcome = itunesFetch(LOOKUP).then(
+    () => 'answered',
+    () => 'gave up',
+  );
+  await vi.advanceTimersByTimeAsync(60_000);
+  vi.useRealTimers();
+  await expect(Promise.race([outcome, Promise.resolve('still waiting')])).resolves.toBe('gave up');
+});
+
 describe('itunesFetch and an Apple that refuses the Worker', () => {
   it.each([403, 429])('skips the Worker after it reports upstream %s', async (status) => {
     const calls = network(() => refused(status));
@@ -112,4 +135,29 @@ describe('itunesFetch and an Apple that refuses the Worker', () => {
     await itunesFetch(LOOKUP);
     expect(calls).toEqual({ worker: 2, apple: 0 });
   });
+});
+
+it('asks Apple directly when the Worker does not answer, in time for the page', async () => {
+  const { itunesFetch } = await load();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        new URL(String(input)).origin === API
+          ? new Promise((_, reject) =>
+              init?.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              ),
+            )
+          : Promise.resolve(Response.json(APPLE)),
+      ),
+    );
+    const answer = itunesFetch(LOOKUP);
+    // A page gives the whole lookup ten seconds.
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(answer).resolves.toEqual(APPLE);
+  } finally {
+    vi.useRealTimers();
+  }
 });

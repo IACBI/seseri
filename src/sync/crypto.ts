@@ -80,7 +80,7 @@ async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuf
  * code controls what is inside. A real payload is a few hundred kilobytes of
  * JSON at the very most.
  */
-export const MAX_PLAINTEXT_BYTES = 1024 * 1024;
+const MAX_PLAINTEXT_BYTES = 1024 * 1024;
 
 async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -134,6 +134,15 @@ export async function sealPayload(
   out.set(iv, 1);
   out.set(ct, 1 + IV_BYTES);
   return out;
+}
+
+/**
+ * Whether `openPayload` would take this payload back. Compressed, one it
+ * refuses can still be small enough to store, and then no device could read
+ * the row again.
+ */
+export function fitsPlaintext(payload: SyncPayload): boolean {
+  return enc.encode(JSON.stringify(payload)).byteLength <= MAX_PLAINTEXT_BYTES;
 }
 
 /**

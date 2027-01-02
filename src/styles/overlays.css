@@ -4,7 +4,7 @@
 /* ─ Toast ─ */
 .toast-host {
   position: fixed;
-  inset-block-end: calc(var(--tabbar-h) + var(--mini-h) + env(safe-area-inset-bottom, 0px) + var(--s-4));
+  inset-block-end: calc(var(--tabbar-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px) + var(--s-4));
   inset-inline: 0;
   display: flex;
   flex-direction: column;
@@ -14,7 +14,7 @@
   pointer-events: none;
 }
 @media (min-width: 900px) {
-  .toast-host { inset-block-end: calc(var(--mini-h) + var(--s-5)); }
+  .toast-host { inset-block-end: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + var(--s-5)); }
 }
 /* The sheet covers the tab bar and dock these offsets clear, so with it open
    a toast would sit over the queue and show-notes controls. Under the sheet's
@@ -27,9 +27,8 @@ body:has(.np-sheet.open) .toast-host {
   max-width: min(420px, calc(100vw - 32px));
   padding: var(--s-3) var(--s-4);
   border-radius: var(--r-sm);
-  background: var(--glass);
-  backdrop-filter: blur(14px);
-  border: 1px solid var(--hairline);
+  background: var(--surface2);
+  border: 1px solid var(--border2);
   box-shadow: var(--shadow-md);
   color: var(--text);
   font-size: var(--fs-md);
@@ -38,25 +37,26 @@ body:has(.np-sheet.open) .toast-host {
   transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out);
 }
 .toast.show { opacity: 1; transform: none; }
-.toast-error { border-color: color-mix(in srgb, var(--red) 40%, transparent); color: var(--red); }
+.toast-error { border-color: var(--red); color: var(--red); }
 
 /* ─ Confirm dialog ─ */
 .confirm-dialog {
   margin: auto;
   inline-size: min(380px, calc(100vw - 40px));
   padding: var(--s-5);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border2);
   border-radius: var(--r-lg);
   background: var(--bg2);
   color: var(--text);
   box-shadow: var(--shadow-lg);
   opacity: 0;
-  transform: translateY(10px) scale(0.98);
-  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+  transform: translateY(8px);
+  transition: opacity var(--d-fast) var(--ease-out), transform var(--d-fast) var(--ease-out);
 }
 .confirm-dialog.open { opacity: 1; transform: none; }
-.confirm-dialog::backdrop { background: rgba(0,0,0,0.55); backdrop-filter: blur(2px); }
-.confirm-title { font-size: var(--fs-lg); margin-block-end: var(--s-3); }
+/* The fallback is for browsers whose ::backdrop does not see the root's tokens. */
+.confirm-dialog::backdrop { background: var(--scrim, rgba(8,6,4,0.62)); }
+.confirm-title { font-size: var(--fs-xl); line-height: 1.2; margin-block-end: var(--s-3); }
 .confirm-msg { color: var(--text2); font-size: var(--fs-md); line-height: 1.55; margin-block-end: var(--s-5); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s-3); }
 
@@ -77,7 +77,7 @@ body:has(.np-sheet.open) .toast-host {
   justify-self: start;
   padding: 2px var(--s-2);
   border: 1px solid var(--border2);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-mono);
@@ -95,10 +95,11 @@ body:has(.np-sheet.open) .toast-host {
 }
 .num-prompt-input {
   inline-size: 100%;
-  margin-block-end: var(--s-5);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+.num-prompt .confirm-actions { margin-block-start: var(--s-5); }
 
 /* Show intro/outro skip: two labelled selects in the confirm dialog's shell. */
 .trim-row {
@@ -128,7 +129,6 @@ body:has(.np-sheet.open) .toast-host {
   background: color-mix(in srgb, var(--yellow) 10%, var(--bg2));
   border-block-end: 1px solid color-mix(in srgb, var(--yellow) 25%, transparent);
 }
-.offline-banner[hidden] { display: none; }
 
 /* ─ Now Playing sheet chrome (contents in views/now-playing.css) ─
    Full-screen at every size. On a laptop it used to open as a panel pinned to
@@ -203,7 +203,7 @@ body:has(.np-sheet.open) .toast-host {
 }
 /* The armed state of the two-tap wipe: unmistakable, no animation needed so
    prefers-reduced-motion has nothing to suppress. */
-.fatal-actions .s-btn.danger.armed {
+.fatal-actions .btn-danger.armed {
   background: color-mix(in srgb, var(--red) 18%, var(--surface));
   border-color: var(--red);
 }

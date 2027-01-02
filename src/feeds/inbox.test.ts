@@ -11,7 +11,7 @@
  *   - A feed must not re-announce what it already announced. The sweep runs on
  *     every app open and on every return to the foreground.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Episode, ResolvedFeed, Subscription } from './types';
 
 const resolveFeed = vi.hoisted(() => vi.fn());
@@ -19,7 +19,7 @@ const putCachedFeed = vi.hoisted(() => vi.fn(async (_feed: ResolvedFeed) => unde
 const getCachedFeed = vi.hoisted(() =>
   vi.fn(async (_id: string): Promise<{ feed: ResolvedFeed } | undefined> => undefined),
 );
-const startDownload = vi.hoisted(() => vi.fn(async () => 'ok'));
+const startDownload = vi.hoisted(() => vi.fn(async (_ep: unknown, _feedId: string) => 'ok'));
 
 vi.mock('./resolve', () => ({ resolveFeed }));
 vi.mock('../storage/db', () => ({
@@ -28,10 +28,16 @@ vi.mock('../storage/db', () => ({
   listDownloads: async () => [],
 }));
 vi.mock('../player/download-jobs', () => ({ startDownload }));
+let busyMs = 0;
+vi.mock('./proxy-chain', async (original) => ({
+  ...(await original<typeof import('./proxy-chain')>()),
+  workerBusyMs: () => busyMs,
+}));
 
 import {
   CHECK_EVERY_MS,
   applyAppBadge,
+  autoDownloadsSettled,
   clearInbox,
   dismissInboxItem,
   inbox,
@@ -46,6 +52,7 @@ import { applyLang } from '../i18n';
 import { loadPlayed, markPlayed } from '../storage/played';
 import { loadProgress } from '../storage/progress';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
+import { subscriptions } from '../storage/subscriptions';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -244,6 +251,163 @@ describe('failures are not news', () => {
   });
 });
 
+describe('a sweep the Worker has told to slow down', () => {
+  afterEach(() => {
+    busyMs = 0;
+    vi.useRealTimers();
+  });
+
+  it('waits and asks again instead of calling the rest unreachable', async () => {
+    vi.useFakeTimers();
+    resolveFeed.mockImplementationOnce(async () => {
+      busyMs = 30_000;
+      throw new Error('fetch failed');
+    });
+    resolveFeed.mockResolvedValue(feed('f1', episodes(2)));
+
+    const sweep = sweepSubscriptions([sub('f1')], { now: NOW });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(resolveFeed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await sweep).toMatchObject({ checked: 1, failed: 0 });
+    expect(resolveFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds the other shows too, not only the one that was refused', async () => {
+    vi.useFakeTimers();
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      // Refused by the Worker, and answered by another route all the same.
+      if (req.id === '1') busyMs = 30_000;
+      return feed(req.id, episodes(1));
+    });
+    const ids = ['1', '2', '3', '4', '5', '6'];
+    const sweep = sweepSubscriptions(ids.map((id) => sub(id)), { now: NOW });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(resolveFeed.mock.calls.length).toBeLessThanOrEqual(3);
+    busyMs = 0;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await sweep).checked).toBe(6);
+  });
+
+  it('asks a second time only', async () => {
+    vi.useFakeTimers();
+    busyMs = 30_000;
+    resolveFeed.mockRejectedValue(new Error('fetch failed'));
+    const sweep = sweepSubscriptions([sub('f1')], { now: NOW });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await sweep).toMatchObject({ checked: 0, failed: 1 });
+    expect(resolveFeed).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a show that is no longer followed', () => {
+  const grown = (): ResolvedFeed => feed('f1', [...episodes(2), ...episodes(1, 'new')]);
+
+  it('takes its news with it, and announces nothing old when followed again', async () => {
+    subscriptions.set([sub('f1'), sub('f2')]);
+    resolveFeed.mockImplementation(async (req: { id: string }) => feed(req.id, episodes(2)));
+    await sweepSubscriptions([sub('f1'), sub('f2')], { now: NOW });
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, [
+        ...episodes(2),
+        {
+          trackId: req.id + '-new',
+          trackName: 'New',
+          releaseDate: new Date(NOW).toUTCString(),
+          episodeUrl: 'https://cdn.example.com/new.mp3',
+          trackTimeMillis: 1000,
+        },
+      ]),
+    );
+    const later = NOW + CHECK_EVERY_MS + 1;
+    await sweepSubscriptions([sub('f1'), sub('f2')], { now: later });
+    expect(inbox().map((i) => i.feedId).sort()).toEqual(['f1', 'f2']);
+
+    subscriptions.set([sub('f2')]);
+    expect(inbox().map((i) => i.feedId)).toEqual(['f2']);
+
+    subscriptions.set([sub('f1'), sub('f2')]);
+    resolveFeed.mockImplementation(async () => grown());
+    await sweepSubscriptions([sub('f1')], { now: later + CHECK_EVERY_MS + 1, force: true });
+    expect(inbox().map((i) => i.feedId)).toEqual(['f2']);
+    subscriptions.set([]);
+  });
+});
+
+describe('a show unfollowed while it is being checked', () => {
+  it('stays gone, whether its answer was in yet or not', async () => {
+    const both = [sub('f1'), sub('f2')];
+    subscriptions.set(both);
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(1, req.id + '-')),
+    );
+    await sweepSubscriptions(both, { now: NOW });
+
+    let answerF2: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answerF2 = r));
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      if (req.id === 'f2') await held;
+      return feed(req.id, episodes(3, req.id + '-'));
+    });
+    const sweep = sweepSubscriptions(both, { now: NOW + CHECK_EVERY_MS + 1 });
+    await new Promise((r) => setTimeout(r, 5)); // f1 has answered, f2 has not
+    subscriptions.set([]);
+    answerF2();
+    await sweep;
+
+    expect(inbox()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('pp_feed_seen') ?? '{}')).toEqual({});
+  });
+});
+
+describe('a show unfollowed while "check now" waits for the running check', () => {
+  it('is not looked at again', async () => {
+    const both = [sub('f1'), sub('f2')];
+    subscriptions.set(both);
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    resolveFeed.mockImplementation(async (req: { id: string }) => {
+      await held;
+      return feed(req.id, episodes(1, req.id + '-'));
+    });
+    const automatic = sweepSubscriptions(both, { now: NOW });
+    const manual = sweepSubscriptions(both, { now: NOW, force: true });
+    subscriptions.set([sub('f2')]);
+    answer();
+    await Promise.all([automatic, manual]);
+
+    expect(Object.keys(JSON.parse(localStorage.getItem('pp_feed_seen') ?? '{}'))).toEqual(['f2']);
+    subscriptions.set([]);
+  });
+});
+
+describe('an automatic download waiting its turn', () => {
+  it('is not made for a show unfollowed meanwhile', async () => {
+    const both = [sub('f1'), sub('f2')];
+    settings.set({ ...settings(), autoDownload: 'always' });
+    subscriptions.set(both);
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(1, req.id + '-')),
+    );
+    await sweepSubscriptions(both, { now: NOW });
+    resolveFeed.mockImplementation(async (req: { id: string }) =>
+      feed(req.id, episodes(2, req.id + '-')),
+    );
+    const from: string[] = [];
+    startDownload.mockImplementation(async (_ep: unknown, feedId: string) => {
+      from.push(feedId);
+      subscriptions.set([sub(feedId)]); // the other one goes during this transfer
+      return 'ok';
+    });
+    await sweepSubscriptions(both, { now: NOW + CHECK_EVERY_MS + 1 });
+    await autoDownloadsSettled();
+    expect(from).toHaveLength(1);
+    subscriptions.set([]);
+    startDownload.mockImplementation(async () => 'ok');
+    settings.set({ ...DEFAULT_SETTINGS });
+  });
+});
+
 describe('what the rail shows', () => {
   it('hides an episode that has been heard, wherever it was heard', async () => {
     // The played marks sync; the inbox does not. So an episode listened to on
@@ -396,7 +560,11 @@ describe('the newest come first', () => {
 });
 
 describe('auto-download', () => {
-  const publish = (n: number): Promise<void> => publishAll({ f1: published(n) });
+  const publishSettled = async (...args: Parameters<typeof publishAll>): Promise<void> => {
+    await publishAll(...args);
+    await autoDownloadsSettled();
+  };
+  const publish = (n: number): Promise<void> => publishSettled({ f1: published(n) });
   const downloaded = (): string[] =>
     (startDownload.mock.calls as unknown as Array<[Episode, string]>).map((c) =>
       String(c[0].trackId),
@@ -431,7 +599,7 @@ describe('auto-download', () => {
 
   it('picks the newest across all shows, not show by show', async () => {
     settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
-    await publishAll({ f1: published(8, 'daily'), f2: published(1, 'weekly', 20) });
+    await publishSettled({ f1: published(8, 'daily'), f2: published(1, 'weekly', 20) });
     expect(downloaded()).toEqual(['weekly0', 'daily7', 'daily6', 'daily5', 'daily4']);
   });
 
@@ -441,7 +609,7 @@ describe('auto-download', () => {
       feed: { ...feed(id, []), serial: id === 'f1' },
     }));
     // A season at once, and one newer episode of an ordinary show.
-    await publishAll({ f1: published(8, 's'), f2: published(1, 'talk', 20) });
+    await publishSettled({ f1: published(8, 's'), f2: published(1, 'talk', 20) });
     expect(downloaded()).toEqual(['talk0', 's0', 's1', 's2', 's3']);
   });
 
@@ -451,6 +619,20 @@ describe('auto-download', () => {
     await publish(2);
     expect(startDownload).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('does not hold up the answer to "check now"', async () => {
+    settings.set({ ...DEFAULT_SETTINGS, autoDownload: 'always' });
+    let arrive = (_: string): void => undefined;
+    startDownload.mockImplementationOnce(() => new Promise((r) => (arrive = r)));
+    await publishAll({ f1: published(2) });
+
+    // The sweep is over with the first transfer still running.
+    await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(1));
+    expect(pendingInbox()).toHaveLength(2);
+    arrive('ok');
+    await autoDownloadsSettled();
+    expect(startDownload).toHaveBeenCalledTimes(2);
   });
 
   it('still records what it found when a download fails', async () => {

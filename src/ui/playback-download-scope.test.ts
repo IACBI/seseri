@@ -2,9 +2,9 @@
 /**
  * Downloads belong to the feed they came from.
  *
- * They are stored under the episode id alone, and an RSS id is whatever the
- * publisher wrote in `<guid>`. A feed that copied another show's guid therefore
- * had its audio played, and badged as downloaded, under that other show.
+ * An RSS episode id is whatever the publisher wrote in `<guid>`. A feed that
+ * copied another show's guid therefore had its audio played, and badged as
+ * downloaded, under that other show.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DownloadRecord } from '../storage/db';
@@ -23,6 +23,7 @@ vi.mock('../storage/db', async (original) => ({
 
 import { audio } from '../player/engine';
 import { playing } from '../player/session';
+import { removeDownload } from '../player/offline';
 import { DEFAULT_SETTINGS, settings } from '../state/settings';
 import { loadPlayed } from '../storage/played';
 import { createPlaybackController } from './playback-controller';
@@ -114,5 +115,35 @@ describe('a download saved from another feed under the same id', () => {
     ctl.togglePlayed(1);
     await waitFor(() => !records.has('own'), 'the played copy to be deleted');
     expect(records.has('copied')).toBe(true);
+  });
+});
+
+describe('the list on screen', () => {
+  it('follows a copy deleted somewhere else', async () => {
+    const ctl = await open();
+    ctl.setFilterMode('downloaded');
+    expect(ctl.session().filtered.map((e) => e.trackId)).toEqual(['own']);
+
+    await removeDownload('own', 'rss:' + FEED);
+    await waitFor(() => ctl.session().downloadedIds.size === 0, 'the list to notice');
+    expect(ctl.session().filtered).toEqual([]);
+  });
+
+  it('still offers a saved episode the publisher has taken down', async () => {
+    const episode = {
+      trackId: 'pulled',
+      trackName: 'Pulled',
+      releaseDate: '2024-01-03T00:00:00Z',
+      episodeUrl: 'https://cdn.example.com/pulled.mp3',
+      trackTimeMillis: 0,
+    };
+    records.set('pulled', { ...record('pulled', 'rss:' + FEED), episode });
+    const ctl = createPlaybackController();
+    ctl.openFeed({ kind: 'rss', url: FEED });
+    await waitFor(() => ctl.session().filtered.length === 3, 'the saved episode to be listed');
+
+    ctl.playEpisode(2, false);
+    await waitFor(() => audio.src.startsWith('blob:'), 'the saved copy');
+    expect(playing()?.trackId).toBe('pulled');
   });
 });

@@ -18,9 +18,13 @@ vi.mock('../storage/db', () => ({
 // Never hit the network for YT resolution — offline tests supply direct URLs.
 
 import {
+  STALL_MS,
+  discardPrefetched,
   downloadOffline,
+  downloadsRevision,
   isDownloaded,
   mayBeAudio,
+  offlineAudioBlob,
   offlineAudioUrl,
   remapDownload,
   removeDownload,
@@ -348,7 +352,11 @@ describe('remapDownload', () => {
     await remapDownload('1001', 'guid-a');
     const after = [...store.values()][0] as Record<string, unknown>;
 
-    expect(after).toEqual({ ...before, id: 'guid-a' });
+    expect(after).toEqual({
+      ...before,
+      id: 'guid-a',
+      episode: { ...(before.episode as Episode), trackId: 'guid-a' },
+    });
   });
 
   it('does nothing for an episode that was never downloaded', async () => {
@@ -406,4 +414,254 @@ describe('mayBeAudio', () => {
   ])('%s → %s', (type, expected) => {
     expect(mayBeAudio(type)).toBe(expected);
   });
+});
+
+describe('two shows that use the same episode id', () => {
+  const A = makeEpisode('ep-1', 'https://a.example.com/1.mp3');
+  const B = makeEpisode('ep-1', 'https://b.example.com/1.mp3');
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => new FakeResponse(url) as unknown as Response),
+    );
+    // The body is not a stream here, so what is stored is the response itself.
+    vi.stubGlobal(
+      'Response',
+      class extends FakeResponse {
+        constructor(_body?: unknown, init?: { headers?: Record<string, string> }) {
+          super(vi.mocked(fetch).mock.calls.at(-1)?.[0], init);
+        }
+      } as unknown as typeof Response,
+    );
+  });
+
+  it('keep a copy each', async () => {
+    expect(await downloadOffline(A, 'feed-a')).toBe('ok');
+    expect(await downloadOffline(B, 'feed-b')).toBe('ok');
+
+    expect(store.size).toBe(2);
+    expect(await offlineAudioBlob('ep-1', 'feed-a')).toBe('https://a.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-c')).toBeNull();
+  });
+
+  it('keep a copy each when both are saved at once', async () => {
+    await Promise.all([downloadOffline(A, 'feed-a'), downloadOffline(B, 'feed-b')]);
+
+    expect(store.size).toBe(2);
+    expect(await isDownloaded('ep-1', 'feed-a')).toBe(true);
+    expect(await isDownloaded('ep-1', 'feed-b')).toBe(true);
+  });
+
+  it('lose only the copy that is deleted', async () => {
+    await downloadOffline(A, 'feed-a');
+    await downloadOffline(B, 'feed-b');
+
+    await removeDownload('ep-1', 'feed-a');
+    expect(await isDownloaded('ep-1', 'feed-a')).toBe(false);
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+
+    await removeDownload('ep-1', 'feed-c');
+    expect(await isDownloaded('ep-1', 'feed-b')).toBe(true);
+  });
+
+  it('move only their own copy when one of them renames its episodes', async () => {
+    await downloadOffline(A, 'feed-a');
+    await downloadOffline(B, 'feed-b');
+
+    expect(await remapDownload('ep-1', 'new', 'feed-b')).toBe(true);
+    expect(await offlineAudioBlob('new', 'feed-b')).toBe('https://b.example.com/1.mp3');
+    expect(await isDownloaded('ep-1', 'feed-b')).toBe(false);
+    expect(await offlineAudioBlob('ep-1', 'feed-a')).toBe('https://a.example.com/1.mp3');
+  });
+});
+
+describe('a download racing something else', () => {
+  const from = (host: string): Episode => makeEpisode('ep-1', `https://${host}.example.com/1.mp3`);
+  /** Stores the address as the audio, so a copy says whose it is. */
+  function audioIsItsAddress(): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => new FakeResponse(url) as unknown as Response),
+    );
+    vi.stubGlobal(
+      'Response',
+      class extends FakeResponse {
+        constructor(_body?: unknown, init?: { headers?: Record<string, string> }) {
+          super(vi.mocked(fetch).mock.calls.at(-1)?.[0], init);
+        }
+      } as unknown as typeof Response,
+    );
+  }
+
+  /** One lock per name, first come first served, as browsers have and older Nodes do not. */
+  function installLocks(): void {
+    const last = new Map<string, Promise<unknown>>();
+    const request = (
+      name: string,
+      { signal }: { signal?: AbortSignal },
+      run: () => Promise<unknown>,
+    ): Promise<unknown> => {
+      const before = last.get(name) ?? Promise.resolve();
+      const granted = new Promise<void>((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+        void before.then(() => resolve());
+      });
+      const done = granted.then(run);
+      last.set(name, Promise.allSettled([before, done]));
+      return done;
+    };
+    vi.stubGlobal('navigator', { locks: { request } });
+  }
+  beforeEach(installLocks);
+
+  it('can be called off while another tab is still fetching the same one', async () => {
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    let answer: (res: Response) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const theirs = otherTab.downloadOffline(from('a'), 'feed-a');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const stop = new AbortController();
+    const ours = downloadOffline(from('a'), 'feed-a', { signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 5));
+    stop.abort();
+    expect(await ours).toBe('aborted');
+
+    answer(new FakeResponse() as unknown as Response);
+    expect(await theirs).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails like any other where the browser refuses the lock', async () => {
+    const request = (): Promise<never> => Promise.reject(new DOMException('', 'SecurityError'));
+    vi.stubGlobal('navigator', { locks: { request } });
+    expect(await downloadOffline(from('a'), 'feed-a')).toBe('failed');
+  });
+
+  it('does not take the key another tab is writing for another show', async () => {
+    audioIsItsAddress();
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    await Promise.all([
+      downloadOffline(from('a'), 'feed-a'),
+      otherTab.downloadOffline(from('b'), 'feed-b'),
+    ]);
+
+    expect(store.size).toBe(2);
+    expect(await offlineAudioBlob('ep-1', 'feed-a')).toBe('https://a.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+  });
+
+  it('is fetched once when two tabs ask for the same one', async () => {
+    vi.resetModules();
+    const otherTab = await import('./offline');
+    const outcomes = await Promise.all([
+      downloadOffline(from('a'), 'feed-a'),
+      otherTab.downloadOffline(from('a'), 'feed-a'),
+    ]);
+    expect(outcomes).toEqual(['ok', 'ok']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when it is called off at any point before the request', async () => {
+    const { getDownload } = await import('../storage/db');
+    const ask = vi.mocked(getDownload);
+    const plain = ask.getMockImplementation();
+    await downloadOffline(makeEpisode('counted'), 'feed-1');
+    const lookups = ask.mock.calls.length;
+    vi.mocked(fetch).mockClear();
+
+    for (let n = 1; n <= lookups; n++) {
+      const stop = new AbortController();
+      let asked = 0;
+      ask.mockImplementation(async (id: string) => {
+        if (++asked === n) stop.abort();
+        return store.get(id) as never;
+      });
+      expect(await downloadOffline(makeEpisode('e' + n), 'feed-1', { signal: stop.signal })).toBe(
+        'aborted',
+      );
+    }
+    if (plain) ask.mockImplementation(plain);
+    expect(fetch).not.toHaveBeenCalled();
+    expect([...store.keys()]).toEqual(['counted']);
+  });
+
+  it('does not land on an id that spells another copy’s key', async () => {
+    audioIsItsAddress();
+    await downloadOffline(makeEpisode('feed-b\nep-1', 'https://c.example.com/1.mp3'), 'feed-c');
+    await downloadOffline(from('a'), 'feed-a');
+    await downloadOffline(from('b'), 'feed-b');
+
+    expect(await offlineAudioBlob('feed-b\nep-1', 'feed-c')).toBe('https://c.example.com/1.mp3');
+    expect(await offlineAudioBlob('ep-1', 'feed-b')).toBe('https://b.example.com/1.mp3');
+  });
+});
+
+describe('a copy that is already here', () => {
+  it('is not fetched again, nor lost to a transfer that is called off', async () => {
+    await downloadOffline(makeEpisode('kept'), 'feed-1');
+    const stop = new AbortController();
+    const again = downloadOffline(makeEpisode('kept'), 'feed-1', { signal: stop.signal });
+    stop.abort();
+
+    expect(await again).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await offlineAudioUrl('kept', 'feed-1')).toBe('blob:mock-url');
+  });
+
+  it('is fetched again when its audio has been evicted', async () => {
+    await downloadOffline(makeEpisode('kept'), 'feed-1');
+    cachesStore.clear();
+    expect(await downloadOffline(makeEpisode('kept'), 'feed-1')).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the episode as it was listed, for when the feed drops it', async () => {
+    const ep = makeEpisode('kept');
+    await downloadOffline(ep, 'feed-1');
+    expect(store.get('kept')).toMatchObject({ episode: ep });
+  });
+
+  it('is announced when it comes and when it goes', async () => {
+    const before = downloadsRevision();
+    await downloadOffline(makeEpisode('kept'), 'feed-1');
+    const saved = downloadsRevision();
+    expect(saved).toBeGreaterThan(before);
+    await removeDownload('kept', 'feed-1');
+    expect(downloadsRevision()).toBeGreaterThan(saved);
+  });
+
+  it('is discarded as unplayable only when the app made it', async () => {
+    await downloadOffline(makeEpisode('mine'), 'feed-1');
+    await downloadOffline(makeEpisode('apps'), 'feed-1', { ephemeral: true });
+    await discardPrefetched('mine', 'feed-1');
+    await discardPrefetched('apps', 'feed-1');
+    expect([...store.keys()]).toEqual(['mine']);
+  });
+});
+
+it('gives up on a transfer that goes quiet', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+    const outcome = downloadOffline(makeEpisode('quiet'), 'feed-1');
+    await vi.advanceTimersByTimeAsync(STALL_MS);
+    expect(await outcome).toBe('network');
+    expect(store.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

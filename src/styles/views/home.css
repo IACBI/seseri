@@ -19,7 +19,7 @@
   display: inline-flex;
   inline-size: 42px;
   block-size: 42px;
-  color: var(--accent);
+  color: var(--accent-ink);
   flex-shrink: 0;
 }
 .home-wordmark {
@@ -58,17 +58,40 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .home-sections { padding-block-start: var(--s-6); }
+  .home-sections { padding-block-start: var(--s-3); }
 }
 
+/* A section starts with its name and, at the far end, its one chore. */
+.home-sections > .search-hint:first-child,
+.home-sections > .home-new-head:first-child { margin-block-start: 0; }
+
 /* ── "Devam Et" — continue-listening rows with a thin progress bar ─── */
-.home-continue-item { margin-block-end: 2px; }
 .home-progress {
   block-size: 3px;
   border-radius: 2px;
-  background: var(--border2);
-  margin: 3px var(--s-3) 0;
+  background: var(--border);
+  /* Under the words, beside the cover: the cover is not part of the time. */
+  margin-block: 0 var(--s-2);
+  margin-inline-start: calc(44px + var(--s-3));
   overflow: hidden;
+}
+/* What the row does. On the first it is filled: resuming is what most people
+   open the app for. Once something is loaded the dock holds that button. */
+.row-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+  color: var(--text2);
+}
+.row-go .icon { inline-size: 16px; block-size: 16px; }
+.row:hover .row-go { color: var(--text); }
+body:not(.has-track) .home-continue-item.is-lead .row-go {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 /* Scaled, not resized: width animates on the main thread and re-lays-out.
    --p is 0..1; the floor keeps a sliver visible at ~0%. */
@@ -88,30 +111,23 @@
 /* ── "Aboneliklerim" — artwork tile grid ───────────────────────────── */
 .home-subs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: var(--s-3);
-  padding-inline: var(--s-3);
-  margin-block-start: var(--s-2);
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--s-4) var(--s-3);
+  margin-block-start: var(--s-3);
 }
 .home-sub {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
-  padding: var(--s-2);
   border-radius: var(--r-sm);
   cursor: pointer;
-  transition: background var(--d-fast) var(--ease-smooth);
 }
-.home-sub:hover { background: var(--surface); }
-.home-sub:focus-visible {
-  background: var(--surface);
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 2px;
-}
+.home-sub:hover .home-sub-name { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.home-sub:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; }
 .home-sub-art {
   inline-size: 100%;
   aspect-ratio: 1;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   object-fit: cover;
   background: var(--surface2);
 }
@@ -130,7 +146,7 @@
 }
 
 /* Very narrow screens: fall back to rows. */
-@media (max-width: 380px) {
+@media (max-width: 339px) {
   .home-subs { grid-template-columns: 1fr; gap: var(--s-1); }
   .home-sub { flex-direction: row; align-items: center; }
   .home-sub-art {
@@ -149,65 +165,38 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s-3);
-  margin-block-start: var(--s-4);
+  /* A long translation puts the button on its own line, not the heading. */
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+  margin-block: var(--s-5) var(--s-1);
 }
 .home-new-head .search-hint {
   margin: 0;
 }
+/* Its label, not its box, ends where the column does. */
 .home-new-clear,
-.home-check {
-  min-height: 44px;
-  padding-inline: var(--s-3);
-  font-size: var(--fs-sm);
-  color: var(--text3);
-}
-.home-check[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: default;
-}
-/* The dismiss button sits beside a row-wide button, so it only firms up on
-   hover/focus — otherwise every row carries a second, equally loud control. */
+.home-check { margin-inline-end: calc(-1 * var(--s-3)); }
+/* The dismiss button sits beside a row-wide button, so it is the
+   quieter of the two until pointed at. */
 .home-new-x {
   min-width: 44px;
   min-height: 44px;
-  opacity: 0.7;
-  transition: opacity var(--d-fast) var(--ease-smooth);
+  color: var(--text3);
 }
 .home-new-row:hover .home-new-x,
-.home-new-x:focus-visible {
-  opacity: 1;
-}
-/* A touch device has no hover, so there the control is simply always visible. */
-@media (hover: none) {
-  .home-new-x {
-    opacity: 0.8;
-  }
-}
+.home-new-x:focus-visible { color: var(--text); }
 
 /* ── First run: nothing heard, nothing followed ────────────────────── */
-.home-first-run {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-3);
-  padding-block: var(--s-7) var(--s-5);
-}
+.home-first-run { padding-block: var(--s-6) var(--s-5); }
 .home-first-title {
-  font-family: var(--font-display);
-  font-size: var(--fs-xl);
+  font-size: var(--fs-2xl);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
   color: var(--text);
 }
-.home-first-run .empty-state-hint {
-  max-inline-size: 36ch;
-  margin-block-start: 0;
-}
-.home-first-cta { margin-block-start: var(--s-2); }
-.home-first-cta .icon { inline-size: 18px; block-size: 18px; }
-.home-first-run .search-hint { margin-block-start: var(--s-6); }
+.home-first-run > p:first-of-type { color: var(--text2); font-weight: 400; }
+.home-first-run .search-hint { margin-block: var(--s-6) 0; }
 .home-topics {
   justify-content: center;
-  max-inline-size: 560px;
+  max-inline-size: 460px;
 }

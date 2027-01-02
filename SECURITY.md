@@ -204,9 +204,10 @@ The threat model, stated plainly:
   elsewhere in the path is therefore still proxied. Configure the Worker
   (`VITE_API_BASE`) to avoid the public proxies entirely.
 - `frame-ancestors` cannot be enforced: it is ignored in a `<meta>` CSP by
-  specification, and GitHub Pages cannot set response headers. The app is
-  therefore framable by other origins. Putting the Worker (or any host that can
-  set headers) in front of the site is the only fix.
+  specification, and GitHub Pages cannot set response headers. Another origin
+  can therefore put the page in a frame, but the app does not start there: it
+  shows only a link that opens it in a tab of its own (`src/main.ts`). Refusing
+  the frame itself needs a host that can set headers.
 - `connect-src` allows `https:` at large. Downloading an episode, and caching
   one while it plays, both fetch the enclosure from whichever host the feed
   names — a podcast's audio can be anywhere, so an allow-list would have to

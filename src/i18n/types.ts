@@ -43,6 +43,7 @@ export interface Lang {
   s_skip_fwd: string;
   s_auto_next: string;
   s_resume: string;
+  s_shortcuts_sub: string;
   s_appearance: string;
   s_accent: string;
   s_font_size: string;
@@ -73,6 +74,7 @@ export interface Lang {
   err_timeout: string;
   err_network: string;
   err_response: string;
+  err_address: string;
   s_privacy: string;
   s_allow_proxies: string;
   s_allow_proxies_sub: string;
@@ -98,6 +100,7 @@ export interface Lang {
   sleep_end_of_episode: string;
   sleep_custom: string;
   sleep_custom_label: string;
+  num_range: LangFn;
   sleep_set_episode: string;
   sleep_off: string;
   sleep_extended: string;
@@ -128,6 +131,7 @@ export interface Lang {
   btn_json_import: string;
   json_imported: string;
   json_invalid: string;
+  json_no_space: string;
   btn_clear_downloads: string;
   opml_imported: LangFn;
   opml_invalid: string;
@@ -141,9 +145,11 @@ export interface Lang {
   confirm_clear_downloads: string;
   confirm_unsubscribe: string;
   confirm_delete_download: string;
+  confirm_clear_queue: string;
   confirm_share_private: string;
   queue_title: string;
   queue_empty: string;
+  queue_empty_hint: string;
   queue_clear: string;
   queue_remove: string;
   queue_move_up: string;
@@ -172,6 +178,7 @@ export interface Lang {
   lib_empty_subs: string;
   lib_empty_subs_hint: string;
   lib_empty_downloads: string;
+  lib_empty_downloads_hint: string;
   lib_delete_download: string;
   lib_dl_total: LangFn;
   np_open: string;
@@ -205,6 +212,7 @@ export interface Lang {
   toast_sync_forgotten: string;
   toast_sync_forget_failed: string;
   confirm_sync_forget: string;
+  confirm_sync_stop: string;
   /* crash recovery (ui/fatal.ts) */
   fatal_title: string;
   fatal_body: string;

@@ -88,12 +88,13 @@ same control.
       wrote its old state back on the way out.)*
 - [ ] The storage row shows usage; "Delete downloads" works after confirming.
 - [ ] With the app open in two tabs, subscribe, queue an episode and change the
-      default speed in one → the other has all three without a reload. Theme and
-      language show there only after one.
+      default speed in one → the other has all three without a reload.
 
 ## 8. Theme and language
 
-- [ ] Four themes: **Auto / Dark / Light / OLED Black** — all consistent with the Sinyal palette (warm charcoal surfaces).
+- [ ] Four themes: **Auto / Dark / Light / OLED Black**. Dark is warm charcoal, Light is paper with brown ink, OLED is true black with neutral greys; each has its own surfaces, not a tint of another.
+- [ ] One solid amber button per screen at most; every other action is outlined or plain text, and deleting ones are red text.
+- [ ] Change the theme, accent, text size, row height or language in one tab → a second open tab follows without a reload.
 - [ ] Change the language in Settings: check **tr / en** fully and at least one of the others spot-wise.
 - [ ] Choosing **ar** gives a correct right-to-left layout (directions, alignment, tab bar and rail included).
 - [ ] On first launch the language is the first in the browser's language list that
@@ -109,6 +110,13 @@ same control.
       focused button presses the button rather than toggling playback.
 - [ ] With the Now Playing sheet open, Esc closes it (it adds no history entry — one step closes it).
 - [ ] The episode list can be navigated with the keyboard and Enter plays.
+- [ ] Settings → Playback → **Keyboard shortcuts** off: Space, the arrows, `[` and
+      `?` do nothing anywhere; `Esc`, the arrows inside the episode list and the
+      keys on a focused seek bar still work.
+- [ ] With the chapter list, transcript or show notes focused, the arrow keys
+      scroll them and never seek or change the episode.
+- [ ] Open a show from a scrolled Home, Library or Search, then go Back: the page
+      is where it was and the row that was opened has focus.
 
 ## 10. PWA
 
@@ -166,14 +174,14 @@ same control.
 - [ ] While an episode plays, "Back" → Home (or the previous section); **playback continues** and the mini dock stays at the bottom.
 - [ ] Play/pause on the mini dock works in place (no navigation, no sheet).
 - [ ] Tap the mini dock or press Enter → the **Now Playing** sheet opens full-screen (at every size) — the feed is not reloaded and the playing episode is marked.
-- [ ] While playing, the frequency line on the mini dock animates; paused, or under `prefers-reduced-motion`, it becomes a still line.
+- [ ] The seek line runs along the dock's top edge and fills as the episode plays. Nothing on the dock, the brand mark or a list row moves on its own for more than a few seconds.
 - [ ] Drag-to-seek works on the waveform in the Now Playing sheet.
 - [ ] The sheet's close button and Esc both close it, and focus returns to the element that opened it.
 - [ ] Click an empty part of the open sheet (artwork, title), then press Esc: it still closes.
 - [ ] **Android / system Back with the sheet open closes the sheet** and stays on the same view; a second Back navigates as usual. Reloading with the sheet open does not leave a stray history entry.
 - [ ] With the shortcuts dialog or a confirm dialog over the sheet, Esc closes only the dialog.
 - [ ] A toast shown while the sheet is open does not cover the sheet's controls.
-- [ ] The **Queue** view (not in the tab bar or rail — opened from the button beside the Library title, the Now Playing sheet or `?view=queue`): ordered list; pressing a row plays it; move up/down, remove and clear all work. The Library button shows how many are queued.
+- [ ] The **Queue** view (not in the tab bar or rail — opened from the button beside the Library title, the Now Playing sheet or `?view=queue`): ordered list; pressing a row plays it; move up/down, remove, and clear (which asks first) all work. The Library button shows how many are queued.
 - [ ] A row's queue button → a position badge; when an episode ends **the queue always beats auto-next** (if the queue has episodes, the next queued one plays whatever the auto-next setting is).
 - [ ] **Opening another feed keeps the queue**, and it survives a reload (`pp_queue`).
 - [ ] Queue rows show which podcast they come from; if an episode from another
@@ -210,7 +218,7 @@ same control.
 - [ ] Icons do not shift while the rail opens, closes or is pinned — not sideways, and the destinations do not move up or down; only its width and the labels change.
 - [ ] Tabbing into the rail opens it; the invisible button over the brand mark is drawn when focused and carries an `aria-label`.
 - [ ] `[` opens and closes the rail from any view; **on a Turkish-Q keyboard the same physical key** (`ğ`) works too; it does nothing while typing in a text field, or below 900px. It appears in the shortcut list (`?`).
-- [ ] ≥900px: the language switcher on Home sits in the **window's** top-right corner, not the 720px reading column's, and does not slide under the first row.
+- [ ] ≥900px: the language switcher on Home sits in the **window's** top-right corner, not the 760px reading column's, and does not slide under the first row.
 - [ ] <900px: the bottom tab bar and single-pane behaviour stay; the collapse button is not shown.
 - [ ] <900px: the four tabs are **evenly spaced** (no gap between Library and Settings); at 320px the longest label ("Einstellungen") fits.
 - [ ] ≥900px: **Settings is at the bottom of the rail**, expanded and collapsed; in a very short window nothing overlaps and the rail scrolls.
@@ -251,12 +259,12 @@ block at the end: every exemption is counted there.
 - [ ] Landscape on a notched phone: the tab bar, dock and sheet stay clear of the notch.
 - [ ] `ar` (RTL): header, controls, list alignment **and the tab bar / rail** are mirrored; nothing overflows.
 - [ ] Keyboard: Tab moves through search results and Enter/Space opens them; selects and sliders show a focus ring; tab bar / rail items are reachable with Tab and the active one carries `aria-current="page"`; the Now Playing close button has a meaningful `aria-label`.
-- [ ] Long titles: an episode title too long for the dock drifts end to end and back; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. The drift follows the title's own direction: in `ar` a Latin title still drifts the way it reads, an Arabic one the other way.
+- [ ] Long titles: an episode title too long for the dock drifts to its end and back **once**, then rests in an ellipsis, and again when pointed at; one that fits **never** moves; under `prefers-reduced-motion: reduce` it does not drift and ends in an ellipsis. The drift follows the title's own direction: in `ar` a Latin title still drifts the way it reads, an Arabic one the other way.
 - [ ] Episode list: on a narrow screen the title wraps to two lines (not cut to one); a second line that still overflows ends in an ellipsis.
 - [ ] The sleep timer select is as wide as the text it shows: narrow when off (matching the speed select), wider with "End of episode" selected; the options in the open list read in full.
 - [ ] The Now Playing sheet shows all its controls (transport + volume + sleep/speed/queue) at **320×568, 375×667 and 390×844**; at ≤740px height the artwork and spacing shrink.
 - [ ] The seconds on the skip buttons sit exactly in the middle of the circular arrow (on both surfaces, for every value in Settings: 5/10/15/30/60 · 10/15/30/45/60/90).
-- [ ] A search error shows the red error box with "Try again"; no results show the empty state; while loading, the "Searching..." box.
+- [ ] A search error shows the red error box with "Try again"; no results show the empty state; while loading, the "Searching..." box. Empty Library, Downloads and Queue each say what to do next, and a show without artwork gets the brand mark on a plain tile, not a broken image.
 
 ## 16. Worker and deep links
 
@@ -308,7 +316,7 @@ Notes:
 - **Queue beats auto-next**: with an episode queued, when the playing one ends the queued one plays whether auto-next is on or off (`playback-controller.ts` — `playFromQueue` is always tried before the `autoNext` check).
 - **Offline download + play**: tried with DevTools → Network → Offline; the downloaded episode both plays and seeks.
 - **Media keys**: lock screen / notification play/pause/next/prev; title and artwork shown.
-- **Mini transport**: skip back/forward and play/pause on the mini dock (from 640px, prev/next in the middle; sleep timer and speed on the right, in sync with the sheet's selects); the bottom progress line seeks on tap/drag. The title area or the expand chevron (Enter/Space included) opens the Now Playing sheet without starting a new episode.
+- **Mini transport**: skip back/forward and play/pause on the mini dock (from 640px, prev/next in the middle; sleep timer and speed on the right, in sync with the sheet's selects); the progress line on its top edge seeks on tap/drag. The title area or the expand chevron (Enter/Space included) opens the Now Playing sheet without starting a new episode.
 - **Playback is independent of browsing**: opening another podcast while one
   plays (including one heard before) neither stops the audio nor clears the
   queue; next/previous walk the **playing** feed.

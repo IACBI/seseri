@@ -67,6 +67,7 @@ export async function loadEpisodeNotes(
 
   const task = (async () => {
     const notes = await fetchEpisodeNotes(url, trackId);
+    if (notes === null) return ''; // not an answer: ask again next time
     cache.set(k, notes);
     // Best-effort: the point is that a reload (or going offline) keeps them.
     if (notes) await patchCachedEpisode(feedId, trackId, { description: notes });

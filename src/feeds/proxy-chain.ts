@@ -29,7 +29,7 @@ function publicProxiesAllowed(): boolean {
 }
 
 /** Public CORS proxies (feeds rarely send CORS headers themselves). */
-export const RSS_PROXIES: ProxyFn[] = [
+const RSS_PROXIES: ProxyFn[] = [
   (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
   (u) => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u),
   (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
@@ -54,14 +54,53 @@ export function fetchWithTimeout(
   url: string,
   outerSignal: AbortSignal | undefined,
   timeoutMs: number,
+  init: RequestInit = {},
 ): Promise<Response> {
   const ctrl = new AbortController();
   if (outerSignal?.aborted) ctrl.abort();
   outerSignal?.addEventListener('abort', () => ctrl.abort(), { once: true });
   const to = setTimeout(() => ctrl.abort(), timeoutMs);
-  return fetch(url, { signal: ctrl.signal, credentials: 'omit', mode: 'cors' }).finally(() =>
-    clearTimeout(to),
-  );
+  return fetch(url, {
+    ...init,
+    signal: ctrl.signal,
+    credentials: 'omit',
+    mode: 'cors',
+  }).finally(() => clearTimeout(to));
+}
+
+/**
+ * How long each of the Worker's routes has to start answering. Together they
+ * stay well inside the time a page or a sweep gives the whole chain: the later
+ * routes are there for a Worker that hangs, and used to be given up on before
+ * their turn came.
+ */
+const PARSE_TIMEOUT_MS = 12_000;
+const FEED_TIMEOUT_MS = 6000;
+const ITUNES_TIMEOUT_MS = 4000;
+/** The same for Apple itself, and for each proxy tried after it. */
+const APPLE_TIMEOUT_MS = 8000;
+
+/** Longest the Worker's request to come back later is believed for. */
+const MAX_BUSY_MS = 90_000;
+let busyUntil = 0;
+
+/** How long until the Worker takes requests from this device again; 0 when it does now. */
+export function workerBusyMs(): number {
+  return Math.max(0, busyUntil - Date.now());
+}
+
+/** Ask the Worker, and remember it when it says this device has asked too often. */
+async function askWorker(
+  path: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<Response> {
+  const res = await fetchWithTimeout(API_BASE + path, signal, timeoutMs);
+  if (res.status === 429) {
+    const seconds = Number(res.headers.get('retry-after')) || 60;
+    busyUntil = Date.now() + Math.min(seconds * 1000, MAX_BUSY_MS);
+  }
+  return res;
 }
 
 /** What `/v1/parse` answers with: the feed, already parsed, minus the bulk. */
@@ -90,14 +129,17 @@ export interface ParsedFeedResponse {
 export async function fetchParsedFeed(
   url: string,
   signal?: AbortSignal,
-  { notes = false, perTimeout = 20000 }: { notes?: boolean; perTimeout?: number } = {},
+  {
+    notes = false,
+    perTimeout = PARSE_TIMEOUT_MS,
+  }: { notes?: boolean; perTimeout?: number } = {},
 ): Promise<ParsedFeedResponse | null> {
   if (!API_BASE) return null;
   if (signal?.aborted) throw abortError();
   const page = async (offset: number): Promise<ParsedFeedResponse | null> => {
     try {
-      const res = await fetchWithTimeout(
-        `${API_BASE}/v1/parse?url=${encodeURIComponent(url)}${notes ? '' : '&notes=0'}` +
+      const res = await askWorker(
+        `/v1/parse?url=${encodeURIComponent(url)}${notes ? '' : '&notes=0'}` +
           (offset ? `&offset=${offset}` : ''),
         signal,
         perTimeout,
@@ -141,27 +183,26 @@ const MAX_PARSED_EPISODES = 20_000;
 
 /**
  * The show notes for a single episode, from the document the Worker has
- * already parsed and cached. `''` when there are none, or when the notes
- * cannot be reached — the caller cannot tell the difference and does not need
- * to; both mean "nothing to render".
+ * already parsed and cached. `''` when there are none; null when that could not
+ * be found out, which is worth asking again.
  */
 export async function fetchEpisodeNotes(
   url: string,
   trackId: string,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<string | null> {
   if (!API_BASE || !trackId) return '';
   try {
-    const res = await fetchWithTimeout(
-      `${API_BASE}/v1/parse?url=${encodeURIComponent(url)}&notesFor=${encodeURIComponent(trackId)}`,
+    const res = await askWorker(
+      `/v1/parse?url=${encodeURIComponent(url)}&notesFor=${encodeURIComponent(trackId)}`,
       signal,
       10000,
     );
-    if (!res.ok) return '';
+    if (!res.ok) return null;
     const body = (await res.json()) as ParsedFeedResponse;
     return body?.episodes?.[0]?.description ?? '';
   } catch {
-    return '';
+    return null;
   }
 }
 
@@ -178,10 +219,10 @@ export async function fetchTextProxied(
 
   if (API_BASE) {
     try {
-      const res = await fetchWithTimeout(
-        `${API_BASE}/v1/feed?url=${encodeURIComponent(url)}`,
+      const res = await askWorker(
+        `/v1/feed?url=${encodeURIComponent(url)}`,
         outerSignal,
-        perTimeout,
+        Math.min(perTimeout, FEED_TIMEOUT_MS),
       );
       if (res.ok) {
         const txt = await res.text();
@@ -274,10 +315,10 @@ export async function itunesFetch<T = unknown>(url: string, signal?: AbortSignal
 
   if (API_BASE && Date.now() >= itunesBypassUntil) {
     try {
-      const res = await fetchWithTimeout(
-        `${API_BASE}/v1/itunes?url=${encodeURIComponent(url)}`,
+      const res = await askWorker(
+        `/v1/itunes?url=${encodeURIComponent(url)}`,
         signal,
-        10000,
+        ITUNES_TIMEOUT_MS,
       );
       if (res.ok) return (await res.json()) as T;
       if (await appleRefusedWorker(res)) itunesBypassUntil = Date.now() + ITUNES_BYPASS_MS;
@@ -286,27 +327,22 @@ export async function itunesFetch<T = unknown>(url: string, signal?: AbortSignal
     }
   }
 
-  try {
-    const res = await fetch(bust, { signal: signal ?? null, credentials: 'omit', mode: 'cors', cache: 'no-store' });
+  const ask = async (address: string): Promise<T> => {
+    const res = await fetchWithTimeout(address, signal, APPLE_TIMEOUT_MS, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as T;
-  } catch (e) {
-    if ((e as Error).name === 'AbortError') throw e;
-    if (!publicProxiesAllowed()) throw e;
-    for (const proxy of RSS_PROXIES) {
-      try {
-        const res = await fetch(proxy(bust), {
-          signal: signal ?? null,
-          credentials: 'omit',
-          mode: 'cors',
-          cache: 'no-store',
-        });
-        if (!res.ok) continue;
-        return JSON.parse(await res.text()) as T;
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') throw err;
-      }
+  };
+  let failure: unknown;
+  for (const address of [bust, ...RSS_PROXIES.map((proxy) => proxy(bust))]) {
+    if (address !== bust && !publicProxiesAllowed()) break;
+    try {
+      return await ask(address);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      failure ??= e;
     }
-    throw e;
   }
+  // The attempt ran out of time, which callers must not take for their own abort.
+  if ((failure as Error).name === 'AbortError') throw new DOMException('timeout', 'TimeoutError');
+  throw failure;
 }

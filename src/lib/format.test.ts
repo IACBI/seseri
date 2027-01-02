@@ -25,6 +25,10 @@ describe('fmtDur', () => {
   it('renders hour durations with padded minutes', () => {
     expect(fmtDur(3900 * 1000)).toMatch(/^1\D+05/);
   });
+  it('renders a clip under a minute in seconds, not as zero minutes', () => {
+    expect(fmtDur(45_900)).toMatch(/^45\D/);
+    expect(fmtDur(60_000)).toMatch(/^1\D/);
+  });
   it('returns empty for unknown duration', () => {
     expect(fmtDur(0)).toBe('');
   });

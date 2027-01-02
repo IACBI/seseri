@@ -86,9 +86,7 @@ function stillPlaying(id: string, feedId: string): boolean {
 
 async function run(ep: Episode, feedId: string, id: string): Promise<void> {
   try {
-    // Already local, or another feed's copy sits under the same id: this one
-    // would replace it, and that may be a download the listener asked for.
-    if (await isDownloaded(id)) return;
+    if (await isDownloaded(id, feedId)) return;
     const outcome = await startDownload(ep, feedId, { ephemeral: true });
     if (outcome !== 'ok') return;
     // Everything below re-reads live state: the download may have taken

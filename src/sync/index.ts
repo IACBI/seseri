@@ -7,7 +7,7 @@ import { playedRevision } from '../storage/played';
 import { saveProgressNow } from '../storage/progress';
 import { subscriptions } from '../storage/subscriptions';
 import { decodeCode, generateCode } from './code';
-import { deriveKeys, openPayload, sealPayload } from './crypto';
+import { deriveKeys, fitsPlaintext, openPayload, sealPayload } from './crypto';
 import type { SyncKeys } from './crypto';
 import { SIMULTANEITY_MS, capPayload, emptyPayload, mergePayload } from './merge';
 import { applyPayload, readLocalPayload } from './snapshot';
@@ -118,10 +118,12 @@ let wired = false;
 /** True while a pull is being written, so its own writes do not queue a sync. */
 let applying = false;
 let lastAttemptAt = 0;
-/** Entries per map that fit in one blob, lowered once a payload turned out too big. */
+/** Entries per map in the last payload that fitted: how the server's row was cut. */
 let entryCap = MAX_ENTRIES;
 /** No automatic sync before this: the server asked for a pause. */
 let notBefore = 0;
+/** What the server held when this device last heard from it; null while unknown. */
+let synced: SyncPayload | null = null;
 /** Set by `linkSync` until the first pull answers; see its use there. */
 let joining = false;
 
@@ -168,8 +170,12 @@ function adoptHeldPosition(local: SyncPayload, merged: SyncPayload): void {
   const id = playing()?.trackId;
   if (!id || !pbPaused()) return;
   const next = merged.progress[id];
-  if (!next) return;
   const before = local.progress[id];
+  if (!next) {
+    // Marked unplayed elsewhere, which means from the start.
+    if (before && merged.played?.[id]?.unplayed) pbSeekTo(0);
+    return;
+  }
   if (before && next.at <= before.at) return;
   if (Math.abs(pbCurrent() - next.t) > 2) pbSeekTo(next.t);
 }
@@ -193,6 +199,7 @@ async function adopt(codeText: string): Promise<boolean> {
   entryCap = MAX_ENTRIES;
   notBefore = 0;
   joining = false;
+  synced = null;
   syncState.set({ linked: true, code: codeText, status: 'idle', lastSyncAt: 0 });
   return true;
 }
@@ -230,6 +237,7 @@ function dropPairing(): void {
   keys = null;
   rev = 0;
   seen = 0;
+  synced = null;
   syncState.set({ linked: false, code: null, status: 'idle', lastSyncAt: 0 });
 }
 
@@ -272,12 +280,18 @@ function endPairing(): void {
   setStatus('deleted');
 }
 
+/**
+ * `base` is the revision the payload was built on, read before it was sealed.
+ * A pull that lands during the sealing moves `rev` on, and sending that one
+ * would tell the server this payload had taken the newer row into account.
+ */
 function push(
   to: SyncKeys,
   sealed: Uint8Array<ArrayBuffer>,
+  base: number,
   opts?: { keepalive?: boolean },
 ): Promise<PushResult> {
-  const sent = pushBlob(to.syncId, sealed, rev, opts);
+  const sent = pushBlob(to.syncId, sealed, base, opts);
   pushing.add(sent);
   return sent.finally(() => pushing.delete(sent));
 }
@@ -301,6 +315,8 @@ function applyLocally(payload: SyncPayload, windowMs = SIMULTANEITY_MS): SyncPay
   try {
     const mine = readLocalPayload(getSkewMs());
     const fresh = mergePayload(mine, payload, nowServer(), windowMs);
+    // Most pulls bring nothing, and every store written redraws its view.
+    if (sameContent(withoutSeq(mine), withoutSeq(fresh))) return fresh;
     applyPayload(fresh, getSkewMs(), excluded());
     adoptHeldPosition(mine, fresh);
     return fresh;
@@ -321,16 +337,26 @@ function rolledBack(p: SyncPayload): boolean {
   return false;
 }
 
-/** Seal a payload, forgetting its oldest entries until the server will take it. */
+/**
+ * Seal a payload, forgetting its oldest entries until the server will take it
+ * and the other devices will open it. Null when even that is not enough.
+ */
 async function sealFitting(
   to: SyncKeys,
   payload: SyncPayload,
   seq: number,
-): Promise<Uint8Array<ArrayBuffer>> {
-  for (;;) {
-    const sealed = await sealPayload(to, { ...capPayload(payload, entryCap), seq });
-    if (sealed.byteLength <= MAX_BLOB_BYTES || entryCap <= 50) return sealed;
-    entryCap = Math.floor(entryCap * 0.8);
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  // From the top each time: what did not fit once may since have been removed.
+  for (let cap = MAX_ENTRIES; ; cap = Math.floor(cap * 0.8)) {
+    const capped = { ...capPayload(payload, cap), seq };
+    if (fitsPlaintext(capped)) {
+      const sealed = await sealPayload(to, capped);
+      if (sealed.byteLength <= MAX_BLOB_BYTES) {
+        entryCap = cap;
+        return sealed;
+      }
+    }
+    if (cap <= 50) return null;
   }
 }
 
@@ -351,13 +377,18 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
 
   for (;;) {
     const next = seen + 1;
+    const base = rev;
     const sealed = await sealFitting(active, payload, next);
     if (keys !== active) return false;
+    if (!sealed) {
+      setStatus('error');
+      return false;
+    }
     if (forgetting) {
       again = true;
       return false;
     }
-    const res = await push(active, sealed);
+    const res = await push(active, sealed, base);
     if (keys !== active) return false; // an answer about a pairing since replaced
 
     if (res.kind === 'deleted') {
@@ -367,6 +398,7 @@ async function pushMerged(merged: SyncPayload): Promise<boolean> {
     if (res.kind === 'ok') {
       rev = res.rev;
       seen = next;
+      synced = comparable(payload);
       store();
       return true;
     }
@@ -411,6 +443,11 @@ function withoutSeq(p: SyncPayload): SyncPayload {
   const copy = { ...p };
   delete copy.seq;
   return copy;
+}
+
+/** A payload as the row would hold it, for telling whether there is news in it. */
+function comparable(p: SyncPayload): SyncPayload {
+  return withoutSeq(capPayload(p, entryCap));
 }
 
 /** One full cycle. Safe to call at any time; overlapping calls are serialised. */
@@ -493,8 +530,9 @@ export async function syncNow(): Promise<void> {
 
     // Every return to the foreground pulls now; most of those find nothing
     // new, and re-sealing and rewriting an identical row is wasted work.
-    const capped = withoutSeq(capPayload(merged, entryCap));
+    const capped = comparable(merged);
     if (pulled.kind === 'ok' && sameContent(capped, withoutSeq(remote))) {
+      synced = capped;
       setStatus('ok', true);
       return;
     }
@@ -551,13 +589,17 @@ export function syncFlush(leaving = true): void {
   saveProgressNow();
   const active = keys;
   const next = seen + 1;
+  const base = rev;
   const snapshot = readLocalPayload(getSkewMs());
+  // Every glance at another tab lands here, and most change nothing. Each push
+  // is a write on the server and a pull for every other device.
+  if (synced && sameContent(comparable(snapshot), synced)) return;
   void (async () => {
     const sealed = await sealFitting(active, snapshot, next);
-    if (keys !== active || forgetting) return;
-    let res = await push(active, sealed, { keepalive: true });
+    if (!sealed || keys !== active || forgetting) return;
+    let res = await push(active, sealed, base, { keepalive: true });
     if (res.kind === 'skipped' && !leaving && keys === active && !forgetting) {
-      res = await push(active, sealed);
+      res = await push(active, sealed, base);
     }
     if (keys !== active) return;
     if (res.kind === 'deleted') endPairing();
@@ -566,6 +608,7 @@ export function syncFlush(leaving = true): void {
       // device's own row for somebody else's.
       rev = res.rev;
       seen = Math.max(seen, next);
+      synced = comparable(snapshot);
       store();
     } else if (res.kind === 'conflict' && !leaving) {
       void syncNow();

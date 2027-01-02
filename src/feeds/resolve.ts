@@ -13,6 +13,12 @@ export interface ResolveOptions {
    * only, and would otherwise fetch every such subscription's feed each pass.
    */
   showExtras?: boolean;
+  /**
+   * Called once there is a list to show whatever happens next. What is still
+   * being read after that has a deadline of its own, so the caller can stop
+   * timing the request.
+   */
+  onListed?: () => void;
 }
 
 /** Episodes and channel metadata from a feed URL, however we can get them. */
@@ -82,6 +88,13 @@ async function loadFeedUrl(url: string, opts: ResolveOptions): Promise<FeedConte
 const EXTRAS_DEADLINE_MS = 4000;
 
 /**
+ * How long a truncated Apple listing waits for the feed that has the rest. It
+ * covers both of the Worker's routes; past it the archive as last stored, or
+ * Apple's own slice, is better than an error over a list already in hand.
+ */
+const ARCHIVE_DEADLINE_MS = 20_000;
+
+/**
  * The show's own feed, or null when it cannot be read.
  *
  * Everything here is best-effort on purpose: a feed host that is down, a feed
@@ -92,26 +105,20 @@ const EXTRAS_DEADLINE_MS = 4000;
 async function readArchive(
   feedUrl: string,
   opts: ResolveOptions,
-  deadlineMs?: number,
+  deadlineMs: number,
 ): Promise<FeedContents | null> {
-  if (deadlineMs === undefined) {
-    try {
-      return await loadFeedUrl(feedUrl, opts);
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') throw e;
-      return null;
-    }
-  }
   if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError');
   /**
    * Raced rather than only aborted, so the page is released on the deadline
    * whatever the request does. The abort still goes out, to free the connection.
    */
   const ctrl = new AbortController();
+  let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let forward: (() => void) | undefined;
   const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
+      expired = true;
       ctrl.abort();
       resolve(null);
     }, deadlineMs);
@@ -124,7 +131,7 @@ async function readArchive(
     opts.signal?.addEventListener('abort', forward, { once: true });
   });
   const read = loadFeedUrl(feedUrl, { signal: ctrl.signal }).catch((e: unknown) => {
-    if (opts.signal?.aborted) throw e;
+    if (!expired && (e as Error).name === 'AbortError') throw e;
     return null;
   });
   try {
@@ -215,12 +222,17 @@ export async function resolveFeed(req: FeedRequest, opts: ResolveOptions): Promi
       const { meta, episodes, limited, total, feedUrl } = await lookupPodcast(req.id, opts.signal);
       const apple: ResolvedFeed = { meta, episodes, limited, ...(total ? { total } : {}) };
       if (!feedUrl || (!limited && opts.showExtras === false)) return apple;
+      opts.onListed?.();
       // Apple's listing carries neither the show's description nor whether it
       // is a serial, and "by podcast" ordering needs the latter, so the feed is
       // read even when Apple's list is complete — on a deadline then, since
       // the list itself does not depend on it.
       const archive =
-        (await readArchive(feedUrl, opts, limited ? undefined : EXTRAS_DEADLINE_MS)) ??
+        (await readArchive(
+          feedUrl,
+          opts,
+          limited ? ARCHIVE_DEADLINE_MS : EXTRAS_DEADLINE_MS,
+        )) ??
         (limited ? await storedArchive(meta.id, episodes) : null);
       if (!archive) return apple;
       if (limited) {

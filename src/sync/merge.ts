@@ -31,7 +31,7 @@ import type {
  * older device is applied as-is, with an empty `played` — but a shape that
  * changed without the version moving is a lie waiting to matter.
  */
-export const PAYLOAD_VERSION = 2;
+const PAYLOAD_VERSION = 2;
 
 /**
  * Two writes this close together are treated as concurrent rather than ordered.
@@ -55,7 +55,7 @@ export const SIMULTANEITY_MS = 60_000;
 export const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** A stamp further ahead than this is a wrong clock, not a newer write. */
-export const FUTURE_SKEW_CAP_MS = 48 * 60 * 60 * 1000;
+const FUTURE_SKEW_CAP_MS = 48 * 60 * 60 * 1000;
 
 export function emptyPayload(): SyncPayload {
   return {

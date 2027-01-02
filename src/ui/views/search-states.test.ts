@@ -58,6 +58,39 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('an address the app cannot open', () => {
+  it('is refused on the spot and never leaves the device as a search term', async () => {
+    submit('http://feeds.example.com/show?token=s3cret-subscriber-key');
+    await tick();
+
+    expect(searchPodcasts).not.toHaveBeenCalled();
+    expect(list.querySelector('[role="alert"]')?.textContent).toBe(t('err_address'));
+    expect(busy()).toBe(false);
+    expect(list.textContent).not.toContain('s3cret');
+  });
+
+  it('replaces a search that was still running', async () => {
+    submit('hello');
+    submit('feed://example.com/rss');
+    await tick();
+
+    expect(searchPodcasts).toHaveBeenCalledTimes(1);
+    expect(list.textContent).toBe(t('err_address'));
+    expect(busy()).toBe(false);
+  });
+});
+
+describe('an address the app opens directly', () => {
+  it('stays in the box to be corrected, and ends the search before it', async () => {
+    submit('hello');
+    submit('https://feeds.example.com/show.xml');
+    await tick();
+    expect(list.textContent).toBe('');
+    expect(busy()).toBe(false);
+    expect(input.value).toBe('https://feeds.example.com/show.xml');
+  });
+});
+
 describe('a search that never answers', () => {
   it('ends in an error with a retry at the deadline', async () => {
     submit('hello');

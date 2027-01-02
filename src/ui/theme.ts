@@ -1,5 +1,5 @@
 import type { LangKey } from '../i18n/types';
-import type { ThemeName } from '../state/settings';
+import type { Settings, ThemeName } from '../state/settings';
 import { settings } from '../state/settings';
 
 type ResolvedTheme = Exclude<ThemeName, 'auto'>;
@@ -11,13 +11,14 @@ const THEME_VALUES: Record<ResolvedTheme, string[]> = {
   // --border-ui is the control boundary (inputs, toggle track, range track):
   // >=3:1 against bg, bg2, surface and surface2 (WCAG 1.4.11); --border and
   // --border2 stay decorative.
-  // "Kor" — ember charcoal. Text ramp tuned for readability: --text2 ~10:1,
-  // --text3 ~5.7:1 on --bg (small mono labels stay comfortably above AA).
-  dark: ['#171310', '#1e1915', '#262019', '#302822', '#3e342a', '#4e4234', '#f6f1e7', '#cabfae', '#9a8d76', '#80725a'],
-  // "Gece" — true black, same warm ramp lifted for OLED (text3 ~6.4:1).
-  oled: ['#000000', '#0d0b09', '#171310', '#211b15', '#2e261e', '#3f3529', '#f8f3e9', '#c6bbaa', '#998c74', '#77694f'],
-  // --text3 #6b6150: ≥4.5:1 on --bg/--surface (WCAG AA for the small mono labels)
-  light: ['#f6f4f0', '#edeae4', '#ffffff', '#faf8f4', '#e5e0d6', '#d2cabc', '#1d1914', '#59503f', '#6b6150', '#8c8068'],
+  // Every text step clears 4.5:1 on all four surfaces (theme.test.ts).
+  // "Kor" — ember charcoal, warming as it steps up.
+  dark: ['#171310', '#1e1915', '#272019', '#322921', '#3b3027', '#54463a', '#f7f1e6', '#cdc1af', '#a6987f', '#87775f'],
+  // "Gece" — true black and neutral greys: on a panel whose black is off, the
+  // warm cast of "Kor" reads as dirt, and lines do the work of the steps.
+  oled: ['#000000', '#0b0b0c', '#141416', '#1e1e21', '#26262a', '#3c3c42', '#f4f2ee', '#c0bdb6', '#98948c', '#74716b'],
+  // "Gündüz" — paper on a darker desk, brown ink.
+  light: ['#f5f0e6', '#ebe4d6', '#fffdf9', '#f0eadd', '#ddd4c2', '#c9bea8', '#221a11', '#584c3a', '#665a46', '#877a62'],
 };
 const THEME_KEYS = [
   '--bg', '--bg2', '--surface', '--surface2', '--border', '--border2', '--text', '--text2', '--text3', '--border-ui',
@@ -55,7 +56,7 @@ const prefersLight =
   typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
 
 /** The theme actually painted ('auto' resolved against the OS preference). */
-export function resolveTheme(theme: ThemeName): ResolvedTheme {
+function resolveTheme(theme: ThemeName): ResolvedTheme {
   if (theme === 'auto') return prefersLight?.matches ? 'light' : 'dark';
   return theme in THEME_VALUES ? theme : 'dark';
 }
@@ -65,7 +66,7 @@ prefersLight?.addEventListener('change', () => {
   if (settings().theme === 'auto') applyTheme('auto');
 });
 
-export function applyTheme(theme: ThemeName): void {
+function applyTheme(theme: ThemeName): void {
   const resolved = resolveTheme(theme);
   const vals = THEME_VALUES[resolved];
   const root = document.documentElement;
@@ -77,6 +78,24 @@ export function applyTheme(theme: ThemeName): void {
   if (metaTheme && vals[0]) metaTheme.content = vals[0];
   // accent-soft / accent-text depend on the theme
   applyAccent(settings().accentColor);
+}
+
+/**
+ * Paint the saved look, and again whenever it changes: from Settings here, or
+ * from another tab, which used to leave this one in the old theme.
+ */
+export function initAppearance(): void {
+  let painted = '';
+  const paint = (s: Settings): void => {
+    const look = [s.theme, s.accentColor, s.fontSize, s.rowHeight].join();
+    if (look === painted) return; // the volume slider writes settings at pointer rate
+    painted = look;
+    applyTheme(s.theme);
+    document.documentElement.style.setProperty('--player-font-size', s.fontSize);
+    document.documentElement.style.setProperty('--list-row-height', s.rowHeight);
+  };
+  settings.subscribe(paint);
+  paint(settings());
 }
 
 function channels(hex: string): [number, number, number] {
@@ -92,7 +111,7 @@ function toHex(rgb: readonly number[]): string {
 }
 
 /** WCAG 2.x relative luminance of a #rrggbb colour. */
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const [r, g, b] = channels(hex).map((v) => {
     const s = v / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -131,7 +150,7 @@ export function themeSurfaces(theme: ResolvedTheme): string[] {
  * Opacity of the accent wash (`--accent-soft`): the highlight behind the active
  * tab, chip and playing row. Stronger on light so it still shows on white.
  */
-export function accentSoftAlpha(theme: ResolvedTheme): number {
+function accentSoftAlpha(theme: ResolvedTheme): number {
   return theme === 'light' ? 0.14 : 0.1;
 }
 
@@ -172,14 +191,12 @@ export function accentInkFor(accent: string, theme: ResolvedTheme): string {
 }
 
 /**
- * Where the accent gradient ends. The ink was chosen against the flat accent,
- * but the primary button's label sits on the gradient, and its dim end (78% of
- * the accent) is darker: measured on rendered pixels, the "Search" label fell to
- * 3.5:1 on Signal Red and 3.9:1 on Sky, 4.3:1 on Copper. The end is eased
- * toward the accent until the ink clears AA against it too, so the label does
- * on every point between; accents that already clear it keep the full depth.
+ * The accent as a held button shows it. The label's ink was chosen against the
+ * accent itself and has to stay readable on this as well: at a flat 78% "Search"
+ * fell to 3.5:1 on Signal Red and 3.9:1 on Sky. So it is eased back toward the
+ * accent until the ink clears AA; accents that already do keep the full depth.
  */
-export function accentGradEndFor(accent: string, ink: string): string {
+export function accentPressFor(accent: string, ink: string): string {
   const base = channels(accent);
   for (let step = 0; step <= 20; step++) {
     const k = 0.78 + 0.22 * (step / 20);
@@ -189,31 +206,16 @@ export function accentGradEndFor(accent: string, ink: string): string {
   return toHex(base);
 }
 
-export function applyAccent(stored: string): void {
+function applyAccent(stored: string): void {
   const c = normalizeAccent(stored);
   const r = parseInt(c.slice(1, 3), 16);
   const g = parseInt(c.slice(3, 5), 16);
   const b = parseInt(c.slice(5, 7), 16);
   const root = document.documentElement;
-  // Darker companion shade for gradient depth (~78% luminance)
-  const dim =
-    '#' +
-    [r, g, b]
-      .map((v) =>
-        Math.round(v * 0.78)
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('');
 
   root.style.setProperty('--accent', c);
-  root.style.setProperty('--accent-dim', dim);
   const ink = accentTextFor(c);
-  root.style.setProperty(
-    '--accent-grad',
-    `linear-gradient(135deg, ${c} 0%, ${accentGradEndFor(c, ink)} 100%)`,
-  );
-  root.style.setProperty('--accent-glow', `rgba(${r},${g},${b},0.18)`);
+  root.style.setProperty('--accent-press', accentPressFor(c, ink));
   // Soft row highlight: stronger in light theme so it stays visible on white
   root.style.setProperty(
     '--accent-soft',

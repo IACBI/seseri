@@ -201,6 +201,13 @@ ${RSS}
   ${item(`<title>ok</title><guid>g3</guid><enclosure url="https://cdn.example.com/3.mp3"/>`)}
 </channel></rss>`,
 
+  'empty elements written without a closing tag': `${RSS}<channel>
+  <description/><title>P</title><itunes:author/>
+  ${item(`<title/><guid>g1</guid><itunes:duration/>
+    <enclosure url="https://cdn.example.com/1.mp3"/><description/>`)}
+  ${item(`<title>second</title><guid>g2</guid><enclosure url="https://cdn.example.com/2.mp3"/>`)}
+</channel></rss>`,
+
   'no guid falls back to the enclosure url': `${RSS}<channel><title>P</title>
   ${item(`<title>T</title><enclosure url="https://cdn.example.com/1.mp3"/>`)}
 </channel></rss>`,

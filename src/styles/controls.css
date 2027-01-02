@@ -2,10 +2,11 @@
    state boxes, skeletons, badges. View CSS composes these — do not fork. */
 
 /* ─ Buttons ─
-   `.s-btn` is the same button under the name the settings and confirm markup
-   still uses. One rule for both, so the two cannot drift apart again. */
-.btn,
-.s-btn {
+   Three weights. `.btn-primary` is the one thing a screen is for and appears
+   once on it; `.btn` is a choice beside it; `.btn-quiet` is housekeeping, which
+   should not compete with the content it sits over. `.btn-danger` colours
+   either of the last two. */
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -20,39 +21,45 @@
   font-size: var(--fs-md);
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--d-fast) var(--ease-smooth), border-color var(--d-fast) var(--ease-smooth), transform var(--d-fast) var(--ease-smooth);
+  transition: background var(--d-fast) var(--ease-smooth), color var(--d-fast) var(--ease-smooth), transform var(--d-fast) var(--ease-smooth);
 }
-.btn:hover,
-.s-btn:hover { background: var(--surface2); border-color: var(--border-ui); }
-.btn:active,
-.s-btn:active { transform: scale(0.98); }
+.btn:hover { background: var(--surface2); }
+.btn:active { transform: scale(0.98); }
 .btn-primary {
-  background: var(--accent-grad);
+  background: var(--accent);
   border-color: transparent;
   color: var(--accent-text);
   font-weight: 600;
 }
-.btn-primary:hover { background: var(--accent-grad); filter: brightness(1.06); }
-.btn.danger,
-.s-btn.danger { color: var(--red); border-color: var(--red); }
-.btn.danger:hover,
-.s-btn.danger:hover { background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:active { background: var(--accent-press); }
+.btn-quiet {
+  padding: 0 var(--s-3);
+  border-color: transparent;
+  background: none;
+  color: var(--text2);
+  font-size: var(--fs-sm);
+}
+.btn-quiet:hover { background: var(--surface); color: var(--text); }
+.btn-danger { color: var(--red); border-color: var(--red); }
+.btn-quiet.btn-danger { border-color: transparent; }
+.btn-danger:hover { background: color-mix(in srgb, var(--red) 12%, var(--surface)); color: var(--red); }
+.btn .icon { inline-size: 16px; block-size: 16px; }
 /* A disabled button has to look it: at full strength with a hand cursor, a
    "Reset" with nothing to reset read as broken when it did nothing. */
 .btn:disabled,
 .btn[aria-disabled="true"],
-.s-btn:disabled,
-.icon-btn:disabled,
-.retry-btn:disabled {
+.icon-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
-  filter: none;
 }
 .btn:disabled:hover,
-.s-btn:disabled:hover { background: var(--surface); }
+.btn[aria-disabled="true"]:hover { background: var(--surface); }
+.btn-quiet:disabled:hover,
+.btn-quiet[aria-disabled="true"]:hover { background: none; }
 .btn-primary:disabled:hover,
-.btn-primary[aria-disabled="true"]:hover { background: var(--accent-grad); }
+.btn-primary[aria-disabled="true"]:hover { background: var(--accent); }
 
 /* Icon-only button */
 .icon-btn {
@@ -92,35 +99,36 @@
 .marquee-track { display: inline; white-space: nowrap; }
 .marquee.marquee-on .marquee-track { display: inline-block; will-change: transform; }
 
-/* ─ Select ─ */
+/* ─ Select ─
+   The two triangles are the arrow `appearance: none` takes away: without one a
+   select is a box with a word in it. They take the text's colour. */
 .seri-select {
   appearance: none;
   min-height: 36px;
-  padding: 0 var(--s-4) 0 var(--s-3);
+  padding: 0 26px 0 var(--s-3);
   border: 1px solid var(--border-ui);
-  border-radius: var(--r-xs);
-  background: var(--surface);
+  border-radius: var(--r-sm);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 15px top 50%, right 11px top 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--fs-sm);
+  text-overflow: ellipsis;
   cursor: pointer;
   /* ui/fit-select.ts writes an explicit width on the surfaces that need one;
      easing it keeps a timer choice from snapping the row it sits in. */
   transition: inline-size var(--d-base) var(--ease-out);
 }
-.seri-select:hover { background: var(--surface2); }
-.s-select { /* legacy alias */
-  appearance: none;
-  min-height: 36px;
-  padding: 0 var(--s-3);
-  border: 1px solid var(--border-ui);
-  border-radius: var(--r-xs);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  cursor: pointer;
+[dir="rtl"] .seri-select {
+  padding: 0 var(--s-3) 0 26px;
+  background-position: left 11px top 50%, left 15px top 50%;
 }
+.seri-select:hover { background-color: var(--surface2); }
 
 /* ─ Range slider ─
    A native <input type="range"> for the pointer, touch and keyboard handling
@@ -170,7 +178,6 @@
   border: 0;
   border-radius: 50%;
   background: var(--accent-ink);
-  box-shadow: 0 1px 4px -1px rgba(0, 0, 0, 0.55);
   transition: transform var(--d-fast) var(--ease-spring);
 }
 .range::-moz-range-thumb {
@@ -179,14 +186,19 @@
   border: 0;
   border-radius: 50%;
   background: var(--accent-ink);
-  box-shadow: 0 1px 4px -1px rgba(0, 0, 0, 0.55);
 }
 .range:hover::-webkit-slider-thumb,
 .range:active::-webkit-slider-thumb { transform: scale(1.25); }
 .range:focus { outline: none; }
 .range:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: 999px; }
 /* Silent: the track keeps its shape, the fill loses its voice. */
-.is-muted .range::-webkit-slider-runnable-track,
+.is-muted .range::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--text3) var(--range-pct, 0%),
+    var(--border-ui) var(--range-pct, 0%)
+  );
+}
 .is-muted .range::-moz-range-track {
   background: linear-gradient(
     to right,
@@ -203,7 +215,6 @@
   align-items: center;
   gap: var(--s-2);
 }
-.vol[hidden] { display: none; }
 .vol-btn { color: var(--text2); }
 .vol-btn:hover { color: var(--text); }
 .vol.is-muted .vol-btn { color: var(--text3); }
@@ -255,18 +266,30 @@
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--fs-md);
-  transition: border-color var(--d-fast) var(--ease-smooth), box-shadow var(--d-fast) var(--ease-smooth);
 }
-.text-input[aria-invalid="true"],
-.text-input[aria-invalid="true"]:focus { border-color: var(--red); }
+/* Under 16px, Safari on iOS zooms the page in on focus and leaves it there. */
+@media (pointer: coarse) {
+  .text-input { font-size: var(--fs-lg); }
+}
+.text-input[aria-invalid="true"] { border-color: var(--red); }
 .text-input::placeholder { color: var(--text3); }
-.text-input:focus {
-  border-color: var(--accent-ink);
-  box-shadow: 0 0 0 3px var(--accent-glow);
+/* One ring, on the field's own edge. */
+.text-input:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+.field-error {
+  margin-block: var(--s-2) 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
 }
 
-/* ─ Generic media row (result rows, subscription rows, download rows) ─ */
+/* ─ Generic media row (result rows, subscription rows, download rows) ─
+   Its padding hangs outside the column, so what is in it lines up with the
+   title above and only the hover wash reaches past. */
 .row {
+  margin-inline: calc(-1 * var(--s-3));
   display: flex;
   align-items: center;
   gap: var(--s-3);
@@ -307,6 +330,15 @@
   background: var(--surface2);
   flex-shrink: 0;
 }
+/* No cover, or a dead link to one: the mark, so the place still looks meant. */
+.art-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--border);
+  color: var(--text3);
+}
+.art-none .sig-mark { inline-size: 46%; block-size: 42%; }
 .row-info { flex: 1; min-width: 0; }
 .row-name {
   font-size: var(--player-font-size);
@@ -335,40 +367,40 @@
 }
 .row-meta { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text3); flex-shrink: 0; }
 
-/* Section label above row groups */
+/* Section heading above row groups. Sentence case: `uppercase` follows the
+   interface language, and a heading is for finding the section, not for
+   whispering its name. */
 .search-hint {
-  font-size: var(--fs-xs);
+  margin: var(--s-6) 0 var(--s-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text3);
-  margin: var(--s-5) 0 var(--s-2);
-  padding-inline: var(--s-3);
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
-/* Home's section labels are headings now; the base h2 face must not leak in. */
-h2.search-hint { font-family: inherit; }
 
 /* ─ State boxes (loading / empty / error) ─ */
 .empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
   text-align: center;
   color: var(--text2);
-  padding: var(--s-7) var(--s-5);
-  font-size: var(--fs-md);
-  line-height: 1.6;
+  padding: var(--s-7) var(--s-4);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
 }
-.empty-state--error { color: var(--red); }
-.empty-state-hint { color: var(--text3); font-size: var(--fs-sm); margin-block-start: var(--s-2); }
-.retry-btn {
-  min-height: 40px;
-  padding: 0 var(--s-4);
-  border: 1px solid var(--border-ui);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--font-body);
-  cursor: pointer;
+.empty-state .sig-mark {
+  inline-size: 44px;
+  block-size: 32px;
+  margin-block-end: var(--s-2);
+  color: var(--border-ui);
 }
-.retry-btn:hover { background: var(--surface2); }
+.empty-state > p:first-of-type { color: var(--text); font-weight: 600; }
+.empty-state--error > p:first-of-type { color: var(--red); font-weight: 500; }
+.empty-state-hint { max-inline-size: 42ch; color: var(--text2); font-size: var(--fs-md); }
+.empty-state .btn { margin-block-start: var(--s-3); }
 
 /* ─ Skeleton shimmer ─ */
 .skeleton-list { padding: var(--s-2) var(--s-3); }
@@ -390,7 +422,7 @@ h2.search-hint { font-family: inherit; }
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, var(--hairline), transparent);
+  background: linear-gradient(90deg, transparent, var(--border), transparent);
   animation: sk-shimmer 1.4s infinite;
 }
 @keyframes sk-shimmer { to { transform: translateX(100%); } }
@@ -421,7 +453,7 @@ h2.search-hint { font-family: inherit; }
   min-height: 40px;
   padding: 0 var(--s-3);
   border: 1px solid var(--border-ui);
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-body);
@@ -456,7 +488,6 @@ h2.search-hint { font-family: inherit; }
   display: flex;
   flex-direction: column;
 }
-.lang-menu-pop[hidden] { display: none; }
 .lang-menu-opt {
   display: flex;
   align-items: center;
@@ -484,22 +515,21 @@ h2.search-hint { font-family: inherit; }
    this (signal-line.css). Declared after them so it wins on source order. */
 @media (pointer: coarse) {
   .seri-select,
-  .s-select,
   .lang-menu-btn,
-  .lang-menu-opt,
-  .retry-btn { min-height: 44px; }
+  .lang-menu-opt { min-height: 44px; }
 }
 
 /* ─ Tabs (library) ─ */
 .tabs {
   display: flex;
-  gap: var(--s-1);
+  gap: var(--s-2);
   border-block-end: 1px solid var(--border);
-  margin-block-end: var(--s-4);
+  margin-block-end: var(--s-3);
 }
 .tab {
+  position: relative;
   min-height: 44px;
-  padding: 0 var(--s-4);
+  padding: 0 var(--s-2);
   border: 0;
   background: none;
   color: var(--text2);
@@ -507,11 +537,21 @@ h2.search-hint { font-family: inherit; }
   font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
+  transition: color var(--d-fast) var(--ease-smooth);
+}
+/* Room round the label for the ring, without moving it off the column's edge. */
+.tab:first-child { margin-inline-start: calc(-1 * var(--s-2)); }
+.tab:focus-visible { outline-offset: -2px; }
+.tab::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--s-2);
+  inset-block-end: -1px;
   border-block-end: 2px solid transparent;
-  transition: color var(--d-fast) var(--ease-smooth), border-color var(--d-fast) var(--ease-smooth);
 }
 .tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { color: var(--accent-ink); border-block-end-color: var(--accent-ink); }
+.tab[aria-selected="true"] { color: var(--accent-ink); }
+.tab[aria-selected="true"]::after { border-color: var(--accent-ink); }
 
 /* A show playing at its own speed rather than the default says so, quietly:
    without this the control reads as the global setting and the listener has no

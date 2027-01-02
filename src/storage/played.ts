@@ -38,7 +38,7 @@ import { local, onOtherTabWrite } from './local';
 import { signal } from '../state/signals';
 
 /** Past this much of a known duration, an episode counts as heard. */
-export const LISTENED_PERCENT = 96;
+const LISTENED_PERCENT = 96;
 
 /**
  * How long after an "unplayed" mark a position counts as a new listen. Marking

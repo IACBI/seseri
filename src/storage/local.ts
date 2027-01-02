@@ -4,9 +4,16 @@
  * Absent in the node test environment (and in some embedded webviews). Checked
  * per call rather than once at import: test files pick their own environment,
  * so the answer is not the same for every importer.
+ *
+ * Inside a `try` because a browser told to block site data throws on the mere
+ * mention of `localStorage`, `typeof` included.
  */
 function unavailable(): boolean {
-  return typeof localStorage === 'undefined';
+  try {
+    return typeof localStorage === 'undefined';
+  } catch {
+    return true;
+  }
 }
 
 let stopped = false;
@@ -65,6 +72,34 @@ export const local = {
         }
       }
       console.warn('storage write failed:', key, err?.name);
+    }
+  },
+  /**
+   * Write several raw values, or none of them.
+   *
+   * For a restore: half of a backup on top of half of what was there before is
+   * worse than either. `null` removes the key. Returns false when storage took
+   * less than all of it, with everything put back as it was.
+   */
+  writeAll(entries: ReadonlyArray<readonly [key: string, raw: string | null]>): boolean {
+    if (stopped || unavailable()) return false;
+    const before = entries.map(([key]) => [key, local.rawGet(key)] as const);
+    const put = (list: ReadonlyArray<readonly [string, string | null]>): void => {
+      // Removals first: what they free is what the larger values may need.
+      for (const [key, raw] of list) if (raw === null) localStorage.removeItem(key);
+      for (const [key, raw] of list) if (raw !== null) localStorage.setItem(key, raw);
+    };
+    try {
+      put(entries);
+      return true;
+    } catch {
+      try {
+        for (const [key] of entries) localStorage.removeItem(key);
+        put(before);
+      } catch {
+        /* storage refuses even what it held a moment ago */
+      }
+      return false;
     }
   },
   rawGet(key: string): string | null {
