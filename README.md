@@ -102,7 +102,7 @@ it as an app.
 
 To work on it:
 
-- **Node.js 22** or newer (the Worker's tooling needs 22; CI runs 22).
+- **Node.js 24**, the version CI runs.
 - A Chromium browser for the headless smoke tests — Chrome is found
   automatically, `SESERI_BROWSER` points at another.
 - For the Worker: a Cloudflare account (the free tier is enough).
@@ -353,7 +353,7 @@ Safari uygulama olarak kurabilir.
 
 Üzerinde çalışmak için:
 
-- **Node.js 22** veya üstü (Worker araçları 22 istiyor; CI da 22 kullanıyor).
+- **Node.js 24**; CI da bu sürümü kullanıyor.
 - Tarayıcıda koşan smoke testleri için bir Chromium — Chrome kendiliğinden
   bulunur, başkası için `SESERI_BROWSER` kullanılır.
 - Worker için bir Cloudflare hesabı (ücretsiz katman yeterli).
