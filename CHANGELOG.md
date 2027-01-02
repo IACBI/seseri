@@ -4,7 +4,7 @@
 > reaching 100 rolls into the minor instead — `4.1.99` → `4.2.0`. Releases are
 > not semver-major-bumped for feature work.
 
-## Unreleased
+## 4.2.26 — 2027-01-02
 
 A full audit of the app, the Worker and the Windows shell. `AUDIT.md` lists every
 finding and how it was checked.
@@ -27,6 +27,8 @@ finding and how it was checked.
 
 - A slow or refusing server no longer uses up the time meant for the next route,
   so more shows open when one source is down.
+- A feed with an empty tag such as `<title/>` is read correctly. What followed the
+  tag used to be lost.
 - Checking many shows for new episodes waits when the Worker asks it to, instead
   of reporting the rest as unreachable.
 - A downloaded file that will not play falls back to the stream.
@@ -66,6 +68,9 @@ finding and how it was checked.
 
 ### Privacy
 
+- **An `http://` feed address pasted into Search is no longer sent out as a search
+  term.** It went to Apple, the Worker and any public proxies you allow, with the
+  subscriber's key if it held one.
 - The privacy policy and the setting now say that public proxies, when you allow
   them, can see what you search for as well as the feeds you open.
 
